@@ -22,6 +22,11 @@ class HttpClientService {
     try {
       localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
       localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
+      localStorage.removeItem('savio_auth_token');
+      const saved = sessionStorage.getItem('savio_auth_token_session');
+      if (saved) {
+        this.authToken = saved;
+      }
     } catch {
       // ignore storage restrictions
     }
@@ -33,6 +38,15 @@ class HttpClientService {
 
   setAuthToken(token: string | null): void {
     this.authToken = token;
+    try {
+      if (token) {
+        sessionStorage.setItem('savio_auth_token_session', token);
+      } else {
+        sessionStorage.removeItem('savio_auth_token_session');
+      }
+    } catch {
+      // ignore
+    }
   }
 
   getCsrfToken(): string | null {
@@ -50,6 +64,7 @@ class HttpClientService {
       localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
       localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
       localStorage.removeItem('savio_auth_token');
+      sessionStorage.removeItem('savio_auth_token_session');
     } catch {
       // ignore
     }
