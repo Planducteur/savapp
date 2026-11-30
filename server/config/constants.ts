@@ -4,6 +4,7 @@
  */
 
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
@@ -52,7 +53,21 @@ export function resolveSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
     return process.env.SESSION_SECRET.trim();
   }
-  return crypto.randomBytes(32).toString('hex');
+  const secretFile = path.join(CONFIG_DIR, 'app-secret.key');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, 'utf8').trim();
+      if (saved.length >= 16) return saved;
+    }
+    if (!fs.existsSync(CONFIG_DIR)) {
+      fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, fresh, 'utf8');
+    return fresh;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
 }
 
 export const SESSION_SECRET = resolveSessionSecret();

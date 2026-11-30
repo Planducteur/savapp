@@ -3391,10 +3391,18 @@ ${taxSummaryXml}
         this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
         this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
         const hadPending = this.hasPendingSync();
-        await this.pullFromDatabase({ mergePending: true });
+        try {
+          await this.pullFromDatabase({ mergePending: true });
+        } catch {
+          // non-fatal pull error on login
+        }
         this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', data.user.id, `Connexion base de données réussie pour ${data.user.name}`);
         if (hadPending) {
-          await this.syncToDatabase();
+          try {
+            await this.syncToDatabase();
+          } catch {
+            // non-fatal sync error
+          }
         }
         return { success: true, user: data.user };
       } catch (err: any) {
@@ -3486,10 +3494,18 @@ ${taxSummaryXml}
         this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
         this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
         const hadPending = this.hasPendingSync();
-        await this.pullFromDatabase({ mergePending: true });
+        try {
+          await this.pullFromDatabase({ mergePending: true });
+        } catch {
+          // non-fatal
+        }
         this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', data.user.id, `Authentification Passkey FIDO2 réussie pour ${data.user.name}`);
         if (hadPending) {
-          await this.syncToDatabase();
+          try {
+            await this.syncToDatabase();
+          } catch {
+            // non-fatal
+          }
         }
         return { success: true, user: data.user };
       } catch (err: any) {
