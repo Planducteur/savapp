@@ -1,0 +1,21 @@
+{
+  "id": "mod_accounting_other",
+  "technicalName": "savio_accounting_other",
+  "name": "Autre Plateforme Comptable / PDP REST",
+  "version": "1.0.0",
+  "description": "Connecteur universel Factur-X / Webhook JSON pour toute autre plateforme (Qonto, Axonaut, Evoliz, PDP Chorus Pro, etc.).",
+  "author": "SAV.IO Core Team",
+  "category": "accounting",
+  "enabled": false,
+  "isCore": true,
+  "hooks": ["actionInvoiceIssued", "displayDashboardAccounting"],
+  "config": {
+    "provider": "custom",
+    "label": "Autre Plateforme / PDP",
+    "apiUrl": "https://api.votre-plateforme.fr/v1/invoices",
+    "companyId": "",
+    "apiKey": "",
+    "autoSyncOnPayment": false,
+    "sandbox": false
+  }
+}

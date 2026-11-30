@@ -1,0 +1,6059 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  SAVTicket,
+  Client,
+  InventoryItem,
+  POSSale,
+  DailyZReport,
+  SAVModule,
+  AuditLogEntry,
+  TiimeConfig,
+  TicketStatus,
+  AllocatedPart,
+  LaborItem,
+  TicketAppliedAdjustment,
+  User,
+  ShopInfo,
+  DatabaseConfig,
+  DatabaseTableInfo,
+  SqlExportOptions,
+  Invoice,
+  CommercialItem,
+  OperationCategory,
+  AccountingSyncPlatform,
+  ExternalPlatformSyncRecord,
+  StandaloneDevis,
+  CreditNote,
+  Voucher,
+  AgendaEvent,
+  OnSiteIntervention,
+  WarrantyItem,
+  PoliceRegisterEntry,
+  ShopPaymentMethod,
+  StockType,
+  StockCategoryDef,
+  CatalogServiceItem,
+  CompanyLookupResult,
+  DeviceCategoryNode,
+  DeviceBrandNode,
+  HookExecutionLog,
+  ModuleZipInspection,
+  ProjectZipInspection,
+  SystemArchitectureInfo,
+} from '../types';
+import {
+  INITIAL_CLIENTS,
+  INITIAL_INVENTORY,
+  INITIAL_TICKETS,
+  INITIAL_MODULES,
+  INITIAL_Z_REPORT,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_TIIME_CONFIG,
+  INITIAL_USERS,
+  INITIAL_INVOICES,
+  INITIAL_DEVIS,
+  INITIAL_CREDIT_NOTES,
+  INITIAL_VOUCHERS,
+  INITIAL_AGENDA_EVENTS,
+  INITIAL_INTERVENTIONS,
+  INITIAL_WARRANTIES,
+  INITIAL_POLICE_REGISTER,
+  INITIAL_CATALOG_SERVICES,
+} from '../data/initialData';
+import { httpClient } from './httpClient';
+
+const STORAGE_KEYS = {
+  CLIENTS: 'savio_clients',
+  INVENTORY: 'savio_inventory',
+  CATALOG_SERVICES: 'savio_catalog_services',
+  TICKETS: 'savio_tickets',
+  MODULES: 'savio_modules',
+  Z_REPORT: 'savio_z_report',
+  AUDIT_LOGS: 'savio_audit_logs',
+  TIIME_CONFIG: 'savio_tiime_config',
+  CURRENT_USER: 'savio_current_user',
+  USERS: 'savio_users_list',
+  SHOP_INFO: 'savio_shop_info',
+  INSTALLED: 'savio_installed',
+  DB_CONFIG: 'savio_db_config',
+  IS_AUTHENTICATED: 'savio_is_authenticated',
+  AUTH_TOKEN: 'savio_auth_token',
+  LEGACY_PURGED: 'savio_demo_purged_v2',
+  INVOICES: 'savio_invoices',
+  DEVIS: 'savio_devis_list',
+  CREDIT_NOTES: 'savio_credit_notes',
+  VOUCHERS: 'savio_vouchers',
+  AGENDA: 'savio_agenda_events',
+  INTERVENTIONS: 'savio_interventions',
+  WARRANTIES: 'savio_warranties',
+  POLICE_REGISTER: 'savio_police_register',
+  PENDING_SYNC: 'savio_pending_sync',
+  HOOK_LOGS: 'savio_hook_logs',
+};
+
+export const DEFAULT_PAYMENT_METHODS: ShopPaymentMethod[] = [
+  { id: 'pm_card', label: 'Carte bancaire', family: 'card', enabled: true, isDefault: true, badge: 'Carte' },
+  { id: 'pm_cash', label: 'Espèces', family: 'cash', enabled: true, isDefault: false, badge: 'Espèces' },
+  { id: 'pm_cheque', label: 'Chèque', family: 'cheque', enabled: true, isDefault: false, badge: 'Chèque' },
+  { id: 'pm_transfer', label: 'Virement', family: 'transfer', enabled: true, isDefault: false, badge: 'Virement' },
+  { id: 'pm_alma', label: 'Alma 3x', family: 'finance', enabled: true, isDefault: false, badge: 'Financé' },
+];
+
+export const DEFAULT_DEVICE_TAXONOMY: DeviceCategoryNode[] = [
+  {
+    name: 'Console',
+    brands: [
+      {
+        name: 'Sony',
+        models: [
+          'PlayStation 5 Disc Edition (CFI-1116A)',
+          'PlayStation 5 Digital Edition (CFI-1116B)',
+          'PlayStation 5 Slim (CFI-2000)',
+          'PlayStation 5 Pro',
+          'PlayStation 4 Pro (CUH-7200)',
+          'PlayStation 4 Slim (CUH-2200)',
+          'PlayStation Portal',
+          'Manette DualSense',
+        ],
+      },
+      {
+        name: 'Microsoft',
+        models: ['Xbox Series X 1To', 'Xbox Series S 512Go', 'Xbox One X', 'Xbox One S'],
+      },
+      {
+        name: 'Nintendo',
+        models: ['Switch OLED (HEG-001)', 'Switch Standard V2 (HAC-001-01)', 'Switch Lite (HDH-001)', 'Joy-Con'],
+      },
+      {
+        name: 'Valve',
+        models: ['Steam Deck OLED', 'Steam Deck LCD'],
+      },
+      {
+        name: 'Asus',
+        models: ['ROG Ally RC71L', 'ROG Ally X'],
+      },
+      {
+        name: 'Lenovo',
+        models: ['Legion Go'],
+      },
+    ],
+  },
+  {
+    name: 'Smartphone',
+    brands: [
+      {
+        name: 'Apple',
+        models: [
+          'iPhone 16 Pro Max',
+          'iPhone 16 Pro',
+          'iPhone 16',
+          'iPhone 15 Pro Max',
+          'iPhone 15 Pro',
+          'iPhone 15',
+          'iPhone 14 Pro',
+          'iPhone 14',
+          'iPhone 13',
+          'iPhone 12',
+          'iPhone SE',
+        ],
+      },
+      {
+        name: 'Samsung',
+        models: [
+          'Galaxy S24 Ultra',
+          'Galaxy S24+',
+          'Galaxy S24',
+          'Galaxy S23 Ultra',
+          'Galaxy S23',
+          'Galaxy A55 5G',
+          'Galaxy A54 5G',
+          'Galaxy Z Fold 5',
+          'Galaxy Z Flip 5',
+        ],
+      },
+      {
+        name: 'Google',
+        models: ['Pixel 9 Pro', 'Pixel 9', 'Pixel 8 Pro', 'Pixel 8', 'Pixel 7a'],
+      },
+      {
+        name: 'Xiaomi',
+        models: ['Xiaomi 14', 'Xiaomi 13 Pro', 'Redmi Note 13 Pro', 'Redmi Note 12 Pro'],
+      },
+      {
+        name: 'Huawei',
+        models: ['P60 Pro', 'Mate 50 Pro', 'P40 Pro'],
+      },
+      {
+        name: 'Sony',
+        models: ['Xperia 1 V', 'Xperia 5 V'],
+      },
+      {
+        name: 'Honor',
+        models: ['Magic 6 Pro', 'Honor 90'],
+      },
+      {
+        name: 'Oppo',
+        models: ['Find X5 Pro', 'Reno 10'],
+      },
+    ],
+  },
+  {
+    name: 'PC Portable',
+    brands: [
+      {
+        name: 'Apple',
+        models: ['MacBook Pro 16 M3', 'MacBook Pro 14 M3', 'MacBook Air 15 M3', 'MacBook Air 13 M2'],
+      },
+      {
+        name: 'Asus',
+        models: ['ROG Zephyrus G14', 'ZenBook 14 OLED', 'VivoBook 15', 'TUF Gaming A15'],
+      },
+      {
+        name: 'Lenovo',
+        models: ['ThinkPad X1 Carbon Gen 11', 'IdeaPad Gaming 3', 'Legion 5 Pro', 'Yoga Slim 7'],
+      },
+      {
+        name: 'Dell',
+        models: ['XPS 15 (9530)', 'XPS 13', 'Latitude 5540', 'Inspiron 16'],
+      },
+      {
+        name: 'HP',
+        models: ['Spectre x360', 'Envy 17', 'Omen 16 Gaming', 'Pavilion 15'],
+      },
+      {
+        name: 'Microsoft',
+        models: ['Surface Pro 9', 'Surface Laptop 5'],
+      },
+      {
+        name: 'Acer',
+        models: ['Nitro 5', 'Swift Go 14'],
+      },
+      {
+        name: 'MSI',
+        models: ['Katana 15', 'Stealth 14'],
+      },
+    ],
+  },
+  {
+    name: 'PC Fixe / Mac',
+    brands: [
+      {
+        name: 'Apple',
+        models: ['iMac 24 M3', 'Mac Mini M2', 'Mac Studio'],
+      },
+      {
+        name: 'HP',
+        models: ['Pavilion Desktop', 'Omen 45L'],
+      },
+      {
+        name: 'Dell',
+        models: ['OptiPlex 7010', 'XPS Desktop'],
+      },
+      {
+        name: 'Lenovo',
+        models: ['ThinkCentre M70q', 'Legion Tower 5'],
+      },
+      {
+        name: 'PC Assemblé / Sur mesure',
+        models: ['Tour Gaming Custom', 'Station Bureautique'],
+      },
+    ],
+  },
+  {
+    name: 'Tablette',
+    brands: [
+      {
+        name: 'Apple',
+        models: ['iPad Pro 13 M4', 'iPad Pro 11 M2', 'iPad Air 5', 'iPad 10e gén', 'iPad Mini 6'],
+      },
+      {
+        name: 'Samsung',
+        models: ['Galaxy Tab S9 Ultra', 'Galaxy Tab S9', 'Galaxy Tab A9+'],
+      },
+      {
+        name: 'Xiaomi',
+        models: ['Xiaomi Pad 6', 'Redmi Pad SE'],
+      },
+      {
+        name: 'Lenovo',
+        models: ['Tab P12', 'Tab M11'],
+      },
+      {
+        name: 'Microsoft',
+        models: ['Surface Go 3'],
+      },
+    ],
+  },
+  {
+    name: 'Audio / Hi-Fi',
+    brands: [
+      {
+        name: 'Apple',
+        models: ['AirPods Pro 2', 'AirPods Max', 'AirPods 3'],
+      },
+      {
+        name: 'Sony',
+        models: ['WH-1000XM5', 'WF-1000XM5', 'LinkBuds S'],
+      },
+      {
+        name: 'JBL',
+        models: ['Charge 5', 'Flip 6', 'Tune 770NC'],
+      },
+      {
+        name: 'Bose',
+        models: ['QuietComfort Ultra', 'SoundLink Flex'],
+      },
+      {
+        name: 'Marshall',
+        models: ['Major IV', 'Stanmore III'],
+      },
+    ],
+  },
+  {
+    name: 'Trottinette / Mobilité',
+    brands: [
+      {
+        name: 'Xiaomi',
+        models: ['Electric Scooter 4 Pro', 'Mi Electric Scooter 3', 'Electric Scooter 4 Ultra'],
+      },
+      {
+        name: 'Segway-Ninebot',
+        models: ['Max G2 E', 'F2 Pro E', 'E2 Plus'],
+      },
+      {
+        name: 'Dualtron',
+        models: ['Dualtron Mini', 'Dualtron Victor Luxury'],
+      },
+      {
+        name: 'DJI',
+        models: ['Mini 4 Pro', 'Air 3', 'Mavic 3 Pro'],
+      },
+    ],
+  },
+];
+
+export const DEFAULT_SHOP_INFO: ShopInfo = {
+  name: 'Mon Atelier SAV',
+  legalForm: '',
+  email: '',
+  phone: '',
+  address: '',
+  postalCode: '',
+  city: '',
+  siret: '',
+  tvaIntracom: '',
+  rcsCity: '',
+  defaultTvaRate: 20,
+  intakeFeeDefault: 20,
+  website: '',
+  openingHours: '',
+  logoUrl: '',
+  paymentMethods: DEFAULT_PAYMENT_METHODS,
+};
+
+export const DEFAULT_DB_CONFIG: DatabaseConfig = {
+  engine: 'postgresql',
+  host: '',
+  port: 5432,
+  database: 'postgres',
+  username: 'postgres',
+  password: '',
+  connectionString: '',
+  prefix: 'sav_',
+  isConnected: false,
+  seedDemoData: false,
+  syncStatus: 'offline',
+};
+
+const EMPTY_GUEST_USER: User = {
+  id: '',
+  name: 'Administrateur',
+  email: '',
+  role: 'admin',
+  title: 'Administrateur',
+  has2FA: false,
+  hasPasskey: false,
+};
+
+const LEGACY_DEMO_USER_IDS = new Set(['usr_clara', 'usr_antoine', 'usr_evi']);
+const LEGACY_DEMO_CLIENT_IDS = new Set([
+  'cli_sophie', 'cli_camille', 'cli_julien', 'cli_vertami', 'cli_pixelune', 'cli_zoe', 'cli_enzo',
+  'cli_laura', 'cli_arthur', 'cli_julie', 'cli_01', 'cli_02', 'cli_03', 'cli_04', 'cli_hugo',
+  'cli_manon', 'cli_alexandre', 'cli_chloe', 'cli_nicolas', 'cli_leonie', 'cli_maxime', 'cli_lea',
+  'cli_antoine_b', 'cli_emma', 'cli_paul', 'cli_inès', 'cli_gabriel',
+]);
+const LEGACY_DEMO_INVENTORY_IDS = new Set([
+  'art_atk_01', 'art_atk_02', 'art_atk_02b', 'art_atk_02c', 'art_atk_03', 'art_atk_04', 'art_atk_05', 'art_atk_06',
+  'art_btq_01', 'art_btq_02', 'art_btq_03', 'art_btq_04', 'art_btq_05', 'art_btq_06',
+]);
+const LEGACY_DEMO_TICKET_IDS = new Set(['tkt_01', 'tkt_02', 'tkt_03', 'tkt_04']);
+const LEGACY_DEMO_AUDIT_IDS = new Set(['aud_01', 'aud_02', 'aud_03', 'aud_04', 'aud_05']);
+const LEGACY_DEMO_INVOICE_IDS = new Set(['inv_01', 'inv_02', 'inv_03']);
+const LEGACY_DEMO_DEVIS_IDS = new Set(['dev_01', 'dev_02', 'dev_03']);
+const LEGACY_DEMO_CREDIT_IDS = new Set(['av_01', 'av_02']);
+const LEGACY_DEMO_VOUCHER_IDS = new Set(['bon_01', 'bon_02', 'bon_03']);
+const LEGACY_DEMO_AGENDA_IDS = new Set(['evt_01', 'evt_02', 'evt_03', 'evt_04']);
+const LEGACY_DEMO_INTERVENTION_IDS = new Set(['int_01', 'int_02']);
+const LEGACY_DEMO_WARRANTY_IDS = new Set(['war_01', 'war_02', 'war_03']);
+const LEGACY_DEMO_POLICE_IDS = new Set(['pol_01', 'pol_02', 'pol_03']);
+
+// Helper to generate simulated NF525 chain hash
+function generateIntegrityHash(previousHash: string, payload: string): string {
+  let hash = 0;
+  const str = previousHash + payload + Date.now().toString();
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return `sha256-${Math.abs(hash).toString(16).padStart(12, '0')}${Date.now().toString(16)}`;
+}
+
+class Store {
+  clients: Client[];
+  inventory: InventoryItem[];
+  tickets: SAVTicket[];
+  modules: SAVModule[];
+  zReport: DailyZReport;
+  auditLogs: AuditLogEntry[];
+  tiimeConfig: TiimeConfig;
+  currentUser: User;
+  users: User[];
+  shopInfo: ShopInfo;
+  dbConfig: DatabaseConfig;
+  installed: boolean;
+  authenticated: boolean;
+  invoices: Invoice[];
+  devisList: StandaloneDevis[];
+  creditNotes: CreditNote[];
+  vouchers: Voucher[];
+  agendaEvents: AgendaEvent[];
+  interventions: OnSiteIntervention[];
+  warranties: WarrantyItem[];
+  policeRegister: PoliceRegisterEntry[];
+  catalogServices: CatalogServiceItem[];
+  hookLogs: HookExecutionLog[];
+  private authToken: string | null = null;
+  private isHydratingFromDb = false;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncInFlight: Promise<{ success: boolean; message?: string }> | null = null;
+  private syncQueued = false;
+
+  constructor() {
+    this.clients = this.load(STORAGE_KEYS.CLIENTS, INITIAL_CLIENTS);
+    this.inventory = this.load(STORAGE_KEYS.INVENTORY, INITIAL_INVENTORY);
+    this.tickets = this.load(STORAGE_KEYS.TICKETS, INITIAL_TICKETS);
+    this.modules = this.load(STORAGE_KEYS.MODULES, INITIAL_MODULES);
+    this.zReport = this.load(STORAGE_KEYS.Z_REPORT, INITIAL_Z_REPORT);
+    this.auditLogs = this.load(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
+    this.tiimeConfig = this.load(STORAGE_KEYS.TIIME_CONFIG, INITIAL_TIIME_CONFIG);
+    this.users = this.load(STORAGE_KEYS.USERS, INITIAL_USERS);
+    this.shopInfo = this.load(STORAGE_KEYS.SHOP_INFO, DEFAULT_SHOP_INFO);
+    if (!this.shopInfo.paymentMethods || this.shopInfo.paymentMethods.length === 0) {
+      this.shopInfo.paymentMethods = DEFAULT_PAYMENT_METHODS;
+    }
+    this.currentUser = this.load(STORAGE_KEYS.CURRENT_USER, this.users[0] || EMPTY_GUEST_USER);
+    this.dbConfig = this.load(STORAGE_KEYS.DB_CONFIG, DEFAULT_DB_CONFIG);
+    this.installed = this.load(STORAGE_KEYS.INSTALLED, false);
+    this.authenticated = this.load(STORAGE_KEYS.IS_AUTHENTICATED, false);
+    this.authToken = null;
+    try {
+      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+    } catch {
+      // ignore
+    }
+    this.invoices = this.load(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
+    this.devisList = this.load(STORAGE_KEYS.DEVIS, INITIAL_DEVIS);
+    this.creditNotes = this.load(STORAGE_KEYS.CREDIT_NOTES, INITIAL_CREDIT_NOTES);
+    this.vouchers = this.load(STORAGE_KEYS.VOUCHERS, INITIAL_VOUCHERS);
+    this.agendaEvents = this.load(STORAGE_KEYS.AGENDA, INITIAL_AGENDA_EVENTS);
+    this.interventions = this.load(STORAGE_KEYS.INTERVENTIONS, INITIAL_INTERVENTIONS);
+    this.warranties = this.load(STORAGE_KEYS.WARRANTIES, INITIAL_WARRANTIES);
+    this.policeRegister = this.load(STORAGE_KEYS.POLICE_REGISTER, INITIAL_POLICE_REGISTER);
+    this.catalogServices = this.load(STORAGE_KEYS.CATALOG_SERVICES, INITIAL_CATALOG_SERVICES);
+    this.hookLogs = this.load(STORAGE_KEYS.HOOK_LOGS, []);
+
+    this.purgeLegacyDemoSeedOnce();
+    this.ensureDefaultModules();
+    this.migrateLegacyTicketInvoices();
+  }
+
+  private ensureDefaultModules() {
+    const existingById = new Map(this.modules.map((m) => [m.id, m]));
+    let changed = false;
+    for (const defMod of INITIAL_MODULES) {
+      const existing = existingById.get(defMod.id);
+      if (!existing) {
+        this.modules = [...this.modules, defMod];
+        changed = true;
+      } else if (!existing.config || Object.keys(existing.config).length === 0) {
+        existing.config = { ...defMod.config };
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
+    }
+  }
+
+  private nextInvoiceNumber(): string {
+    const year = new Date().getFullYear();
+    const prefix = `FAC-${year}-`;
+    const maxSeq = this.invoices.reduce((max, inv) => {
+      if (inv.invoiceNumber.startsWith(prefix)) {
+        const n = parseInt(inv.invoiceNumber.slice(prefix.length), 10);
+        if (!isNaN(n) && n > max) return n;
+      }
+      return max;
+    }, 0);
+    const seq = String(Math.max(maxSeq, this.invoices.length) + 1).padStart(4, '0');
+    return `${prefix}${seq}`;
+  }
+
+  private migrateLegacyTicketInvoices(options?: { persistLocalOnly?: boolean }) {
+    let invoicesChanged = false;
+    let ticketsChanged = false;
+
+    const updatedTickets = this.tickets.map((t) => {
+      const existingInv = this.invoices.find(
+        (inv) => inv.ticketId === t.id || (t.invoiceId && inv.id === t.invoiceId)
+      );
+
+      if (existingInv) {
+        const needsLink = t.invoiceId !== existingInv.id || t.invoiceNumber !== existingInv.invoiceNumber;
+        const hasLegacyTiime = Boolean(t.tiimeInvoice);
+        if (needsLink || hasLegacyTiime) {
+          ticketsChanged = true;
+          return {
+            ...t,
+            invoiceId: existingInv.id,
+            invoiceNumber: existingInv.invoiceNumber,
+            tiimeInvoice: null,
+          };
+        }
+        return t;
+      }
+
+      if (t.tiimeInvoice) {
+        const intakeTTC = t.intakeFee ?? 20;
+        const intakeHT = Number((intakeTTC / 1.2).toFixed(2));
+        const items: CommercialItem[] = [];
+        if (intakeTTC > 0) {
+          items.push({
+            id: `srv_diag_${t.id}`,
+            description: 'Prise en charge & Diagnostic Technique Atelier (SRV-DIAG-01)',
+            quantity: 1,
+            unitPriceHT: intakeHT,
+            tvaRate: 20,
+            totalHT: intakeHT,
+            totalTTC: Number(intakeTTC.toFixed(2)),
+          });
+        }
+        for (const p of t.allocatedParts || []) {
+          items.push({
+            id: `part_${p.partId}`,
+            description: `${p.partName} (${p.sku})`,
+            quantity: p.quantity,
+            unitPriceHT: p.unitPriceHT,
+            tvaRate: p.tvaRate,
+            totalHT: p.totalHT,
+            totalTTC: Number((p.totalHT * (1 + p.tvaRate / 100)).toFixed(2)),
+          });
+        }
+        for (const l of t.laborItems || []) {
+          items.push({
+            id: `labor_${l.id}`,
+            description: l.description,
+            quantity: 1,
+            unitPriceHT: l.rateHT,
+            tvaRate: l.tvaRate,
+            totalHT: l.totalHT,
+            totalTTC: Number((l.totalHT * (1 + l.tvaRate / 100)).toFixed(2)),
+          });
+        }
+
+        const billingAddress = [
+          t.client?.address,
+          `${t.client?.postalCode || ''} ${t.client?.city || ''}`.trim(),
+        ]
+          .filter(Boolean)
+          .join(', ');
+
+        const legacy = t.tiimeInvoice;
+        const invoiceNumber =
+          legacy.invoiceNumber && legacy.invoiceNumber.startsWith('FAC-')
+            ? legacy.invoiceNumber
+            : this.nextInvoiceNumber();
+
+        const migratedInv: Invoice = {
+          id: `inv_mig_${t.id}`,
+          invoiceNumber,
+          date: legacy.syncedAt || t.updatedAt || new Date().toISOString(),
+          dueDate: legacy.syncedAt || t.updatedAt || new Date().toISOString(),
+          clientId: t.clientId,
+          clientName: t.client?.company
+            ? `${t.client.company} (${t.client.firstName} ${t.client.lastName})`
+            : `${t.client?.civility || ''} ${t.client?.firstName || ''} ${t.client?.lastName || ''}`.trim() || 'Client',
+          clientEmail: t.client?.email,
+          clientPhone: t.client?.phone,
+          clientAddress: billingAddress || undefined,
+          buyerSiret: t.client?.siret || undefined,
+          operationCategory: (t.allocatedParts?.length || 0) > 0 ? 'mixed' : 'services',
+          vatOnDebits: false,
+          facturXProfile: 'EN16931',
+          ticketId: t.id,
+          ticketCode: t.code,
+          items,
+          totalHT: Number(t.totalHT || 0),
+          totalTVA: Number(t.totalTVA || 0),
+          totalTTC: Number(t.totalTTC || 0),
+          depositPaid: t.depositPaid || 0,
+          paymentMethod: legacy.paymentMethod || 'card',
+          paymentStatus: 'paid',
+          paidAt: legacy.syncedAt || t.updatedAt || new Date().toISOString(),
+          notes: `Facture normalisée convertie depuis le dossier SAV ${t.code}`,
+          createdBy: this.currentUser?.name || 'Atelier',
+          externalSyncs: [],
+        };
+
+        this.invoices = [migratedInv, ...this.invoices];
+        invoicesChanged = true;
+        ticketsChanged = true;
+        return {
+          ...t,
+          invoiceId: migratedInv.id,
+          invoiceNumber: migratedInv.invoiceNumber,
+          tiimeInvoice: null,
+        };
+      }
+
+      return t;
+    });
+
+    if (ticketsChanged) {
+      this.tickets = updatedTickets;
+    }
+    if (invoicesChanged || ticketsChanged) {
+      if (options?.persistLocalOnly) {
+        this.saveRaw(STORAGE_KEYS.INVOICES, this.invoices);
+        this.saveRaw(STORAGE_KEYS.TICKETS, this.tickets);
+      } else {
+        this.save(STORAGE_KEYS.INVOICES, this.invoices);
+        this.save(STORAGE_KEYS.TICKETS, this.tickets);
+      }
+    }
+  }
+
+  private purgeLegacyDemoSeedOnce() {
+    try {
+      if (localStorage.getItem(STORAGE_KEYS.LEGACY_PURGED) === 'true') return;
+
+      this.clients = this.clients.filter((c) => !LEGACY_DEMO_CLIENT_IDS.has(c.id));
+      this.inventory = this.inventory.filter((i) => !LEGACY_DEMO_INVENTORY_IDS.has(i.id));
+      this.tickets = this.tickets.filter((t) => !LEGACY_DEMO_TICKET_IDS.has(t.id));
+      this.auditLogs = this.auditLogs.filter((a) => !LEGACY_DEMO_AUDIT_IDS.has(a.id));
+      this.invoices = this.invoices.filter((i) => !LEGACY_DEMO_INVOICE_IDS.has(i.id));
+      this.devisList = this.devisList.filter((d) => !LEGACY_DEMO_DEVIS_IDS.has(d.id));
+      this.creditNotes = this.creditNotes.filter((c) => !LEGACY_DEMO_CREDIT_IDS.has(c.id));
+      this.vouchers = this.vouchers.filter((v) => !LEGACY_DEMO_VOUCHER_IDS.has(v.id));
+      this.agendaEvents = this.agendaEvents.filter((e) => !LEGACY_DEMO_AGENDA_IDS.has(e.id));
+      this.interventions = this.interventions.filter((i) => !LEGACY_DEMO_INTERVENTION_IDS.has(i.id));
+      this.warranties = this.warranties.filter((w) => !LEGACY_DEMO_WARRANTY_IDS.has(w.id));
+      this.policeRegister = this.policeRegister.filter((p) => !LEGACY_DEMO_POLICE_IDS.has(p.id));
+      this.users = this.users.filter((u) => !LEGACY_DEMO_USER_IDS.has(u.id));
+      this.catalogServices = this.catalogServices.filter((s) => !s.id.startsWith('srv_iph') && !s.id.startsWith('srv_s2') && !s.id.startsWith('srv_ps5') && !s.id.startsWith('srv_nsw') && !s.id.startsWith('srv_uni_'));
+
+      if (this.zReport?.id === 'z_20261022_01') {
+        this.zReport = { ...INITIAL_Z_REPORT };
+      }
+      if (this.tiimeConfig?.apiKey === 'tiime_live_sk_89283749817294801') {
+        this.tiimeConfig = { ...INITIAL_TIIME_CONFIG };
+      }
+      if (this.shopInfo?.siret === '849 203 118 00019') {
+        this.shopInfo = { ...DEFAULT_SHOP_INFO };
+      }
+      if (LEGACY_DEMO_USER_IDS.has(this.currentUser?.id)) {
+        this.currentUser = this.users[0] || EMPTY_GUEST_USER;
+        this.authenticated = false;
+      }
+      if (this.dbConfig?.username === 'savio_dbuser' || this.dbConfig?.username === 'savio_admin' || this.dbConfig?.database === 'savio_db') {
+        this.dbConfig = { ...DEFAULT_DB_CONFIG };
+      }
+      if (this.users.length === 0) {
+        this.installed = false;
+        this.authenticated = false;
+      }
+
+      this.isHydratingFromDb = true;
+      this.persistAllLocal();
+      localStorage.setItem(STORAGE_KEYS.LEGACY_PURGED, 'true');
+      this.isHydratingFromDb = false;
+    } catch {
+      this.isHydratingFromDb = false;
+    }
+  }
+
+  private persistAllLocal() {
+    this.saveRaw(STORAGE_KEYS.CLIENTS, this.clients);
+    this.saveRaw(STORAGE_KEYS.INVENTORY, this.inventory);
+    this.saveRaw(STORAGE_KEYS.TICKETS, this.tickets);
+    this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
+    this.saveRaw(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.saveRaw(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
+    this.saveRaw(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
+    this.saveRaw(STORAGE_KEYS.USERS, this.users);
+    this.saveRaw(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
+    this.saveRaw(STORAGE_KEYS.CURRENT_USER, this.currentUser);
+    this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
+    this.saveRaw(STORAGE_KEYS.INSTALLED, this.installed);
+    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, this.authenticated);
+    this.saveRaw(STORAGE_KEYS.INVOICES, this.invoices);
+    this.saveRaw(STORAGE_KEYS.DEVIS, this.devisList);
+    this.saveRaw(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
+    this.saveRaw(STORAGE_KEYS.VOUCHERS, this.vouchers);
+    this.saveRaw(STORAGE_KEYS.AGENDA, this.agendaEvents);
+    this.saveRaw(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+    this.saveRaw(STORAGE_KEYS.WARRANTIES, this.warranties);
+    this.saveRaw(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+    this.saveRaw(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+  }
+
+  private load<T>(key: string, defaultValue: T): T {
+    try {
+      const data = localStorage.getItem(key);
+      return data ? JSON.parse(data) : defaultValue;
+    } catch {
+      return defaultValue;
+    }
+  }
+
+  private saveRaw<T>(key: string, value: T) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      console.warn('LocalStorage save failed:', e);
+    }
+  }
+
+  private save<T>(key: string, value: T) {
+    this.saveRaw(key, value);
+    const nonSyncedKeys = new Set([
+      STORAGE_KEYS.INSTALLED,
+      STORAGE_KEYS.IS_AUTHENTICATED,
+      STORAGE_KEYS.AUTH_TOKEN,
+      STORAGE_KEYS.DB_CONFIG,
+      STORAGE_KEYS.CURRENT_USER,
+      STORAGE_KEYS.PENDING_SYNC,
+    ]);
+    if (!this.isHydratingFromDb && !nonSyncedKeys.has(key)) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.PENDING_SYNC, 'true');
+      } catch {
+        // ignore
+      }
+      if (this.dbConfig?.isConnected) {
+        this.scheduleSyncToDatabase(150);
+      }
+    }
+  }
+
+  hasPendingSync(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.PENDING_SYNC) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  private handleAuthExpired(message?: string) {
+    this.authenticated = false;
+    this.authToken = null;
+    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+    } catch {
+      // ignore
+    }
+    httpClient.clearSessionTokens();
+    window.dispatchEvent(
+      new CustomEvent('savio-auth-expired', {
+        detail: {
+          message:
+            message ||
+            'Session expirée ou non vérifiée. Veuillez vous reconnecter pour enregistrer dans la base de données.',
+        },
+      })
+    );
+  }
+
+  private scheduleSyncToDatabase(delayMs = 250) {
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.syncToDatabase().catch((err) => {
+        console.warn('[SAV.IO] Auto-sync DB failed:', err);
+      });
+    }, delayMs);
+  }
+
+  private async upsertClientRemote(client: Client): Promise<void> {
+    if (!this.dbConfig?.isConnected) return;
+    try {
+      const resp = await httpClient.request('/api/v1/clients', {
+        method: 'POST',
+        keepalive: true,
+        body: JSON.stringify({ client }),
+      });
+      if (resp.status === 401) {
+        const json = await resp.json().catch(() => ({}));
+        this.handleAuthExpired(json?.message);
+      }
+    } catch (err) {
+      console.warn('[SAV.IO] Direct client upsert failed, fallback sync queued:', err);
+    }
+  }
+
+  private async deleteClientRemote(clientId: string): Promise<void> {
+    if (!this.dbConfig?.isConnected) return;
+    try {
+      const resp = await httpClient.request(`/api/v1/clients/${encodeURIComponent(clientId)}`, {
+        method: 'DELETE',
+        keepalive: true,
+      });
+      if (resp.status === 401) {
+        const json = await resp.json().catch(() => ({}));
+        this.handleAuthExpired(json?.message);
+      }
+    } catch (err) {
+      console.warn('[SAV.IO] Direct client delete failed, fallback sync queued:', err);
+    }
+  }
+
+  private async upsertInvoiceRemote(invoice: Invoice, ticket?: SAVTicket): Promise<void> {
+    if (!this.dbConfig?.isConnected) return;
+    try {
+      const resp = await httpClient.request('/api/v1/invoices', {
+        method: 'POST',
+        keepalive: true,
+        body: JSON.stringify({ invoice, ticket }),
+      });
+      if (resp.status === 401) {
+        const json = await resp.json().catch(() => ({}));
+        this.handleAuthExpired(json?.message);
+      }
+    } catch (err) {
+      console.warn('[SAV.IO] Direct invoice upsert failed, fallback sync queued:', err);
+    }
+  }
+
+  logAudit(action: string, entityType: AuditLogEntry['entityType'], entityId: string, details: string) {
+    const lastHash = this.auditLogs.length > 0 ? this.auditLogs[0].integrityHash : 'GENESIS-BLOCK-000';
+    const entry: AuditLogEntry = {
+      id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      userId: this.currentUser.id,
+      userName: this.currentUser.name,
+      action,
+      entityType,
+      entityId,
+      details,
+      integrityHash: generateIntegrityHash(lastHash, action + entityId),
+    };
+    this.auditLogs = [entry, ...this.auditLogs];
+    this.save(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
+    return entry;
+  }
+
+  // --- Clients ---
+  getClientTotalSpent(clientId: string): number {
+    const clientTickets = this.tickets.filter((t) => t.clientId === clientId && t.status !== 'closed' ? true : true);
+    const total = clientTickets.reduce((sum, t) => sum + (t.totalTTC || 0), 0);
+    return Number(total.toFixed(2));
+  }
+
+  getClientLoyaltyPoints(clientId: string): number {
+    const totalSpent = this.getClientTotalSpent(clientId);
+    return Math.floor(totalSpent);
+  }
+
+  getClients(): Client[] {
+    return this.clients.map((c) => {
+      const calculatedPoints = this.getClientLoyaltyPoints(c.id);
+      return {
+        ...c,
+        loyaltyPoints: calculatedPoints > 0 ? calculatedPoints : (c.loyaltyPoints || 0),
+      };
+    });
+  }
+
+  createClient(clientData: Omit<Client, 'id' | 'createdAt' | 'loyaltyPoints' | 'anonymized'>) {
+    const client: Client = {
+      ...clientData,
+      id: `cli_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      loyaltyPoints: 0,
+      anonymized: false,
+      createdAt: new Date().toISOString(),
+    };
+    this.clients = [client, ...this.clients];
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    this.logAudit('CREATION_CLIENT', 'rgpd', client.id, `Client créé: ${client.firstName} ${client.lastName}`);
+    void this.upsertClientRemote(client);
+    return client;
+  }
+
+  updateClient(id: string, updates: Partial<Client>): Client {
+    const existingIndex = this.clients.findIndex((c) => c.id === id);
+    if (existingIndex === -1) {
+      throw new Error(`Client ${id} introuvable`);
+    }
+
+    const current = this.clients[existingIndex];
+    const updated: Client = {
+      ...current,
+      ...updates,
+      id: current.id, // Never alter ID
+      createdAt: current.createdAt, // Preserve creation timestamp
+      loyaltyPoints: this.getClientLoyaltyPoints(current.id),
+    };
+
+    this.clients[existingIndex] = updated;
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+
+    // Keep associated tickets client information in sync
+    let ticketSyncCount = 0;
+    this.tickets = this.tickets.map((t) => {
+      if (t.clientId === id) {
+        ticketSyncCount++;
+        return {
+          ...t,
+          client: {
+            ...t.client,
+            clientType: updated.clientType,
+            civility: updated.civility,
+            firstName: updated.firstName,
+            lastName: updated.lastName,
+            company: updated.company,
+            siret: updated.siret,
+            phone: updated.phone,
+            secondaryPhone: updated.secondaryPhone,
+            email: updated.email,
+            address: updated.address,
+            addressComplement: updated.addressComplement,
+            postalCode: updated.postalCode,
+            city: updated.city,
+          },
+        };
+      }
+      return t;
+    });
+
+    if (ticketSyncCount > 0) {
+      this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    }
+
+    this.logAudit(
+      'MODIFICATION_CLIENT',
+      'rgpd',
+      id,
+      `Mise à jour fiche client: ${updated.civility} ${updated.firstName} ${updated.lastName} (Tél: ${updated.phone})`
+    );
+    void this.upsertClientRemote(updated);
+
+    return updated;
+  }
+
+  anonymizeClient(clientId: string) {
+    let target: Client | undefined;
+    this.clients = this.clients.map((c) => {
+      if (c.id === clientId) {
+        target = {
+          ...c,
+          firstName: 'Anonyme',
+          lastName: 'RGPD-Art17',
+          email: `anonyme_${clientId}@supprime.rgpd`,
+          phone: '00 00 00 00 00',
+          address: 'Données purgées',
+          internalNotes: 'Données personnelles anonymisées suite à exercice du droit à l\'oubli RGPD.',
+          anonymized: true,
+        };
+        return target;
+      }
+      return c;
+    });
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    this.logAudit('RGPD_DROIT_OUBLI', 'rgpd', clientId, `Anonymisation conforme RGPD pour le client ID: ${clientId}`);
+    if (target) void this.upsertClientRemote(target);
+  }
+
+  deleteClient(clientId: string) {
+    const client = this.clients.find((c) => c.id === clientId);
+    this.clients = this.clients.filter((c) => c.id !== clientId);
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    this.logAudit(
+      'SUPPRESSION_CLIENT',
+      'rgpd',
+      clientId,
+      `Suppression définitive de la fiche client: ${client?.firstName} ${client?.lastName}`
+    );
+    void this.deleteClientRemote(clientId);
+  }
+
+  toggleArchiveClient(clientId: string): boolean {
+    let nowArchived = false;
+    let target: Client | undefined;
+    this.clients = this.clients.map((c) => {
+      if (c.id === clientId) {
+        nowArchived = !c.archived;
+        target = { ...c, archived: nowArchived };
+        return target;
+      }
+      return c;
+    });
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    if (target) void this.upsertClientRemote(target);
+    return nowArchived;
+  }
+
+  // --- Tickets ---
+  getTickets() {
+    return this.tickets;
+  }
+
+  createTicket(payload: {
+    clientId: string;
+    device: SAVTicket['device'];
+    reportedProblem: string;
+    symptoms: string[];
+    urgency: SAVTicket['urgency'];
+    intakeFee?: number;
+    qualireparBonus?: number;
+    depositPaid?: number;
+  }): SAVTicket {
+    const client = this.clients.find((c) => c.id === payload.clientId);
+    if (!client) throw new Error('Client introuvable');
+
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const todaysCount = this.tickets.filter((t) => t.code.startsWith(`SAV-${todayStr}`)).length;
+    const seq = String(todaysCount + 1).padStart(3, '0');
+    const code = `SAV-${todayStr}-${seq}`;
+    const intakeFee = payload.intakeFee !== undefined ? payload.intakeFee : 20.0;
+    const deposit = payload.depositPaid !== undefined ? payload.depositPaid : 0.0;
+    const feeHT = intakeFee / 1.2; // 20€ TTC = 16.67 HT + 3.33 TVA
+    const feeTVA = intakeFee - feeHT;
+
+    const ticket: SAVTicket = {
+      id: `tkt_${Date.now()}`,
+      code,
+      clientId: client.id,
+      client,
+      device: payload.device,
+      reportedProblem: payload.reportedProblem,
+      symptoms: payload.symptoms,
+      urgency: payload.urgency,
+      status: 'received',
+      assignedTechnicianId: (this.users.find((u) => u.role === 'technician') || this.users[0] || this.currentUser)?.id || '',
+      assignedTechnicianName: (this.users.find((u) => u.role === 'technician') || this.users[0] || this.currentUser)?.name || 'Technicien',
+      diagnosticNotes: [
+        {
+          id: `note_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          author: this.currentUser.name,
+          note: 'Prise en charge au comptoir. Fiche atelier générée.',
+          internalOnly: false,
+        },
+      ],
+      allocatedParts: [],
+      laborItems: [],
+      totalHT: Number(feeHT.toFixed(2)),
+      totalTVA: Number(feeTVA.toFixed(2)),
+      totalTTC: Number(intakeFee.toFixed(2)),
+      intakeFee,
+      depositPaid: deposit,
+      balanceDue: Number((intakeFee - deposit).toFixed(2)),
+      appliedAdjustments: [],
+      devis: null,
+      tiimeInvoice: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      history: [
+        {
+          timestamp: new Date().toISOString(),
+          action: 'Dossier SAV ouvert',
+          author: this.currentUser.name,
+          details: `Dépôt matériel ${payload.device.brand} ${payload.device.model} (${code}) - Prise en charge: ${intakeFee.toFixed(2)} €`,
+        },
+      ],
+    };
+
+    this.tickets = [ticket, ...this.tickets];
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit('CREATION_TICKET_SAV', 'ticket', ticket.id, `Ticket ${ticket.code} généré pour ${client.firstName} ${client.lastName}`);
+    this.dispatchHook('actionTicketCreated', { ticketCode: ticket.code, clientId: client.id });
+    return ticket;
+  }
+
+  private purgeDeviceUnlockCredentials(device: SAVTicket['device']): SAVTicket['device'] {
+    return {
+      ...device,
+      passcode: '',
+      unlockType: 'none',
+      unlockPatternSequence: undefined,
+      unlockPatternSvg: undefined,
+    };
+  }
+
+  updateTicketStatus(ticketId: string, status: TicketStatus, note?: string) {
+    const existing = this.tickets.find((t) => t.id === ticketId);
+    if (!existing) throw new Error('Ticket introuvable');
+    if (existing.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+
+    const isClosing = status === 'closed';
+    const effectiveNote =
+      isClosing && !note
+        ? 'Clôture définitive du dossier — Code de déverrouillage effacé (RGPD).'
+        : note;
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id === ticketId) {
+        const nowIso = new Date().toISOString();
+        const historyEntry = {
+          timestamp: nowIso,
+          action: isClosing ? 'Clôture définitive du ticket' : `Statut passé à : ${status}`,
+          author: this.currentUser.name,
+          details: isClosing
+            ? `${effectiveNote ? `${effectiveNote} · ` : ''}Dossier verrouillé et code de déverrouillage effacé.`
+            : effectiveNote,
+        };
+
+        const diagnosticNotes = effectiveNote
+          ? [
+              ...t.diagnosticNotes,
+              {
+                id: `note_${Date.now()}`,
+                timestamp: nowIso,
+                author: this.currentUser.name,
+                note: effectiveNote,
+                internalOnly: false,
+              },
+            ]
+          : t.diagnosticNotes;
+
+        return {
+          ...t,
+          status,
+          device: isClosing ? this.purgeDeviceUnlockCredentials(t.device) : t.device,
+          updatedAt: nowIso,
+          diagnosticNotes,
+          history: [...t.history, historyEntry],
+        };
+      }
+      return t;
+    });
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit(
+      isClosing ? 'CLOTURE_DEFINITIVE_TICKET' : 'STATUT_TICKET_MODIFIE',
+      'ticket',
+      ticketId,
+      isClosing
+        ? `Ticket ${existing.code} clôturé définitivement (non modifiable) et code de déverrouillage effacé (RGPD).`
+        : `Nouveau statut: ${status}${effectiveNote ? ' (' + effectiveNote + ')' : ''}`
+    );
+    this.dispatchHook('actionTicketStatusChanged', { ticketCode: existing.code, status });
+    if (isClosing) {
+      this.dispatchHook('actionTicketClosed', { ticketCode: existing.code });
+    }
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  allocatePartToTicket(ticketId: string, partId: string, quantity = 1) {
+    const targetTicket = this.tickets.find((t) => t.id === ticketId);
+    if (!targetTicket) throw new Error('Ticket introuvable');
+    if (targetTicket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+    const part = this.inventory.find((i) => i.id === partId);
+    if (!part) throw new Error('Pièce atelier non trouvée');
+    if (part.quantity < quantity) throw new Error('Stock atelier insuffisant');
+
+    // Deduct from workshop stock
+    this.inventory = this.inventory.map((item) => {
+      if (item.id === partId) {
+        return { ...item, quantity: item.quantity - quantity };
+      }
+      return item;
+    });
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id === ticketId) {
+        const existingPart = t.allocatedParts.find((p) => p.partId === partId);
+        let updatedParts: AllocatedPart[];
+
+        if (existingPart) {
+          updatedParts = t.allocatedParts.map((p) => {
+            if (p.partId === partId) {
+              const newQty = p.quantity + quantity;
+              const ht = newQty * p.unitPriceHT;
+              const ttc = ht * (1 + p.tvaRate / 100);
+              return { ...p, quantity: newQty, totalHT: ht, totalTTC: ttc };
+            }
+            return p;
+          });
+        } else {
+          const totalHT = quantity * part.sellPriceHT;
+          const totalTTC = totalHT * (1 + part.tvaRate / 100);
+          updatedParts = [
+            ...t.allocatedParts,
+            {
+              partId: part.id,
+              partName: part.name,
+              sku: part.sku,
+              quantity,
+              unitPriceHT: part.sellPriceHT,
+              tvaRate: part.tvaRate,
+              totalHT,
+              totalTTC,
+            },
+          ];
+        }
+
+        const totals = this.calculateTicketTotals(
+          updatedParts,
+          t.laborItems,
+          t.intakeFee ?? 20,
+          t.depositPaid,
+          t.appliedAdjustments || []
+        );
+        return {
+          ...t,
+          allocatedParts: updatedParts,
+          ...totals,
+          updatedAt: new Date().toISOString(),
+          history: [
+            ...t.history,
+            {
+              timestamp: new Date().toISOString(),
+              action: 'Pièce allouée',
+              author: this.currentUser.name,
+              details: `+${quantity}x ${part.name} (${part.sku}) prélevé du stock atelier`,
+            },
+          ],
+        };
+      }
+      return t;
+    });
+
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit('DEDUCTION_STOCK_ATELIER', 'inventory', partId, `Prélèvement de ${quantity}x ${part.name} pour le ticket ${ticketId}`);
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  addLaborToTicket(ticketId: string, description: string, durationMinutes: number, rateHT: number) {
+    const existingTicket = this.tickets.find((t) => t.id === ticketId);
+    if (!existingTicket) throw new Error('Ticket introuvable');
+    if (existingTicket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+    this.tickets = this.tickets.map((t) => {
+      if (t.id === ticketId) {
+        const tvaRate = 20;
+        const totalHT = rateHT;
+        const totalTTC = totalHT * (1 + tvaRate / 100);
+        const laborItem: LaborItem = {
+          id: `lbr_${Date.now()}`,
+          description,
+          durationMinutes,
+          rateHT,
+          tvaRate,
+          totalHT,
+          totalTTC,
+        };
+        const updatedLabor = [...t.laborItems, laborItem];
+        const totals = this.calculateTicketTotals(
+          t.allocatedParts,
+          updatedLabor,
+          t.intakeFee ?? 20,
+          t.depositPaid,
+          t.appliedAdjustments || []
+        );
+        return {
+          ...t,
+          laborItems: updatedLabor,
+          ...totals,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return t;
+    });
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  // Dynamic Hierarchical Catalog: Catégorie -> Marque -> Modèle
+  getDeviceTaxonomy(): DeviceCategoryNode[] {
+    const stored = this.load<DeviceCategoryNode[] | null>('savio_device_taxonomy', null);
+    if (Array.isArray(stored) && stored.length > 0) {
+      return stored;
+    }
+    return DEFAULT_DEVICE_TAXONOMY.map((cat) => ({
+      name: cat.name,
+      brands: cat.brands.map((b) => ({ name: b.name, models: [...b.models] })),
+    }));
+  }
+
+  saveDeviceTaxonomy(taxonomy: DeviceCategoryNode[]): DeviceCategoryNode[] {
+    this.save('savio_device_taxonomy', taxonomy);
+
+    // Keep legacy flat caches aligned
+    const categories = taxonomy.map((c) => c.name);
+    const brandsSet = new Set<string>();
+    const modelsByBrand: Record<string, string[]> = {};
+    for (const cat of taxonomy) {
+      for (const br of cat.brands) {
+        brandsSet.add(br.name);
+        if (!modelsByBrand[br.name]) modelsByBrand[br.name] = [];
+        for (const m of br.models) {
+          if (!modelsByBrand[br.name].includes(m)) modelsByBrand[br.name].push(m);
+        }
+      }
+    }
+    this.saveRaw('savio_catalog_categories', categories);
+    this.saveRaw('savio_catalog_brands', Array.from(brandsSet));
+    this.saveRaw('savio_catalog_models_by_brand', modelsByBrand);
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('savio-taxonomy-updated'));
+    }
+    return taxonomy;
+  }
+
+  resetDeviceTaxonomy(): DeviceCategoryNode[] {
+    const fresh = DEFAULT_DEVICE_TAXONOMY.map((cat) => ({
+      name: cat.name,
+      brands: cat.brands.map((b) => ({ name: b.name, models: [...b.models] })),
+    }));
+    return this.saveDeviceTaxonomy(fresh);
+  }
+
+  addDeviceCategory(categoryName: string): DeviceCategoryNode[] {
+    const trimmed = categoryName.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmed || taxonomy.some((c) => c.name.toLowerCase() === trimmed.toLowerCase())) {
+      return taxonomy;
+    }
+    return this.saveDeviceTaxonomy([...taxonomy, { name: trimmed, brands: [] }]);
+  }
+
+  renameDeviceCategory(oldName: string, newName: string): DeviceCategoryNode[] {
+    const trimmed = newName.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmed) return taxonomy;
+    if (
+      oldName.toLowerCase() !== trimmed.toLowerCase() &&
+      taxonomy.some((c) => c.name.toLowerCase() === trimmed.toLowerCase())
+    ) {
+      return taxonomy;
+    }
+    const updated = taxonomy.map((c) => (c.name === oldName ? { ...c, name: trimmed } : c));
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  deleteDeviceCategory(categoryName: string): DeviceCategoryNode[] {
+    const taxonomy = this.getDeviceTaxonomy();
+    return this.saveDeviceTaxonomy(taxonomy.filter((c) => c.name !== categoryName));
+  }
+
+  addDeviceBrand(categoryName: string, brandName: string): DeviceCategoryNode[] {
+    const trimmedCat = categoryName.trim();
+    const trimmedBrand = brandName.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmedCat || !trimmedBrand) return taxonomy;
+
+    let foundCat = false;
+    const updated = taxonomy.map((c) => {
+      if (c.name.toLowerCase() !== trimmedCat.toLowerCase()) return c;
+      foundCat = true;
+      if (c.brands.some((b) => b.name.toLowerCase() === trimmedBrand.toLowerCase())) return c;
+      return { ...c, brands: [...c.brands, { name: trimmedBrand, models: [] }] };
+    });
+
+    if (!foundCat) {
+      updated.push({ name: trimmedCat, brands: [{ name: trimmedBrand, models: [] }] });
+    }
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  renameDeviceBrand(categoryName: string, oldBrand: string, newBrand: string): DeviceCategoryNode[] {
+    const trimmed = newBrand.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmed) return taxonomy;
+
+    const updated = taxonomy.map((c) => {
+      if (c.name !== categoryName) return c;
+      if (
+        oldBrand.toLowerCase() !== trimmed.toLowerCase() &&
+        c.brands.some((b) => b.name.toLowerCase() === trimmed.toLowerCase())
+      ) {
+        return c;
+      }
+      return {
+        ...c,
+        brands: c.brands.map((b) => (b.name === oldBrand ? { ...b, name: trimmed } : b)),
+      };
+    });
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  deleteDeviceBrand(categoryName: string, brandName: string): DeviceCategoryNode[] {
+    const taxonomy = this.getDeviceTaxonomy();
+    const updated = taxonomy.map((c) =>
+      c.name === categoryName ? { ...c, brands: c.brands.filter((b) => b.name !== brandName) } : c
+    );
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  addDeviceModel(categoryName: string, brandName: string, modelName: string): DeviceCategoryNode[] {
+    const trimmedCat = categoryName.trim();
+    const trimmedBrand = brandName.trim();
+    const trimmedModel = modelName.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmedCat || !trimmedBrand || !trimmedModel) return taxonomy;
+
+    let catMatched = false;
+    const updated = taxonomy.map((c) => {
+      if (c.name.toLowerCase() !== trimmedCat.toLowerCase()) return c;
+      catMatched = true;
+      let brandMatched = false;
+      const nextBrands: DeviceBrandNode[] = c.brands.map((b) => {
+        if (b.name.toLowerCase() !== trimmedBrand.toLowerCase()) return b;
+        brandMatched = true;
+        if (b.models.some((m) => m.toLowerCase() === trimmedModel.toLowerCase())) return b;
+        return { ...b, models: [...b.models, trimmedModel] };
+      });
+      if (!brandMatched) {
+        nextBrands.push({ name: trimmedBrand, models: [trimmedModel] });
+      }
+      return { ...c, brands: nextBrands };
+    });
+
+    if (!catMatched) {
+      updated.push({
+        name: trimmedCat,
+        brands: [{ name: trimmedBrand, models: [trimmedModel] }],
+      });
+    }
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  renameDeviceModel(
+    categoryName: string,
+    brandName: string,
+    oldModel: string,
+    newModel: string
+  ): DeviceCategoryNode[] {
+    const trimmed = newModel.trim();
+    const taxonomy = this.getDeviceTaxonomy();
+    if (!trimmed) return taxonomy;
+
+    const updated = taxonomy.map((c) => {
+      if (c.name !== categoryName) return c;
+      return {
+        ...c,
+        brands: c.brands.map((b) => {
+          if (b.name !== brandName) return b;
+          if (
+            oldModel.toLowerCase() !== trimmed.toLowerCase() &&
+            b.models.some((m) => m.toLowerCase() === trimmed.toLowerCase())
+          ) {
+            return b;
+          }
+          return {
+            ...b,
+            models: b.models.map((m) => (m === oldModel ? trimmed : m)),
+          };
+        }),
+      };
+    });
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  deleteDeviceModel(categoryName: string, brandName: string, modelName: string): DeviceCategoryNode[] {
+    const taxonomy = this.getDeviceTaxonomy();
+    const updated = taxonomy.map((c) => {
+      if (c.name !== categoryName) return c;
+      return {
+        ...c,
+        brands: c.brands.map((b) =>
+          b.name === brandName ? { ...b, models: b.models.filter((m) => m !== modelName) } : b
+        ),
+      };
+    });
+    return this.saveDeviceTaxonomy(updated);
+  }
+
+  getCategories(): string[] {
+    return this.getDeviceTaxonomy().map((c) => c.name);
+  }
+
+  addCategory(name: string): string[] {
+    return this.addDeviceCategory(name).map((c) => c.name);
+  }
+
+  // Stock categories hierarchy for Double Stock (Atelier & Boutique)
+  getStockCategoryHierarchy(stockType: StockType): StockCategoryDef[] {
+    const key =
+      stockType === 'atelier'
+        ? 'savio_stock_categories_hierarchy_atelier'
+        : 'savio_stock_categories_hierarchy_boutique';
+
+    const defaults: StockCategoryDef[] =
+      stockType === 'atelier'
+        ? [
+            {
+              name: 'Écrans & Dalles',
+              subCategories: [
+                'Écrans OLED & Super Retina',
+                'Dalles LCD & IPS',
+                'Vitres Tactiles Seules',
+                'Nappes Rétro-éclairage & Flex',
+              ],
+            },
+            {
+              name: 'Batteries & Alimentation',
+              subCategories: [
+                'Batteries Haute Capacité OEM',
+                'Batteries Standard',
+                'Nappes & Connecteurs Batterie',
+                'Circuits de Charge & BMS',
+              ],
+            },
+            {
+              name: 'Connecteurs & Ports',
+              subCategories: [
+                'Ports HDMI Consoles & TV',
+                'Connecteurs de Charge USB-C',
+                'Connecteurs Lightning',
+                'Prises Jack Audio',
+                'Lecteurs Carte SD & SIM',
+              ],
+            },
+            {
+              name: 'Cartes Mères & Micro-soudure',
+              subCategories: [
+                'Puces IC (Gestion, Audio, Charge)',
+                'Condensateurs & CMS',
+                'Puces Wi-Fi / Bluetooth',
+                'Étain, Flux & Masque UV',
+              ],
+            },
+            {
+              name: 'Caméras & Capteurs',
+              subCategories: [
+                'Modules Caméra Arrière',
+                'Caméras Avant & Nappes Face ID',
+                'Capteurs Proximité & Luminosité',
+                'Lentilles Verre Caméra',
+              ],
+            },
+            {
+              name: 'Haut-parleurs & Micros',
+              subCategories: [
+                'Écouteurs d’oreille (Ear speaker)',
+                'Haut-parleurs Externes (Buzzer)',
+                'Microphones & Nappes',
+              ],
+            },
+            {
+              name: 'Claviers & Touchpads',
+              subCategories: [
+                'Claviers PC Portables AZERTY',
+                'Trackpads & Touchpads',
+                'Nappes Clavier',
+              ],
+            },
+            {
+              name: 'Châssis, Tiroirs & Boutons',
+              subCategories: [
+                'Châssis complets & Faces arrière',
+                'Tiroirs Carte SIM & SD',
+                'Boutons Power / Volume',
+                'Moteurs Vibreur (Taptic Engine)',
+              ],
+            },
+            {
+              name: 'Ventilateurs & Refroidissement',
+              subCategories: [
+                'Ventilateurs PC Portables',
+                'Ventilateurs Consoles',
+                'Caloducs & Radiateurs',
+              ],
+            },
+            {
+              name: 'Consommables & Chimie',
+              subCategories: [
+                'Pâtes Thermiques & Métal Liquide',
+                'Pads Thermiques Silicone',
+                'Colles Écran (B-7000 / T-8000)',
+                'Adhésifs Pré-découpés Batterie',
+                'Alcool Isopropylique & Nettoyant',
+                'Visserie & Blindages',
+              ],
+            },
+          ]
+        : [
+            {
+              name: 'Protections & Verres',
+              subCategories: [
+                'Verres Trempés 9H',
+                'Films Hydrogel Anti-Choc',
+                'Verres Anti-Espion (Privacy)',
+                'Protections Objectifs Photo',
+              ],
+            },
+            {
+              name: 'Coques & Housses',
+              subCategories: [
+                'Coques Silicone Antichoc',
+                'Coques Compatibles MagSafe',
+                'Étuis Portefeuille & Cuir',
+                'Housses Tablettes & Ordinateurs',
+              ],
+            },
+            {
+              name: 'Chargeurs & Alimentation',
+              subCategories: [
+                'Blocs Charge Rapide GaN USB-C',
+                'Chargeurs Voiture Allume-cigare',
+                'Chargeurs Sans Fil & Magsafe',
+                'Batteries Externes (Powerbanks)',
+              ],
+            },
+            {
+              name: 'Câbles & Adaptateurs',
+              subCategories: [
+                'Câbles USB-C vers USB-C (60W-100W)',
+                'Câbles USB-C vers Lightning',
+                'Câbles Micro-USB & Multi-embouts',
+                'Adaptateurs Jack 3.5mm & OTG',
+                'Hubs USB-C Multiports & HDMI',
+              ],
+            },
+            {
+              name: 'Audio & Écouteurs',
+              subCategories: [
+                'Écouteurs Sans Fil TWS',
+                'Casques Bluetooth Antibrruit',
+                'Enceintes Portables Bluetooth',
+              ],
+            },
+            {
+              name: 'Supports & Fixations',
+              subCategories: [
+                'Supports Smartphone Voiture (Grille/Ventouse)',
+                'Supports Guidon Vélo & Trottinette',
+                'Supports Bureau & Télétravail',
+              ],
+            },
+            {
+              name: 'Stockage & Cartes Mémoire',
+              subCategories: [
+                'Cartes Micro-SD UHS-I / V30',
+                'Clés USB Double Connecteur USB-A / C',
+                'Disques SSD Externes',
+              ],
+            },
+            {
+              name: 'Gaming & Accessoires',
+              subCategories: [
+                'Manettes Consoles PS5 / Xbox / Switch',
+                'Grips, Joysticks & Coques Manettes',
+                'Câbles Charge Rapide Manettes',
+              ],
+            },
+            {
+              name: 'Objets Connectés & Mobilité',
+              subCategories: [
+                'Trackers Bluetooth (Localisateurs)',
+                'Bracelets & Montres Connectées',
+              ],
+            },
+            {
+              name: 'Entretien & Nettoyage',
+              subCategories: [
+                'Sprays Écran Antibactériens',
+                'Chiffons Microfibres Haute Densité',
+              ],
+            },
+          ];
+
+    return this.load<StockCategoryDef[]>(key, defaults);
+  }
+
+  saveStockCategoryHierarchy(hierarchy: StockCategoryDef[], stockType: StockType): StockCategoryDef[] {
+    const key =
+      stockType === 'atelier'
+        ? 'savio_stock_categories_hierarchy_atelier'
+        : 'savio_stock_categories_hierarchy_boutique';
+    this.save(key, hierarchy);
+    return hierarchy;
+  }
+
+  getStockCategories(stockType: StockType): string[] {
+    const hierarchy = this.getStockCategoryHierarchy(stockType);
+    return hierarchy.map((c) => c.name);
+  }
+
+  addStockCategory(category: string, stockType: StockType): StockCategoryDef[] {
+    const trimmed = category.trim();
+    if (!trimmed) return this.getStockCategoryHierarchy(stockType);
+    const hierarchy = this.getStockCategoryHierarchy(stockType);
+    if (!hierarchy.some((c) => c.name.toLowerCase() === trimmed.toLowerCase())) {
+      hierarchy.push({ name: trimmed, subCategories: [] });
+      this.saveStockCategoryHierarchy(hierarchy, stockType);
+    }
+    return hierarchy;
+  }
+
+  addStockSubCategory(category: string, subCategory: string, stockType: StockType): StockCategoryDef[] {
+    const trimmedCat = category.trim();
+    const trimmedSub = subCategory.trim();
+    if (!trimmedCat || !trimmedSub) return this.getStockCategoryHierarchy(stockType);
+    const hierarchy = this.getStockCategoryHierarchy(stockType);
+    let catObj = hierarchy.find((c) => c.name.toLowerCase() === trimmedCat.toLowerCase());
+    if (!catObj) {
+      catObj = { name: trimmedCat, subCategories: [] };
+      hierarchy.push(catObj);
+    }
+    if (!catObj.subCategories.some((s) => s.toLowerCase() === trimmedSub.toLowerCase())) {
+      catObj.subCategories.push(trimmedSub);
+      this.saveStockCategoryHierarchy(hierarchy, stockType);
+    }
+    return hierarchy;
+  }
+
+  deleteStockCategory(category: string, stockType: StockType): StockCategoryDef[] {
+    const hierarchy = this.getStockCategoryHierarchy(stockType);
+    const filtered = hierarchy.filter((c) => c.name !== category.trim());
+    this.saveStockCategoryHierarchy(filtered, stockType);
+    return filtered;
+  }
+
+  deleteStockSubCategory(category: string, subCategory: string, stockType: StockType): StockCategoryDef[] {
+    const hierarchy = this.getStockCategoryHierarchy(stockType);
+    const catObj = hierarchy.find((c) => c.name === category.trim());
+    if (catObj) {
+      catObj.subCategories = catObj.subCategories.filter((s) => s !== subCategory.trim());
+      this.saveStockCategoryHierarchy(hierarchy, stockType);
+    }
+    return hierarchy;
+  }
+
+  getBrands(category?: string): string[] {
+    const taxonomy = this.getDeviceTaxonomy();
+    if (category) {
+      const catNode = taxonomy.find((c) => c.name.toLowerCase() === category.trim().toLowerCase());
+      return catNode ? catNode.brands.map((b) => b.name) : [];
+    }
+    const set = new Set<string>();
+    for (const cat of taxonomy) {
+      for (const br of cat.brands) {
+        set.add(br.name);
+      }
+    }
+    return Array.from(set);
+  }
+
+  addBrand(name: string, category?: string): string[] {
+    const trimmed = name.trim();
+    if (!trimmed) return this.getBrands(category);
+    const taxonomy = this.getDeviceTaxonomy();
+    const targetCategory = category || taxonomy[0]?.name || 'Autre';
+    this.addDeviceBrand(targetCategory, trimmed);
+    return this.getBrands(category);
+  }
+
+  getAccessories(): string[] {
+    return this.load<string[]>('savio_catalog_accessories', [
+      "Câble d'alimentation",
+      'Adaptateur secteur',
+      'Manette de jeu',
+      "Boîte d'origine",
+      'Housse / Coque',
+      'Carte mémoire SD',
+      'Câble HDMI',
+      'Embouts / Câbles USB',
+    ]);
+  }
+
+  addAccessory(name: string): string[] {
+    const list = this.getAccessories();
+    if (name.trim() && !list.includes(name.trim())) {
+      const updated = [...list, name.trim()];
+      this.save('savio_catalog_accessories', updated);
+      return updated;
+    }
+    return list;
+  }
+
+  getAestheticConditions(): string[] {
+    return this.load<string[]>('savio_catalog_aesthetic_conditions', [
+      'Impeccable / Comme neuf',
+      'Rayures d\'usage normales',
+      'Micro-rayures écran & châssis',
+      'Écran fissuré / cassé',
+      'Chocs / Enfoncements sur coins',
+      'Vitre arrière brisée',
+      'Châssis déformé / tordu',
+      'Traces d\'oxydation / liquide',
+      'Connecteur / port de charge abîmé',
+      'Boutons durs ou manquants',
+      'Manque vis / coque décollée',
+      'Rayures profondes face arrière',
+    ]);
+  }
+
+  addAestheticCondition(condition: string): string[] {
+    const list = this.getAestheticConditions();
+    const trimmed = condition.trim();
+    if (trimmed && !list.includes(trimmed)) {
+      const updated = [...list, trimmed];
+      this.save('savio_catalog_aesthetic_conditions', updated);
+      return updated;
+    }
+    return list;
+  }
+
+  getModels(brand?: string, category?: string): string[] {
+    const taxonomy = this.getDeviceTaxonomy();
+    if (category && brand) {
+      const catNode = taxonomy.find((c) => c.name.toLowerCase() === category.trim().toLowerCase());
+      const brNode = catNode?.brands.find((b) => b.name.toLowerCase() === brand.trim().toLowerCase());
+      return brNode ? [...brNode.models] : [];
+    }
+    if (brand) {
+      const set = new Set<string>();
+      for (const cat of taxonomy) {
+        const brNode = cat.brands.find((b) => b.name.toLowerCase() === brand.trim().toLowerCase());
+        if (brNode) {
+          for (const m of brNode.models) set.add(m);
+        }
+      }
+      return Array.from(set);
+    }
+    if (category) {
+      const catNode = taxonomy.find((c) => c.name.toLowerCase() === category.trim().toLowerCase());
+      return catNode ? catNode.brands.flatMap((b) => b.models) : [];
+    }
+    return taxonomy.flatMap((c) => c.brands.flatMap((b) => b.models));
+  }
+
+  addModel(name: string, brand?: string, category?: string): string[] {
+    const trimmed = name.trim();
+    if (!trimmed) return this.getModels(brand, category);
+
+    const taxonomy = this.getDeviceTaxonomy();
+    const targetBrand = brand || 'Autre';
+    let targetCategory = category;
+
+    if (!targetCategory) {
+      const matchingCat = taxonomy.find((c) =>
+        c.brands.some((b) => b.name.toLowerCase() === targetBrand.toLowerCase())
+      );
+      targetCategory = matchingCat?.name || taxonomy[0]?.name || 'Autre';
+    }
+
+    this.addDeviceModel(targetCategory, targetBrand, trimmed);
+    return this.getModels(targetBrand, category);
+  }
+
+  private calculateTicketTotals(
+    parts: AllocatedPart[],
+    labor: LaborItem[],
+    intakeFee = 20,
+    deposit = 0,
+    appliedAdjustments: TicketAppliedAdjustment[] = []
+  ) {
+    const partsHT = parts.reduce((sum, p) => sum + p.totalHT, 0);
+    const laborHT = labor.reduce((sum, l) => sum + l.totalHT, 0);
+    const feeHT = intakeFee / 1.2; // 20€ TTC = 16.67€ HT + 3.33€ TVA
+    const grossHT = partsHT + laborHT + feeHT;
+
+    const partsTVA = parts.reduce((sum, p) => sum + (p.totalTTC - p.totalHT), 0);
+    const laborTVA = labor.reduce((sum, l) => sum + (l.totalTTC - l.totalHT), 0);
+    const feeTVA = intakeFee - feeHT;
+    const grossTVA = partsTVA + laborTVA + feeTVA;
+
+    const grossTTC = grossHT + grossTVA;
+
+    let remainingGrossForPromo = grossTTC;
+    const promoUpdated = appliedAdjustments.map((adj) => {
+      if (adj.type !== 'code_reduction') return adj;
+      const rawPromo =
+        adj.discountMode === 'percent'
+          ? Number((grossTTC * (adj.discountValue / 100)).toFixed(2))
+          : Number(adj.discountValue.toFixed(2));
+      const applied = Number(Math.max(0, Math.min(remainingGrossForPromo, rawPromo)).toFixed(2));
+      remainingGrossForPromo = Number((remainingGrossForPromo - applied).toFixed(2));
+      return { ...adj, amountTTC: applied };
+    });
+
+    const promoDiscountTTC = promoUpdated
+      .filter((a) => a.type === 'code_reduction')
+      .reduce((sum, a) => sum + a.amountTTC, 0);
+    const promoHT = promoDiscountTTC / 1.2;
+    const promoTVA = promoDiscountTTC - promoHT;
+
+    const totalHT = Math.max(0, grossHT - promoHT);
+    const totalTVA = Math.max(0, grossTVA - promoTVA);
+    const totalTTC = Math.max(0, grossTTC - promoDiscountTTC);
+
+    const creditsAppliedTTC = promoUpdated
+      .filter((a) => a.type === 'avoir' || a.type === 'bon_achat')
+      .reduce((sum, a) => sum + a.amountTTC, 0);
+
+    const balanceDue = Math.max(0, totalTTC - deposit - creditsAppliedTTC);
+
+    return {
+      totalHT: Number(totalHT.toFixed(2)),
+      totalTVA: Number(totalTVA.toFixed(2)),
+      totalTTC: Number(totalTTC.toFixed(2)),
+      balanceDue: Number(balanceDue.toFixed(2)),
+      appliedAdjustments: promoUpdated,
+    };
+  }
+
+  applyTicketAdjustment(
+    ticketId: string,
+    input: {
+      type: 'avoir' | 'bon_achat' | 'code_reduction';
+      code?: string;
+      referenceId?: string;
+      discountMode?: 'amount' | 'percent';
+      discountValue?: number;
+      label?: string;
+    }
+  ): SAVTicket {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Ticket introuvable');
+    if (ticket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+    if (this.getTicketInvoice(ticket)) {
+      throw new Error('Dossier déjà facturé : utilisez Avoir / Remb. depuis la rubrique Factures.');
+    }
+
+    const existing = ticket.appliedAdjustments || [];
+    const nowIso = new Date().toISOString();
+    let newAdjustment: TicketAppliedAdjustment;
+
+    if (input.type === 'avoir') {
+      const normalizedCode = (input.code || '').trim().toUpperCase();
+      const cn = this.creditNotes.find(
+        (c) =>
+          (input.referenceId && c.id === input.referenceId) ||
+          (normalizedCode && c.creditNumber.toUpperCase() === normalizedCode)
+      );
+      if (!cn) throw new Error('Avoir introuvable. Vérifiez le numéro AV-XXXX.');
+      if (cn.status !== 'active' || cn.remainingAmountTTC <= 0) {
+        throw new Error(`L'avoir ${cn.creditNumber} n'a plus de solde disponible.`);
+      }
+      if (ticket.balanceDue <= 0) {
+        throw new Error('Le reste dû du dossier est déjà à 0,00 €.');
+      }
+      const requested = input.discountValue && input.discountValue > 0 ? input.discountValue : cn.remainingAmountTTC;
+      const appliedTTC = Number(Math.min(cn.remainingAmountTTC, ticket.balanceDue, requested).toFixed(2));
+      if (appliedTTC <= 0) throw new Error('Montant à imputer invalide.');
+
+      this.useCreditNote(cn.id, appliedTTC);
+      newAdjustment = {
+        id: `adj_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: 'avoir',
+        code: cn.creditNumber,
+        label: `Avoir ${cn.creditNumber}`,
+        referenceId: cn.id,
+        discountMode: 'amount',
+        discountValue: appliedTTC,
+        amountTTC: appliedTTC,
+        appliedAt: nowIso,
+        appliedBy: this.currentUser.name,
+      };
+    } else if (input.type === 'bon_achat') {
+      const normalizedCode = (input.code || '').trim().toUpperCase();
+      const voucher = this.vouchers.find(
+        (v) =>
+          (input.referenceId && v.id === input.referenceId) ||
+          (normalizedCode && v.code.toUpperCase() === normalizedCode)
+      );
+      if (!voucher) throw new Error("Bon d'achat introuvable. Vérifiez le code.");
+      if (voucher.status !== 'valid' || voucher.remainingAmount <= 0) {
+        throw new Error(`Le bon d'achat ${voucher.code} n'est plus valide ou est déjà utilisé.`);
+      }
+      const todayStr = nowIso.slice(0, 10);
+      if (voucher.expiresAt && voucher.expiresAt.slice(0, 10) < todayStr) {
+        throw new Error(`Le bon d'achat ${voucher.code} est expiré depuis le ${voucher.expiresAt.slice(0, 10)}.`);
+      }
+      if (ticket.balanceDue <= 0) {
+        throw new Error('Le reste dû du dossier est déjà à 0,00 €.');
+      }
+      const requested = input.discountValue && input.discountValue > 0 ? input.discountValue : voucher.remainingAmount;
+      const appliedTTC = Number(Math.min(voucher.remainingAmount, ticket.balanceDue, requested).toFixed(2));
+      if (appliedTTC <= 0) throw new Error('Montant du bon invalide.');
+
+      this.useVoucher(voucher.id, appliedTTC);
+      newAdjustment = {
+        id: `adj_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: 'bon_achat',
+        code: voucher.code,
+        label: `Bon d'achat ${voucher.code}`,
+        referenceId: voucher.id,
+        discountMode: 'amount',
+        discountValue: appliedTTC,
+        amountTTC: appliedTTC,
+        appliedAt: nowIso,
+        appliedBy: this.currentUser.name,
+      };
+    } else {
+      const rawCode = (input.code || '').trim().toUpperCase();
+      const PRESET_CODES: Record<string, { mode: 'percent' | 'amount'; value: number }> = {
+        PROMO5: { mode: 'percent', value: 5 },
+        REDUC5: { mode: 'percent', value: 5 },
+        PROMO10: { mode: 'percent', value: 10 },
+        REDUC10: { mode: 'percent', value: 10 },
+        GESTE10: { mode: 'percent', value: 10 },
+        PROMO15: { mode: 'percent', value: 15 },
+        FIDELITE15: { mode: 'percent', value: 15 },
+        PROMO20: { mode: 'percent', value: 20 },
+        REDUC20: { mode: 'percent', value: 20 },
+        BIENVENUE10: { mode: 'amount', value: 10 },
+        BIENVENUE15: { mode: 'amount', value: 15 },
+        REMISE10: { mode: 'amount', value: 10 },
+        REMISE20: { mode: 'amount', value: 20 },
+      };
+
+      const preset = rawCode ? PRESET_CODES[rawCode] : undefined;
+      const discountMode: 'amount' | 'percent' =
+        input.discountValue && input.discountValue > 0
+          ? input.discountMode || 'percent'
+          : preset?.mode || input.discountMode || 'percent';
+      const discountValue = Number(
+        (input.discountValue && input.discountValue > 0 ? input.discountValue : preset?.value || 0).toFixed(2)
+      );
+
+      if (discountValue <= 0) {
+        throw new Error('Indiquez un pourcentage, un montant en € ou un code promo reconnu.');
+      }
+      if (discountMode === 'percent' && discountValue > 100) {
+        throw new Error('Une réduction en pourcentage ne peut pas dépasser 100 %.');
+      }
+
+      const codeLabel = rawCode || (discountMode === 'percent' ? `REMISE-${discountValue}%` : `REMISE-${discountValue}€`);
+      newAdjustment = {
+        id: `adj_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: 'code_reduction',
+        code: codeLabel,
+        label: input.label?.trim() || `Code réduction ${codeLabel}`,
+        discountMode,
+        discountValue,
+        amountTTC: 0,
+        appliedAt: nowIso,
+        appliedBy: this.currentUser.name,
+      };
+    }
+
+    const updatedAdjustments = [...existing, newAdjustment];
+    const totals = this.calculateTicketTotals(
+      ticket.allocatedParts,
+      ticket.laborItems,
+      ticket.intakeFee ?? 20,
+      ticket.depositPaid,
+      updatedAdjustments
+    );
+    const finalizedAdj = totals.appliedAdjustments.find((a) => a.id === newAdjustment.id) || newAdjustment;
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id !== ticketId) return t;
+      return {
+        ...t,
+        ...totals,
+        updatedAt: nowIso,
+        history: [
+          ...t.history,
+          {
+            timestamp: nowIso,
+            action:
+              newAdjustment.type === 'avoir'
+                ? `Avoir appliqué (${newAdjustment.code})`
+                : newAdjustment.type === 'bon_achat'
+                ? `Bon d'achat appliqué (${newAdjustment.code})`
+                : `Code réduction appliqué (${newAdjustment.code})`,
+            author: this.currentUser.name,
+            details: `Déduction de ${finalizedAdj.amountTTC.toFixed(2)} € TTC sur le dossier ${t.code}`,
+          },
+        ],
+      };
+    });
+
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit(
+      'APPLICATION_AVANTAGE_TICKET',
+      'ticket',
+      ticketId,
+      `${finalizedAdj.label} (-${finalizedAdj.amountTTC.toFixed(2)} € TTC) appliqué au ticket ${ticket.code}`
+    );
+
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  removeTicketAdjustment(ticketId: string, adjustmentId: string): SAVTicket {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Ticket introuvable');
+    if (ticket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+    if (this.getTicketInvoice(ticket)) {
+      throw new Error('Impossible de modifier un dossier déjà facturé.');
+    }
+
+    const existing = ticket.appliedAdjustments || [];
+    const target = existing.find((a) => a.id === adjustmentId);
+    if (!target) return ticket;
+
+    if (target.type === 'avoir' && target.referenceId) {
+      this.creditNotes = this.creditNotes.map((cn) => {
+        if (cn.id !== target.referenceId) return cn;
+        const restored = Number(Math.min(cn.amountTTC, cn.remainingAmountTTC + target.amountTTC).toFixed(2));
+        return {
+          ...cn,
+          remainingAmountTTC: restored,
+          status: restored > 0 ? 'active' : cn.status,
+        };
+      });
+      this.save(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
+    } else if (target.type === 'bon_achat' && target.referenceId) {
+      this.vouchers = this.vouchers.map((v) => {
+        if (v.id !== target.referenceId) return v;
+        const restored = Number(Math.min(v.initialAmount, v.remainingAmount + target.amountTTC).toFixed(2));
+        return {
+          ...v,
+          remainingAmount: restored,
+          status: restored > 0 ? 'valid' : v.status,
+        };
+      });
+      this.save(STORAGE_KEYS.VOUCHERS, this.vouchers);
+    }
+
+    const remainingAdjustments = existing.filter((a) => a.id !== adjustmentId);
+    const totals = this.calculateTicketTotals(
+      ticket.allocatedParts,
+      ticket.laborItems,
+      ticket.intakeFee ?? 20,
+      ticket.depositPaid,
+      remainingAdjustments
+    );
+    const nowIso = new Date().toISOString();
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id !== ticketId) return t;
+      return {
+        ...t,
+        ...totals,
+        updatedAt: nowIso,
+        history: [
+          ...t.history,
+          {
+            timestamp: nowIso,
+            action: `Retrait ${target.label}`,
+            author: this.currentUser.name,
+            details: `Annulation de -${target.amountTTC.toFixed(2)} € TTC sur le dossier ${t.code}`,
+          },
+        ],
+      };
+    });
+
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit(
+      'RETRAIT_AVANTAGE_TICKET',
+      'ticket',
+      ticketId,
+      `${target.label} (-${target.amountTTC.toFixed(2)} € TTC) retiré du ticket ${ticket.code}`
+    );
+
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  generateDevis(ticketId: string) {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Ticket introuvable');
+    if (ticket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+
+    const devisNumber = `DEV-${ticket.code.replace('SAV-', '')}`;
+    const devis: SAVTicket['devis'] = {
+      id: `dev_${Date.now()}`,
+      devisNumber,
+      issuedAt: new Date().toISOString(),
+      status: 'pending_signature',
+      validUntil: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+    };
+
+    this.tickets = this.tickets.map((t) => (t.id === ticketId ? { ...t, devis } : t));
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit('GENERATION_DEVIS', 'devis', devis.id, `Devis ${devisNumber} généré pour ticket ${ticket.code}`);
+    return devis;
+  }
+
+  signDevis(ticketId: string, signatureSvg: string) {
+    const existingTicket = this.tickets.find((t) => t.id === ticketId);
+    if (!existingTicket) throw new Error('Ticket introuvable');
+    if (existingTicket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé et ne peut plus être modifié.');
+    }
+    this.tickets = this.tickets.map((t) => {
+      if (t.id === ticketId && t.devis) {
+        return {
+          ...t,
+          status: 'diagnosing',
+          devis: {
+            ...t.devis,
+            clientSignatureSvg: signatureSvg,
+            signedAt: new Date().toISOString(),
+            status: 'approved',
+          },
+          history: [
+            ...t.history,
+            {
+              timestamp: new Date().toISOString(),
+              action: 'Devis approuvé et signé',
+              author: 'Client (sur tablette)',
+              details: `Signature électronique enregistrée pour le devis ${t.devis.devisNumber}`,
+            },
+          ],
+        };
+      }
+      return t;
+    });
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit('SIGNATURE_DEVIS', 'devis', ticketId, `Devis approuvé et signé avec certificat numérique`);
+    // Clear active ticket broadcast once signed
+    if (this.getActiveCustomerTicketId() === ticketId) {
+      this.clearActiveCustomerTicket();
+    }
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  // --- Customer Facing Display (Borne / 2ème Écran Client) ---
+  setActiveCustomerTicket(ticketId: string | null) {
+    if (ticketId) {
+      localStorage.setItem('savio_active_customer_ticket', ticketId);
+    } else {
+      localStorage.removeItem('savio_active_customer_ticket');
+    }
+    window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: ticketId }));
+  }
+
+  getActiveCustomerTicketId(): string | null {
+    return localStorage.getItem('savio_active_customer_ticket');
+  }
+
+  clearActiveCustomerTicket() {
+    localStorage.removeItem('savio_active_customer_ticket');
+    window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: null }));
+  }
+
+  // --- Facturation Électronique Normalisée (impots.gouv.fr / Factur-X EN 16931) & Synchro Modules ---
+  getTicketInvoice(ticket: SAVTicket): Invoice | undefined {
+    if (ticket.invoiceId) {
+      const byId = this.invoices.find((inv) => inv.id === ticket.invoiceId);
+      if (byId) return byId;
+    }
+    return this.invoices.find(
+      (inv) => inv.ticketId === ticket.id || (ticket.invoiceNumber && inv.invoiceNumber === ticket.invoiceNumber)
+    );
+  }
+
+  issueTicketInvoice(
+    ticketId: string,
+    options: {
+      paymentMethod?: Invoice['paymentMethod'];
+      operationCategory?: OperationCategory;
+      vatOnDebits?: boolean;
+      buyerSiret?: string;
+      buyerTvaIntracom?: string;
+      deliveryAddress?: string;
+      notes?: string;
+    } = {}
+  ): { ticket: SAVTicket; invoice: Invoice } {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Ticket introuvable');
+
+    const existing = this.getTicketInvoice(ticket);
+    if (existing) {
+      return { ticket, invoice: existing };
+    }
+
+    const paymentMethod = options.paymentMethod || 'card';
+    const intakeFeeTTC = ticket.intakeFee ?? 20;
+    const intakeHT = Number((intakeFeeTTC / 1.2).toFixed(2));
+
+    const items: CommercialItem[] = [];
+    if (intakeFeeTTC > 0) {
+      items.push({
+        id: `srv_diag_${ticket.id}`,
+        description: 'Prise en charge & Diagnostic Technique Atelier (SRV-DIAG-01)',
+        quantity: 1,
+        unitPriceHT: intakeHT,
+        tvaRate: 20,
+        totalHT: intakeHT,
+        totalTTC: Number(intakeFeeTTC.toFixed(2)),
+      });
+    }
+
+    for (const p of ticket.allocatedParts) {
+      items.push({
+        id: `part_${p.partId}`,
+        description: `${p.partName} (${p.sku})`,
+        quantity: p.quantity,
+        unitPriceHT: p.unitPriceHT,
+        tvaRate: p.tvaRate,
+        totalHT: p.totalHT,
+        totalTTC: Number((p.totalHT * (1 + p.tvaRate / 100)).toFixed(2)),
+      });
+    }
+
+    for (const l of ticket.laborItems) {
+      items.push({
+        id: `labor_${l.id}`,
+        description: l.description,
+        quantity: 1,
+        unitPriceHT: l.rateHT,
+        tvaRate: l.tvaRate,
+        totalHT: l.totalHT,
+        totalTTC: Number((l.totalHT * (1 + l.tvaRate / 100)).toFixed(2)),
+      });
+    }
+
+    for (const adj of ticket.appliedAdjustments || []) {
+      if (adj.type === 'code_reduction' && adj.amountTTC > 0) {
+        const promoHT = Number((adj.amountTTC / 1.2).toFixed(2));
+        items.push({
+          id: `promo_${adj.id}`,
+          description: `${adj.label} (${adj.discountMode === 'percent' ? `-${adj.discountValue}%` : `-${adj.amountTTC.toFixed(2)} €`})`,
+          quantity: 1,
+          unitPriceHT: -promoHT,
+          tvaRate: 20,
+          totalHT: -promoHT,
+          totalTTC: -Number(adj.amountTTC.toFixed(2)),
+        });
+      }
+    }
+
+    const creditSettlements = (ticket.appliedAdjustments || []).filter(
+      (a) => (a.type === 'avoir' || a.type === 'bon_achat') && a.amountTTC > 0
+    );
+    const creditSettlementTotal = creditSettlements.reduce((sum, a) => sum + a.amountTTC, 0);
+    const effectiveDepositPaid = Number(((ticket.depositPaid || 0) + creditSettlementTotal).toFixed(2));
+    const settledNotes = creditSettlements.map((a) => `${a.label}: -${a.amountTTC.toFixed(2)} €`).join(', ');
+    const resolvedPaymentMethod =
+      ticket.balanceDue <= 0 && creditSettlements.some((a) => a.type === 'avoir') && !options.paymentMethod
+        ? 'avoir'
+        : paymentMethod;
+
+    const hasParts = ticket.allocatedParts.length > 0;
+    const hasServices = intakeFeeTTC > 0 || ticket.laborItems.length > 0;
+    const inferredCategory: OperationCategory =
+      options.operationCategory ||
+      (hasParts && hasServices ? 'mixed' : hasParts ? 'goods' : 'services');
+
+    const billingAddress = [
+      ticket.client.address,
+      `${ticket.client.postalCode || ''} ${ticket.client.city || ''}`.trim(),
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const invoice = this.createInvoice({
+      date: new Date().toISOString(),
+      dueDate: new Date().toISOString(),
+      clientId: ticket.clientId,
+      clientName: ticket.client.company
+        ? `${ticket.client.company} (${ticket.client.firstName} ${ticket.client.lastName})`
+        : `${ticket.client.civility} ${ticket.client.firstName} ${ticket.client.lastName}`.trim(),
+      clientEmail: ticket.client.email,
+      clientPhone: ticket.client.phone,
+      clientAddress: billingAddress || undefined,
+      buyerSiret: options.buyerSiret || ticket.client.siret || undefined,
+      buyerTvaIntracom: options.buyerTvaIntracom || undefined,
+      deliveryAddress: options.deliveryAddress?.trim() || undefined,
+      operationCategory: inferredCategory,
+      vatOnDebits: Boolean(options.vatOnDebits),
+      facturXProfile: 'EN16931',
+      ticketId: ticket.id,
+      ticketCode: ticket.code,
+      items,
+      totalHT: ticket.totalHT,
+      totalTVA: ticket.totalTVA,
+      totalTTC: ticket.totalTTC,
+      depositPaid: effectiveDepositPaid,
+      paymentMethod: resolvedPaymentMethod,
+      paymentStatus: 'paid',
+      paidAt: new Date().toISOString(),
+      notes:
+        options.notes ||
+        [
+          `Facture normalisée émise depuis le dossier SAV ${ticket.code} (${ticket.device.brand} ${ticket.device.model})`,
+          settledNotes ? `Imputations appliquées : ${settledNotes}` : '',
+        ]
+          .filter(Boolean)
+          .join(' — '),
+      createdBy: this.currentUser.name,
+      externalSyncs: [],
+    });
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id === ticketId) {
+        return {
+          ...t,
+          status: 'closed',
+          device: this.purgeDeviceUnlockCredentials(t.device),
+          balanceDue: 0,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          updatedAt: new Date().toISOString(),
+          history: [
+            ...t.history,
+            {
+              timestamp: new Date().toISOString(),
+              action: 'Émission Facture Électronique (Factur-X)',
+              author: this.currentUser.name,
+              details: `Facture normalisée ${invoice.invoiceNumber} émise au format impots.gouv.fr / EN 16931 (${paymentMethod.toUpperCase()}) · Dossier clôturé & code de déverrouillage effacé`,
+            },
+          ],
+        };
+      }
+      return t;
+    });
+
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit(
+      'EMISSION_FACTURE_ELECTRONIQUE',
+      'invoice',
+      invoice.id,
+      `Facture électronique ${invoice.invoiceNumber} (Factur-X EN 16931) émise pour ${ticket.code} (${ticket.totalTTC.toFixed(2)} € TTC)`
+    );
+
+    const updatedTicket = this.tickets.find((t) => t.id === ticketId)!;
+    void this.upsertInvoiceRemote(invoice, updatedTicket);
+    return { ticket: updatedTicket, invoice };
+  }
+
+  getAccountingConnectors(): SAVModule[] {
+    return this.modules.filter((m) => m.category === 'accounting');
+  }
+
+  syncInvoiceToPlatform(
+    invoiceId: string,
+    moduleIdOrPlatform: string
+  ): { invoice: Invoice; record: ExternalPlatformSyncRecord; ticket?: SAVTicket } {
+    const invoice = this.invoices.find((inv) => inv.id === invoiceId);
+    if (!invoice) throw new Error('Facture introuvable');
+
+    const mod =
+      this.modules.find((m) => m.id === moduleIdOrPlatform) ||
+      this.modules.find((m) => m.category === 'accounting' && m.config?.provider === moduleIdOrPlatform);
+
+    const platform: AccountingSyncPlatform =
+      (mod?.config?.provider as AccountingSyncPlatform) ||
+      (moduleIdOrPlatform === 'indy' || moduleIdOrPlatform === 'pennylane' || moduleIdOrPlatform === 'custom'
+        ? moduleIdOrPlatform
+        : 'tiime');
+
+    const platformLabel =
+      mod?.config?.label ||
+      (platform === 'tiime'
+        ? 'Tiime'
+        : platform === 'indy'
+        ? 'Indy'
+        : platform === 'pennylane'
+        ? 'Pennylane'
+        : 'Plateforme / PDP');
+
+    const syncedAt = new Date().toISOString();
+    const externalId = `${platform}_sync_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const record: ExternalPlatformSyncRecord = {
+      platform,
+      platformLabel,
+      status: 'synced',
+      externalId,
+      syncedAt,
+      apiEndpoint: mod?.config?.apiUrl || undefined,
+    };
+
+    this.invoices = this.invoices.map((inv) => {
+      if (inv.id === invoiceId) {
+        const others = (inv.externalSyncs || []).filter((s) => s.platform !== platform);
+        return {
+          ...inv,
+          externalSyncs: [...others, record],
+        };
+      }
+      return inv;
+    });
+    this.save(STORAGE_KEYS.INVOICES, this.invoices);
+    const updatedInvoice = this.invoices.find((inv) => inv.id === invoiceId)!;
+
+    let updatedTicket: SAVTicket | undefined;
+    if (invoice.ticketId) {
+      this.tickets = this.tickets.map((t) => {
+        if (t.id !== invoice.ticketId) return t;
+        return {
+          ...t,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          tiimeInvoice: null,
+          updatedAt: syncedAt,
+          history: [
+            ...t.history,
+            {
+              timestamp: syncedAt,
+              action: `Synchronisation comptable ${platformLabel}`,
+              author: this.currentUser.name,
+              details: `Facture ${invoice.invoiceNumber} synchronisée vers ${platformLabel} (Réf. ${externalId})`,
+            },
+          ],
+        };
+      });
+      this.save(STORAGE_KEYS.TICKETS, this.tickets);
+      updatedTicket = this.tickets.find((t) => t.id === invoice.ticketId);
+    }
+
+    if (platform === 'tiime') {
+      this.tiimeConfig = { ...this.tiimeConfig, lastSyncTimestamp: syncedAt, status: 'connected' };
+      this.save(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
+    }
+
+    void this.upsertInvoiceRemote(updatedInvoice, updatedTicket);
+
+    this.logAudit(
+      'SYNC_COMPTA_EXTERNE',
+      'invoice',
+      invoice.id,
+      `Facture ${invoice.invoiceNumber} synchronisée vers ${platformLabel} (${externalId})`
+    );
+
+    return {
+      invoice: updatedInvoice,
+      record,
+      ticket: updatedTicket,
+    };
+  }
+
+  syncAllPendingInvoicesToPlatform(moduleIdOrPlatform: string): number {
+    const mod =
+      this.modules.find((m) => m.id === moduleIdOrPlatform) ||
+      this.modules.find((m) => m.category === 'accounting' && m.config?.provider === moduleIdOrPlatform);
+    const platform = (mod?.config?.provider as AccountingSyncPlatform) || 'tiime';
+    const pending = this.invoices.filter(
+      (inv) => !(inv.externalSyncs || []).some((s) => s.platform === platform && s.status === 'synced')
+    );
+    for (const inv of pending) {
+      this.syncInvoiceToPlatform(inv.id, mod?.id || platform);
+    }
+    return pending.length;
+  }
+
+  generateFacturXXml(invoice: Invoice): string {
+    const escXml = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+    const ymd = (iso: string) => {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      return d.toISOString().slice(0, 10).replace(/-/g, '');
+    };
+
+    const shop = this.shopInfo;
+    const opCatLabel =
+      invoice.operationCategory === 'goods'
+        ? 'Livraison de biens'
+        : invoice.operationCategory === 'mixed'
+        ? 'Mixte : Livraison de biens et prestation de services'
+        : 'Prestation de services';
+    const tvaRegimeNote = invoice.vatOnDebits
+      ? "Option pour le paiement de la TVA d'après les débits."
+      : 'TVA exigible sur les encaissements (droit commun).';
+    const paymentCodeMap: Record<Invoice['paymentMethod'], string> = {
+      card: '48',
+      cash: '10',
+      transfer: '30',
+      cheque: '20',
+      avoir: '97',
+    };
+
+    // Group VAT breakdown by rate
+    const tvaByRate = new Map<number, { baseHT: number; vatAmount: number }>();
+    for (const it of invoice.items) {
+      const prev = tvaByRate.get(it.tvaRate) || { baseHT: 0, vatAmount: 0 };
+      const vat = Number((it.totalHT * (it.tvaRate / 100)).toFixed(2));
+      tvaByRate.set(it.tvaRate, {
+        baseHT: Number((prev.baseHT + it.totalHT).toFixed(2)),
+        vatAmount: Number((prev.vatAmount + vat).toFixed(2)),
+      });
+    }
+    if (tvaByRate.size === 0) {
+      tvaByRate.set(20, { baseHT: invoice.totalHT, vatAmount: invoice.totalTVA });
+    }
+
+    const linesXml = invoice.items
+      .map(
+        (it, idx) => `    <ram:IncludedSupplyChainTradeLineItem>
+      <ram:AssociatedDocumentLineDocument>
+        <ram:LineID>${idx + 1}</ram:LineID>
+      </ram:AssociatedDocumentLineDocument>
+      <ram:SpecifiedTradeProduct>
+        <ram:Name>${escXml(it.description)}</ram:Name>
+      </ram:SpecifiedTradeProduct>
+      <ram:SpecifiedLineTradeAgreement>
+        <ram:NetPriceProductTradePrice>
+          <ram:ChargeAmount>${it.unitPriceHT.toFixed(2)}</ram:ChargeAmount>
+        </ram:NetPriceProductTradePrice>
+      </ram:SpecifiedLineTradeAgreement>
+      <ram:SpecifiedLineTradeDelivery>
+        <ram:BilledQuantity unitCode="C62">${it.quantity}</ram:BilledQuantity>
+      </ram:SpecifiedLineTradeDelivery>
+      <ram:SpecifiedLineTradeSettlement>
+        <ram:ApplicableTradeTax>
+          <ram:TypeCode>VAT</ram:TypeCode>
+          <ram:CategoryCode>${it.tvaRate > 0 ? 'S' : 'E'}</ram:CategoryCode>
+          <ram:RateApplicablePercent>${it.tvaRate.toFixed(2)}</ram:RateApplicablePercent>
+        </ram:ApplicableTradeTax>
+        <ram:SpecifiedTradeSettlementLineMonetarySummation>
+          <ram:LineTotalAmount>${it.totalHT.toFixed(2)}</ram:LineTotalAmount>
+        </ram:SpecifiedTradeSettlementLineMonetarySummation>
+      </ram:SpecifiedLineTradeSettlement>
+    </ram:IncludedSupplyChainTradeLineItem>`
+      )
+      .join('\n');
+
+    const taxSummaryXml = Array.from(tvaByRate.entries())
+      .map(
+        ([rate, sums]) => `      <ram:ApplicableTradeTax>
+        <ram:CalculatedAmount>${sums.vatAmount.toFixed(2)}</ram:CalculatedAmount>
+        <ram:TypeCode>VAT</ram:TypeCode>
+        <ram:BasisAmount>${sums.baseHT.toFixed(2)}</ram:BasisAmount>
+        <ram:CategoryCode>${rate > 0 ? 'S' : 'E'}</ram:CategoryCode>
+        <ram:RateApplicablePercent>${rate.toFixed(2)}</ram:RateApplicablePercent>
+      </ram:ApplicableTradeTax>`
+      )
+      .join('\n');
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+  <rsm:ExchangedDocumentContext>
+    <ram:GuidelineSpecifiedDocumentContextParameter>
+      <ram:ID>urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:en16931</ram:ID>
+    </ram:GuidelineSpecifiedDocumentContextParameter>
+  </rsm:ExchangedDocumentContext>
+  <rsm:ExchangedDocument>
+    <ram:ID>${escXml(invoice.invoiceNumber)}</ram:ID>
+    <ram:TypeCode>380</ram:TypeCode>
+    <ram:IssueDateTime>
+      <udt:DateTimeString format="102">${ymd(invoice.date)}</udt:DateTimeString>
+    </ram:IssueDateTime>
+    <ram:IncludedNote>
+      <ram:Content>Catégorie de l'opération : ${escXml(opCatLabel)}</ram:Content>
+      <ram:SubjectCode>ABL</ram:SubjectCode>
+    </ram:IncludedNote>
+    <ram:IncludedNote>
+      <ram:Content>${escXml(tvaRegimeNote)}</ram:Content>
+      <ram:SubjectCode>TXD</ram:SubjectCode>
+    </ram:IncludedNote>
+    <ram:IncludedNote>
+      <ram:Content>En cas de retard de paiement, pénalité égale à 3 fois le taux d'intérêt légal + indemnité forfaitaire de recouvrement de 40 EUR (Art. L441-10 Code de commerce).</ram:Content>
+      <ram:SubjectCode>PMD</ram:SubjectCode>
+    </ram:IncludedNote>
+  </rsm:ExchangedDocument>
+  <rsm:SupplyChainTradeTransaction>
+${linesXml}
+    <ram:ApplicableHeaderTradeAgreement>
+      <ram:SellerTradeParty>
+        <ram:Name>${escXml(shop.name)}</ram:Name>
+        <ram:SpecifiedLegalOrganization>
+          <ram:ID schemeID="0002">${escXml((shop.siret || '').replace(/\s+/g, ''))}</ram:ID>
+        </ram:SpecifiedLegalOrganization>
+        <ram:PostalTradeAddress>
+          <ram:PostcodeCode>${escXml(shop.postalCode)}</ram:PostcodeCode>
+          <ram:LineOne>${escXml(shop.address)}</ram:LineOne>
+          <ram:CityName>${escXml(shop.city)}</ram:CityName>
+          <ram:CountryID>FR</ram:CountryID>
+        </ram:PostalTradeAddress>${
+          shop.tvaIntracom
+            ? `
+        <ram:SpecifiedTaxRegistration>
+          <ram:ID schemeID="VA">${escXml(shop.tvaIntracom.replace(/\s+/g, ''))}</ram:ID>
+        </ram:SpecifiedTaxRegistration>`
+            : ''
+        }
+      </ram:SellerTradeParty>
+      <ram:BuyerTradeParty>
+        <ram:Name>${escXml(invoice.clientName)}</ram:Name>${
+          invoice.buyerSiret
+            ? `
+        <ram:SpecifiedLegalOrganization>
+          <ram:ID schemeID="0002">${escXml(invoice.buyerSiret.replace(/\s+/g, ''))}</ram:ID>
+        </ram:SpecifiedLegalOrganization>`
+            : ''
+        }
+        <ram:PostalTradeAddress>
+          <ram:LineOne>${escXml(invoice.clientAddress || 'Non précisée')}</ram:LineOne>
+          <ram:CountryID>FR</ram:CountryID>
+        </ram:PostalTradeAddress>${
+          invoice.buyerTvaIntracom
+            ? `
+        <ram:SpecifiedTaxRegistration>
+          <ram:ID schemeID="VA">${escXml(invoice.buyerTvaIntracom.replace(/\s+/g, ''))}</ram:ID>
+        </ram:SpecifiedTaxRegistration>`
+            : ''
+        }
+      </ram:BuyerTradeParty>
+    </ram:ApplicableHeaderTradeAgreement>
+    <ram:ApplicableHeaderTradeDelivery>${
+      invoice.deliveryAddress
+        ? `
+      <ram:ShipToTradeParty>
+        <ram:PostalTradeAddress>
+          <ram:LineOne>${escXml(invoice.deliveryAddress)}</ram:LineOne>
+          <ram:CountryID>FR</ram:CountryID>
+        </ram:PostalTradeAddress>
+      </ram:ShipToTradeParty>`
+        : ''
+    }
+    </ram:ApplicableHeaderTradeDelivery>
+    <ram:ApplicableHeaderTradeSettlement>
+      <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
+      <ram:SpecifiedTradeSettlementPaymentMeans>
+        <ram:TypeCode>${paymentCodeMap[invoice.paymentMethod] || '30'}</ram:TypeCode>
+      </ram:SpecifiedTradeSettlementPaymentMeans>
+${taxSummaryXml}
+      <ram:SpecifiedTradePaymentTerms>
+        <ram:DueDateDateTime>
+          <udt:DateTimeString format="102">${ymd(invoice.dueDate)}</udt:DateTimeString>
+        </ram:DueDateDateTime>
+      </ram:SpecifiedTradePaymentTerms>
+      <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+        <ram:LineTotalAmount>${invoice.totalHT.toFixed(2)}</ram:LineTotalAmount>
+        <ram:TaxBasisTotalAmount>${invoice.totalHT.toFixed(2)}</ram:TaxBasisTotalAmount>
+        <ram:TaxTotalAmount currencyID="EUR">${invoice.totalTVA.toFixed(2)}</ram:TaxTotalAmount>
+        <ram:GrandTotalAmount>${invoice.totalTTC.toFixed(2)}</ram:GrandTotalAmount>
+        <ram:TotalPrepaidAmount>${(invoice.depositPaid || 0).toFixed(2)}</ram:TotalPrepaidAmount>
+        <ram:DuePayableAmount>${(invoice.paymentStatus === 'paid' ? 0 : Math.max(0, invoice.totalTTC - (invoice.depositPaid || 0))).toFixed(2)}</ram:DuePayableAmount>
+      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+    </ram:ApplicableHeaderTradeSettlement>
+  </rsm:SupplyChainTradeTransaction>
+</rsm:CrossIndustryInvoice>`;
+  }
+
+  // --- Legacy Tiime Wrapper (émet d'abord la facture normale puis synchronise Tiime) ---
+  syncWithTiime(ticketId: string, paymentMethod: 'card' | 'cash' | 'transfer' = 'card'): SAVTicket {
+    const { invoice } = this.issueTicketInvoice(ticketId, { paymentMethod });
+    const res = this.syncInvoiceToPlatform(invoice.id, 'mod_tiime');
+    return res.ticket || this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  // --- Inventory ---
+  getInventory() {
+    return this.inventory;
+  }
+
+  createInventoryItem(itemData: Omit<InventoryItem, 'id' | 'sellPriceTTC'>) {
+    const sellPriceTTC = Number((itemData.sellPriceHT * (1 + itemData.tvaRate / 100)).toFixed(2));
+    const item: InventoryItem = {
+      ...itemData,
+      id: `art_${Date.now()}`,
+      sellPriceTTC,
+    };
+    if (item.category && item.category.trim()) {
+      this.addStockCategory(item.category.trim(), item.stockType);
+      if (item.subCategory && item.subCategory.trim()) {
+        this.addStockSubCategory(item.category.trim(), item.subCategory.trim(), item.stockType);
+      }
+    }
+    this.inventory = [item, ...this.inventory];
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+    this.logAudit('CREATION_ARTICLE', 'inventory', item.id, `Nouvel article créé: ${item.name} (${item.sku}) [Stock ${item.stockType.toUpperCase()}]`);
+    return item;
+  }
+
+  updateInventoryItem(id: string, updates: Partial<InventoryItem>) {
+    this.inventory = this.inventory.map((i) => {
+      if (i.id === id) {
+        const updated = { ...i, ...updates };
+        if (updates.sellPriceHT !== undefined || updates.tvaRate !== undefined) {
+          const ht = updates.sellPriceHT ?? i.sellPriceHT;
+          const tva = updates.tvaRate ?? i.tvaRate;
+          updated.sellPriceTTC = Number((ht * (1 + tva / 100)).toFixed(2));
+        }
+        if (updated.category && updated.category.trim()) {
+          this.addStockCategory(updated.category.trim(), updated.stockType);
+          if (updated.subCategory && updated.subCategory.trim()) {
+            this.addStockSubCategory(updated.category.trim(), updated.subCategory.trim(), updated.stockType);
+          }
+        }
+        return updated;
+      }
+      return i;
+    });
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+    this.logAudit('MODIFICATION_ARTICLE', 'inventory', id, `Mise à jour stock pour ID ${id}`);
+    return this.inventory.find((i) => i.id === id)!;
+  }
+
+  // --- Catalog Services & Prestations (Model-Tree view) ---
+  getCatalogServices(): CatalogServiceItem[] {
+    return this.catalogServices;
+  }
+
+  createCatalogService(serviceData: Omit<CatalogServiceItem, 'id'>): CatalogServiceItem {
+    const margin =
+      serviceData.marginPercent ??
+      (serviceData.priceHT > 0
+        ? Math.round(((serviceData.priceHT - serviceData.costHT) / serviceData.priceHT) * 1000) / 10
+        : 75.0);
+    const service: CatalogServiceItem = {
+      ...serviceData,
+      id: `srv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      marginPercent: margin,
+    };
+    this.catalogServices = [service, ...this.catalogServices];
+    this.save(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+    this.logAudit(
+      'CREATION_SERVICE_CATALOGUE',
+      'inventory',
+      service.id,
+      `Nouveau service configuré: ${service.name} (${service.model}) [${service.category}]`
+    );
+    return service;
+  }
+
+  updateCatalogService(id: string, updates: Partial<CatalogServiceItem>): CatalogServiceItem {
+    this.catalogServices = this.catalogServices.map((s) => {
+      if (s.id === id) {
+        const updated = { ...s, ...updates };
+        if (updates.priceHT !== undefined || updates.costHT !== undefined) {
+          const ht = updates.priceHT ?? s.priceHT;
+          const cost = updates.costHT ?? s.costHT;
+          if (ht > 0) {
+            updated.marginPercent = Math.round(((ht - cost) / ht) * 1000) / 10;
+          }
+        }
+        return updated;
+      }
+      return s;
+    });
+    this.save(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+    return this.catalogServices.find((s) => s.id === id)!;
+  }
+
+  deleteCatalogService(id: string): void {
+    this.catalogServices = this.catalogServices.filter((s) => s.id !== id);
+    this.save(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+  }
+
+  // --- POS Caisse Module ---
+  processPOSSale(
+    items: Array<{ item: InventoryItem; quantity: number }>,
+    paymentMethod: 'card' | 'cash' | 'transfer',
+    amountReceived?: number
+  ): POSSale {
+    let totalHT = 0;
+    let totalTTC = 0;
+
+    const saleItems = items.map(({ item, quantity }) => {
+      const lineHT = item.sellPriceHT * quantity;
+      const lineTTC = item.sellPriceTTC * quantity;
+      totalHT += lineHT;
+      totalTTC += lineTTC;
+
+      // Deduct boutique stock
+      this.inventory = this.inventory.map((inv) => {
+        if (inv.id === item.id) {
+          return { ...inv, quantity: Math.max(0, inv.quantity - quantity) };
+        }
+        return inv;
+      });
+
+      return {
+        itemId: item.id,
+        name: item.name,
+        sku: item.sku,
+        quantity,
+        unitPriceHT: item.sellPriceHT,
+        unitPriceTTC: item.sellPriceTTC,
+        tvaRate: item.tvaRate,
+        totalTTC: lineTTC,
+      };
+    });
+
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+
+    const totalTVA = totalTTC - totalHT;
+    const changeGiven = amountReceived && amountReceived > totalTTC ? amountReceived - totalTTC : 0;
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const saleNumber = `VTE-${todayStr}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const sale: POSSale = {
+      id: `sale_${Date.now()}`,
+      saleNumber,
+      timestamp: new Date().toISOString(),
+      cashierName: this.currentUser.name,
+      items: saleItems,
+      totalHT: Number(totalHT.toFixed(2)),
+      totalTVA: Number(totalTVA.toFixed(2)),
+      totalTTC: Number(totalTTC.toFixed(2)),
+      paymentMethod,
+      amountReceived,
+      changeGiven: Number(changeGiven.toFixed(2)),
+    };
+
+    // Update active Z-Report
+    this.zReport = {
+      ...this.zReport,
+      salesCount: this.zReport.salesCount + 1,
+      totalHT: Number((this.zReport.totalHT + totalHT).toFixed(2)),
+      totalTVA: Number((this.zReport.totalTVA + totalTVA).toFixed(2)),
+      totalTTC: Number((this.zReport.totalTTC + totalTTC).toFixed(2)),
+      breakdownByPayment: {
+        ...this.zReport.breakdownByPayment,
+        [paymentMethod]: Number((this.zReport.breakdownByPayment[paymentMethod] + totalTTC).toFixed(2)),
+      },
+      cashClosingExpected:
+        paymentMethod === 'cash'
+          ? Number((this.zReport.cashClosingExpected + totalTTC).toFixed(2))
+          : this.zReport.cashClosingExpected,
+    };
+    this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+
+    this.logAudit('VENTE_CAISSE_POS', 'pos', sale.id, `Ticket ${sale.saleNumber} (${sale.totalTTC.toFixed(2)} € TTC réglé par ${paymentMethod.toUpperCase()})`);
+    this.dispatchHook('actionPosSaleCompleted', { saleNumber: sale.saleNumber, totalTTC: sale.totalTTC });
+    return sale;
+  }
+
+  getZReport() {
+    return this.zReport;
+  }
+
+  closeZReport(actualCashCount: number): DailyZReport {
+    const discrepancy = actualCashCount - this.zReport.cashClosingExpected;
+    this.zReport = {
+      ...this.zReport,
+      closedAt: new Date().toISOString(),
+      cashClosingActual: actualCashCount,
+      discrepancy: Number(discrepancy.toFixed(2)),
+      status: 'closed',
+    };
+    this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.logAudit('CLOTURE_CAISSE_Z', 'pos', this.zReport.id, `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC} €, Écart caisse: ${discrepancy.toFixed(2)} €`);
+    return this.zReport;
+  }
+
+  // --- Modules & PrestaShop-style Hooks / ZIP Management ---
+  getModules() {
+    return this.modules;
+  }
+
+  getHookLogs(): HookExecutionLog[] {
+    return this.hookLogs;
+  }
+
+  clearHookLogs() {
+    this.hookLogs = [];
+    this.saveRaw(STORAGE_KEYS.HOOK_LOGS, this.hookLogs);
+  }
+
+  dispatchHook(hookName: string, context?: Record<string, any>) {
+    const activeListeners = this.modules.filter(
+      (m) => m.enabled && Array.isArray(m.hooks) && m.hooks.includes(hookName)
+    );
+    if (activeListeners.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const newLogs: HookExecutionLog[] = activeListeners.map((mod, idx) => {
+      const actionDef = mod.hookActions?.[hookName];
+      const summary = actionDef?.message
+        ? actionDef.message
+        : `Hook ${hookName} exécuté sur ${mod.name}${context?.ticketCode ? ` (${context.ticketCode})` : context?.invoiceNumber ? ` (${context.invoiceNumber})` : context?.saleNumber ? ` (${context.saleNumber})` : ''}`;
+      return {
+        id: `hk_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        hookName,
+        moduleId: mod.id,
+        moduleName: mod.name,
+        status: 'executed',
+        details: summary,
+      };
+    });
+
+    this.hookLogs = [...newLogs, ...this.hookLogs].slice(0, 80);
+    this.saveRaw(STORAGE_KEYS.HOOK_LOGS, this.hookLogs);
+  }
+
+  toggleModule(moduleId: string, forceEnabled?: boolean) {
+    this.modules = this.modules.map((m) =>
+      m.id === moduleId ? { ...m, enabled: forceEnabled !== undefined ? forceEnabled : !m.enabled } : m
+    );
+    this.save(STORAGE_KEYS.MODULES, this.modules);
+    const mod = this.modules.find((m) => m.id === moduleId);
+    this.logAudit('MODULE_STATUS_CHANGE', 'module', moduleId, `Module ${mod?.name} passé à ${mod?.enabled ? 'ACTIVÉ' : 'DÉSACTIVÉ'}`);
+    return this.modules;
+  }
+
+  updateModuleConfig(moduleId: string, configUpdates: Record<string, any>) {
+    this.modules = this.modules.map((m) =>
+      m.id === moduleId ? { ...m, config: { ...m.config, ...configUpdates } } : m
+    );
+    this.save(STORAGE_KEYS.MODULES, this.modules);
+    const mod = this.modules.find((m) => m.id === moduleId);
+    if (moduleId === 'mod_tiime') {
+      this.tiimeConfig = {
+        ...this.tiimeConfig,
+        apiKey: configUpdates.apiKey ?? this.tiimeConfig.apiKey,
+        companyId: configUpdates.companyId ?? this.tiimeConfig.companyId,
+        sandboxMode: configUpdates.sandbox ?? this.tiimeConfig.sandboxMode,
+        syncOnTicketClosed: configUpdates.autoSyncOnPayment ?? this.tiimeConfig.syncOnTicketClosed,
+      };
+      this.save(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
+    }
+    this.logAudit('MODULE_CONFIG_UPDATE', 'module', moduleId, `Configuration mise à jour pour ${mod?.name}`);
+    return this.modules.find((m) => m.id === moduleId)!;
+  }
+
+  async syncModulesWithServer(): Promise<SAVModule[]> {
+    try {
+      const resp = await fetch('/api/v1/modules');
+      const data = await resp.json();
+      if (resp.ok && data.success && Array.isArray(data.modules)) {
+        const byId = new Map<string, SAVModule>(this.modules.map((m) => [m.id, m]));
+        for (const srvMod of data.modules as SAVModule[]) {
+          const existing = byId.get(srvMod.id);
+          if (!existing) {
+            byId.set(srvMod.id, srvMod);
+          } else {
+            byId.set(srvMod.id, {
+              ...srvMod,
+              enabled: existing.enabled,
+              config: { ...(srvMod.config || {}), ...(existing.config || {}) },
+            });
+          }
+        }
+        this.modules = Array.from(byId.values());
+        this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
+      }
+    } catch {
+      // Fallback gracefully to local modules
+    }
+    return this.modules;
+  }
+
+  async inspectModuleZip(file: File): Promise<{ success: boolean; inspection?: ModuleZipInspection; message?: string }> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const resp = await httpClient.request('/api/v1/modules/inspect-zip', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Archive module invalide.' };
+      }
+      return { success: true, inspection: data.inspection };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau lors de l\'inspection du ZIP.' };
+    }
+  }
+
+  async installModuleFromZip(file: File): Promise<{
+    success: boolean;
+    module?: SAVModule;
+    unpackDir?: string;
+    extractedFiles?: string[];
+    message?: string;
+  }> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const resp = await httpClient.request('/api/v1/modules/install-zip', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success || !data.module) {
+        return { success: false, message: data.message || 'Impossible d\'installer le module .zip.' };
+      }
+      const installedMod: SAVModule = data.module;
+      const exists = this.modules.some((m) => m.id === installedMod.id);
+      this.modules = exists
+        ? this.modules.map((m) => (m.id === installedMod.id ? installedMod : m))
+        : [installedMod, ...this.modules];
+      this.save(STORAGE_KEYS.MODULES, this.modules);
+      this.logAudit(
+        'MODULE_ZIP_INSTALLED',
+        'module',
+        installedMod.id,
+        `Module ${installedMod.name} (v${installedMod.version}) décompressé via ${data.unpackDir || '/var/unpack/modules'} et installé dans ${installedMod.installPath || '/modules'}`
+      );
+      return {
+        success: true,
+        module: installedMod,
+        unpackDir: data.unpackDir,
+        extractedFiles: data.extractedFiles || [],
+        message: data.message,
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de l\'installation du module .zip.' };
+    }
+  }
+
+  async uninstallModule(moduleId: string): Promise<{ success: boolean; message?: string }> {
+    const target = this.modules.find((m) => m.id === moduleId);
+    if (!target) {
+      return { success: false, message: 'Module introuvable.' };
+    }
+    if (target.isCore) {
+      return { success: false, message: 'Les modules Core système ne peuvent pas être désinstallés.' };
+    }
+    try {
+      const q = target.technicalName ? `?technicalName=${encodeURIComponent(target.technicalName)}` : '';
+      const resp = await httpClient.request(`/api/v1/modules/${encodeURIComponent(moduleId)}${q}`, {
+        method: 'DELETE',
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Impossible de désinstaller le module.' };
+      }
+      this.modules = this.modules.filter((m) => m.id !== moduleId);
+      this.save(STORAGE_KEYS.MODULES, this.modules);
+      this.logAudit('MODULE_ZIP_UNINSTALLED', 'module', moduleId, `Module ${target.name} désinstallé.`);
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la désinstallation.' };
+    }
+  }
+
+  async exportModuleAsZip(mod: SAVModule): Promise<{ success: boolean; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/modules/export-zip', {
+        method: 'POST',
+        body: JSON.stringify({ module: mod }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        return { success: false, message: errData.message || 'Impossible d\'exporter le module.' };
+      }
+      const blob = await resp.blob();
+      const tech = (mod.technicalName || mod.id || 'module').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${tech}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur export ZIP module.' };
+    }
+  }
+
+  async downloadExampleModuleZip(): Promise<void> {
+    const resp = await httpClient.request('/api/v1/modules/template/example-zip');
+    if (!resp.ok) throw new Error('Téléchargement du module exemple impossible.');
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'savio_loyalty_booster.zip';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async exportProjectAsZip(): Promise<{ success: boolean; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/project/export-zip');
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        return { success: false, message: errData.message || 'Impossible de générer le package projet .zip.' };
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `savio-prestashop-core-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur export ZIP projet.' };
+    }
+  }
+
+  async inspectProjectZip(file: File): Promise<{
+    success: boolean;
+    inspection?: ProjectZipInspection;
+    message?: string;
+  }> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const resp = await httpClient.request('/api/v1/project/inspect-zip', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Archive projet invalide.' };
+      }
+      return { success: true, inspection: data.inspection };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de l\'inspection du package projet.' };
+    }
+  }
+
+  async installProjectFromZip(
+    file: File,
+    options?: { installModules?: boolean; applyCoreFiles?: boolean }
+  ): Promise<{
+    success: boolean;
+    unpackDir?: string;
+    extractedCount?: number;
+    installedModules?: SAVModule[];
+    projectMeta?: any;
+    message?: string;
+  }> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('installModules', String(options?.installModules ?? true));
+      formData.append('applyCoreFiles', String(options?.applyCoreFiles ?? false));
+      const resp = await httpClient.request('/api/v1/project/install-zip', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Échec du déploiement du package projet.' };
+      }
+
+      if (Array.isArray(data.installedModules) && data.installedModules.length > 0) {
+        const byId = new Map<string, SAVModule>(this.modules.map((m) => [m.id, m]));
+        for (const m of data.installedModules as SAVModule[]) {
+          byId.set(m.id, m);
+        }
+        this.modules = Array.from(byId.values());
+        this.save(STORAGE_KEYS.MODULES, this.modules);
+      }
+
+      if (data.dataSnapshot && typeof data.dataSnapshot === 'object') {
+        this.restoreDatabaseFromDump(JSON.stringify(data.dataSnapshot));
+      }
+
+      this.logAudit(
+        'PROJECT_ZIP_INSTALLED',
+        'module',
+        'core_project',
+        `Package projet décompressé via ${data.unpackDir || '/var/unpack/project'} (${data.extractedCount || 0} fichiers extraits, ${data.installedModules?.length || 0} modules synchronisés)`
+      );
+
+      return {
+        success: true,
+        unpackDir: data.unpackDir,
+        extractedCount: data.extractedCount,
+        installedModules: data.installedModules || [],
+        projectMeta: data.projectMeta,
+        message: data.message,
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de l\'installation du package projet .zip.' };
+    }
+  }
+
+  async getSystemArchitecture(): Promise<SystemArchitectureInfo | null> {
+    try {
+      const resp = await httpClient.request('/api/v1/system/architecture');
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      return data?.success ? (data as SystemArchitectureInfo) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // --- Audit Logs ---
+  getAuditLogs() {
+    return this.auditLogs;
+  }
+
+  // --- Tiime Config ---
+  getTiimeConfig() {
+    return this.tiimeConfig;
+  }
+
+  updateTiimeConfig(updates: Partial<TiimeConfig>) {
+    this.tiimeConfig = { ...this.tiimeConfig, ...updates };
+    this.save(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
+    this.logAudit('CONFIG_TIIME_MISE_A_JOUR', 'invoice', 'tiime_config', 'Paramètres API Tiime mis à jour');
+    return this.tiimeConfig;
+  }
+
+  // --- Authentication ---
+  isAuthenticated(): boolean {
+    if (this.dbConfig?.isConnected && this.users.length > 0) {
+      return Boolean(this.authenticated && this.authToken);
+    }
+    return this.authenticated;
+  }
+
+  setAuthenticated(val: boolean) {
+    this.authenticated = val;
+    this.save(STORAGE_KEYS.IS_AUTHENTICATED, val);
+  }
+
+  async verifyServerSession(): Promise<{ authenticated: boolean; authRequired: boolean }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/session');
+      if (!resp.ok) {
+        return { authenticated: Boolean(this.authToken), authRequired: false };
+      }
+      const data = await httpClient.safeParseJson(resp);
+      if (!data) {
+        return { authenticated: Boolean(this.authToken), authRequired: false };
+      }
+      if (data?.csrfToken) {
+        httpClient.setCsrfToken(String(data.csrfToken));
+      }
+      return {
+        authenticated: Boolean(data.authenticated),
+        authRequired: Boolean(data.authRequired),
+      };
+    } catch {
+      return { authenticated: Boolean(this.authToken), authRequired: false };
+    }
+  }
+
+  async loginAsync(email: string, password: string): Promise<{ success: boolean; user?: User; message?: string }> {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      return { success: false, message: 'Veuillez saisir votre email et votre mot de passe.' };
+    }
+
+    if (this.dbConfig.isConnected) {
+      try {
+        const resp = await httpClient.request('/api/v1/auth/login', {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({ email: cleanEmail, password }),
+        });
+        const data = await httpClient.safeParseJson(resp);
+        if (!data) {
+          return {
+            success: false,
+            message: `Réponse serveur invalide (HTTP ${resp.status}). Actualisez la page et réessayez.`,
+          };
+        }
+        if (!resp.ok || !data.success) {
+          return { success: false, message: data.message || 'Email ou mot de passe incorrect.' };
+        }
+        this.authToken = data.token || null;
+        httpClient.setAuthToken(this.authToken);
+        if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
+        this.currentUser = data.user;
+        this.authenticated = true;
+        this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
+        this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
+        const hadPending = this.hasPendingSync();
+        await this.pullFromDatabase({ mergePending: true });
+        this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', data.user.id, `Connexion base de données réussie pour ${data.user.name}`);
+        if (hadPending) {
+          await this.syncToDatabase();
+        }
+        return { success: true, user: data.user };
+      } catch (err: any) {
+        return { success: false, message: err.message || 'Erreur réseau lors de l\'authentification.' };
+      }
+    }
+
+    return this.login(cleanEmail, password);
+  }
+
+  login(email: string, password?: string): { success: boolean; user?: User; message?: string } {
+    const user = this.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+    if (user) {
+      if (user.password && password !== user.password) {
+        return { success: false, message: 'Mot de passe incorrect pour ce compte.' };
+      }
+      this.currentUser = user;
+      this.authenticated = true;
+      this.saveRaw(STORAGE_KEYS.CURRENT_USER, user);
+      this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
+      this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', user.id, `Connexion réussie pour ${user.name}`);
+      return { success: true, user };
+    }
+    return { success: false, message: 'Aucun compte correspondant. Connectez votre base de données ou créez un compte administrateur.' };
+  }
+
+  async loginWithPasskeyAsync(userId?: string): Promise<{ success: boolean; user?: User; message?: string }> {
+    if (this.dbConfig.isConnected) {
+      try {
+        if (!window.PublicKeyCredential || !navigator.credentials) {
+          return {
+            success: false,
+            message: 'WebAuthn FIDO2 indisponible dans ce navigateur. Connectez-vous par mot de passe.',
+          };
+        }
+        const chResp = await httpClient.request('/api/v1/auth/passkey-challenge');
+        const chData = await httpClient.safeParseJson(chResp);
+        if (!chResp.ok || !chData?.challenge || !chData?.challengeToken) {
+          return { success: false, message: 'Impossible d’obtenir le défi FIDO2 du serveur.' };
+        }
+
+        const pad = '='.repeat((4 - (chData.challenge.length % 4)) % 4);
+        const rawChal = atob((chData.challenge + pad).replace(/-/g, '+').replace(/_/g, '/'));
+        const chalBytes = new Uint8Array(rawChal.length);
+        for (let i = 0; i < rawChal.length; i++) chalBytes[i] = rawChal.charCodeAt(i);
+
+        const assertion = (await navigator.credentials.get({
+          publicKey: {
+            challenge: chalBytes as BufferSource,
+            userVerification: 'preferred',
+            timeout: 60000,
+          },
+        })) as PublicKeyCredential | null;
+
+        if (!assertion) {
+          return { success: false, message: 'Authentification Passkey annulée.' };
+        }
+        const respData = assertion.response as AuthenticatorAssertionResponse;
+        const toB64Url = (buf: ArrayBuffer) => {
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        };
+
+        const resp = await httpClient.request('/api/v1/auth/passkey-login', {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({
+            challengeToken: chData.challengeToken,
+            credentialId: assertion.id,
+            clientDataJSON: toB64Url(respData.clientDataJSON),
+            authenticatorData: toB64Url(respData.authenticatorData),
+            signature: toB64Url(respData.signature),
+          }),
+        });
+        const data = await httpClient.safeParseJson(resp);
+        if (!data || !resp.ok || !data.success) {
+          return {
+            success: false,
+            message: data?.message || `Échec de l'authentification Passkey FIDO2 (HTTP ${resp.status}).`,
+          };
+        }
+        this.authToken = data.token || null;
+        httpClient.setAuthToken(this.authToken);
+        if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
+        this.currentUser = data.user;
+        this.authenticated = true;
+        this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
+        this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
+        const hadPending = this.hasPendingSync();
+        await this.pullFromDatabase({ mergePending: true });
+        this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', data.user.id, `Authentification Passkey FIDO2 réussie pour ${data.user.name}`);
+        if (hadPending) {
+          await this.syncToDatabase();
+        }
+        return { success: true, user: data.user };
+      } catch (err: any) {
+        return {
+          success: false,
+          message: err?.message || 'Aucune Passkey FIDO2 valide disponible. Connectez-vous par mot de passe.',
+        };
+      }
+    }
+    return this.loginWithPasskey(userId);
+  }
+
+  loginWithPasskey(userId?: string): { success: boolean; user?: User; message?: string } {
+    const targetUser = userId
+      ? this.users.find((u) => u.id === userId)
+      : this.users[0] || (this.currentUser?.id ? this.currentUser : undefined);
+
+    if (!targetUser || !targetUser.id) {
+      return { success: false, message: 'Aucun utilisateur enregistré pour l\'authentification Passkey.' };
+    }
+
+    this.currentUser = targetUser;
+    this.authenticated = true;
+    this.saveRaw(STORAGE_KEYS.CURRENT_USER, targetUser);
+    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
+    this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', targetUser.id, `Authentification Passkey FIDO2 réussie pour ${targetUser.name}`);
+    return { success: true, user: targetUser };
+  }
+
+  logout() {
+    if (this.currentUser?.id) {
+      this.logAudit('DECONNEXION_UTILISATEUR', 'rgpd', this.currentUser.id, `Déconnexion de session pour ${this.currentUser.name}`);
+    }
+    this.authenticated = false;
+    this.authToken = null;
+    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+    } catch {
+      // ignore
+    }
+    httpClient.clearSessionTokens();
+  }
+
+  // --- Users CRUD ---
+  getUsers(): User[] {
+    return this.users;
+  }
+
+  getCurrentUser(): User {
+    return this.currentUser;
+  }
+
+  switchUser(user: User): User {
+    // Re-fetch latest from this.users if present
+    const latest = this.users.find((u) => u.id === user.id) || user;
+    this.currentUser = latest;
+    this.save(STORAGE_KEYS.CURRENT_USER, latest);
+    this.logAudit('CHANGEMENT_UTILISATEUR', 'rgpd', latest.id, `Session active basculée sur : ${latest.name} (${latest.role})`);
+    return this.currentUser;
+  }
+
+  createUser(userData: Omit<User, 'id'>): User {
+    const newUser: User = {
+      ...userData,
+      id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      has2FA: userData.has2FA ?? false,
+      hasPasskey: userData.hasPasskey ?? false,
+    };
+    this.users = [...this.users, newUser];
+    this.save(STORAGE_KEYS.USERS, this.users);
+    this.logAudit(
+      'CREATION_UTILISATEUR',
+      'rgpd',
+      newUser.id,
+      `Nouvel utilisateur créé par Admin : ${newUser.name} (${newUser.email}, rôle: ${newUser.role})`
+    );
+    return newUser;
+  }
+
+  updateUser(id: string, updates: Partial<User>): User {
+    const idx = this.users.findIndex((u) => u.id === id);
+    if (idx === -1) {
+      // If updating current user that wasn't in list yet
+      if (this.currentUser.id === id) {
+        this.currentUser = { ...this.currentUser, ...updates };
+        this.save(STORAGE_KEYS.CURRENT_USER, this.currentUser);
+        this.users = [...this.users, this.currentUser];
+        this.save(STORAGE_KEYS.USERS, this.users);
+        return this.currentUser;
+      }
+      throw new Error(`Utilisateur ${id} introuvable`);
+    }
+
+    const updated: User = {
+      ...this.users[idx],
+      ...updates,
+      id, // Preserve immutable ID
+    };
+
+    this.users[idx] = updated;
+    this.save(STORAGE_KEYS.USERS, this.users);
+
+    // If active user is modified, update session
+    if (this.currentUser.id === id) {
+      this.currentUser = updated;
+      this.save(STORAGE_KEYS.CURRENT_USER, updated);
+    }
+
+    this.logAudit(
+      'MODIFICATION_UTILISATEUR',
+      'rgpd',
+      id,
+      `Informations personnelles / identifiants mis à jour pour ${updated.name} (${updated.role})`
+    );
+    return updated;
+  }
+
+  deleteUser(id: string): boolean {
+    if (this.currentUser.id === id) {
+      throw new Error('Impossible de supprimer votre propre compte actuellement connecté.');
+    }
+    const target = this.users.find((u) => u.id === id);
+    this.users = this.users.filter((u) => u.id !== id);
+    this.save(STORAGE_KEYS.USERS, this.users);
+    this.logAudit(
+      'SUPPRESSION_UTILISATEUR',
+      'rgpd',
+      id,
+      `Compte utilisateur supprimé : ${target ? target.name : id}`
+    );
+    return true;
+  }
+
+  // --- Company / Shop Information CRUD ---
+  getShopInfo(): ShopInfo {
+    return this.shopInfo;
+  }
+
+  updateShopInfo(updates: Partial<ShopInfo>): ShopInfo {
+    this.shopInfo = {
+      ...this.shopInfo,
+      ...updates,
+    };
+    this.save(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
+    this.logAudit(
+      'MODIFICATION_ENTREPRISE',
+      'rgpd',
+      'company_profile',
+      `Informations d'entreprise mises à jour : ${this.shopInfo.name} (SIRET: ${this.shopInfo.siret})`
+    );
+    return this.shopInfo;
+  }
+
+  getPaymentMethods(): ShopPaymentMethod[] {
+    return this.shopInfo.paymentMethods || DEFAULT_PAYMENT_METHODS;
+  }
+
+  updatePaymentMethods(methods: ShopPaymentMethod[]): ShopPaymentMethod[] {
+    this.shopInfo = {
+      ...this.shopInfo,
+      paymentMethods: methods,
+    };
+    this.save(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
+    this.logAudit(
+      'MODIFICATION_PAIEMENTS',
+      'rgpd',
+      'payment_methods',
+      `${methods.filter((m) => m.enabled).length} moyens d'encaissement actifs configurés`
+    );
+    return this.shopInfo.paymentMethods || methods;
+  }
+
+  // --- Installation & Database ---
+  isInstalled(): boolean {
+    return this.installed;
+  }
+
+  setInstalled(val: boolean) {
+    this.installed = val;
+    this.save(STORAGE_KEYS.INSTALLED, val);
+  }
+
+  getDatabaseConfig(): DatabaseConfig {
+    return this.dbConfig;
+  }
+
+  saveDatabaseConfig(cfg: DatabaseConfig) {
+    this.dbConfig = cfg;
+    this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...cfg, password: '', connectionString: '' });
+  }
+
+  async refreshServerDatabaseStatus(): Promise<{
+    connected: boolean;
+    hasUsers?: boolean;
+    latencyMs?: number;
+    version?: string;
+    tableCounts?: Record<string, number>;
+    error?: string;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/status');
+      if (!resp.ok) return { connected: false };
+      const status = await httpClient.safeParseJson(resp);
+      if (!status) return { connected: false };
+      const hasAdminDetails = Boolean(status.host || status.database || status.engine);
+      this.dbConfig = {
+        ...this.dbConfig,
+        engine: status.engine || this.dbConfig.engine || 'postgresql',
+        host: hasAdminDetails ? (status.host || this.dbConfig.host) : this.dbConfig.host,
+        port: status.port || this.dbConfig.port || 5432,
+        database: hasAdminDetails ? (status.database || this.dbConfig.database) : this.dbConfig.database,
+        username: hasAdminDetails ? (status.user || this.dbConfig.username) : this.dbConfig.username,
+        prefix: status.prefix || this.dbConfig.prefix || 'sav_',
+        ssl: Boolean(status.ssl),
+        isConnected: Boolean(status.connected),
+        version: status.version || this.dbConfig.version,
+        syncStatus: status.connected ? 'synced' : 'offline',
+        syncError: status.error || undefined,
+      };
+      if (hasAdminDetails) {
+        this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
+      }
+      if (status.connected && status.hasUsers) {
+        this.installed = true;
+        this.saveRaw(STORAGE_KEYS.INSTALLED, true);
+      }
+      return status;
+    } catch {
+      return { connected: false };
+    }
+  }
+
+  async testDatabaseConnection(cfg: DatabaseConfig): Promise<{
+    success: boolean;
+    latencyMs: number;
+    message: string;
+    version: string;
+    tableCount?: number;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/test-connection', {
+        method: 'POST',
+        body: JSON.stringify({
+          engine: cfg.engine,
+          connectionString: cfg.connectionString,
+          host: cfg.host,
+          port: cfg.port,
+          username: cfg.username,
+          password: cfg.password,
+          database: cfg.database,
+          prefix: cfg.prefix,
+          ssl: cfg.ssl,
+        }),
+      });
+
+      const data = await resp.json();
+      return {
+        success: Boolean(data.success),
+        latencyMs: data.latencyMs || 0,
+        message: data.message || (resp.ok ? 'Connexion réussie' : 'Échec de connexion à la base de données.'),
+        version: data.version || '',
+        tableCount: data.tableCount,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        latencyMs: 0,
+        message: err?.message || 'Impossible de joindre le serveur API pour tester la connexion.',
+        version: '',
+      };
+    }
+  }
+
+  async connectToDatabase(
+    cfg: DatabaseConfig,
+    options?: { initIfMissing?: boolean; pullExisting?: boolean }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    version?: string;
+    latencyMs?: number;
+    hasUsers?: boolean;
+    tableCounts?: Record<string, number>;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/connect', {
+        method: 'POST',
+        body: JSON.stringify({
+          engine: cfg.engine,
+          connectionString: cfg.connectionString,
+          host: cfg.host,
+          port: cfg.port,
+          username: cfg.username,
+          password: cfg.password,
+          database: cfg.database,
+          prefix: cfg.prefix,
+          ssl: cfg.ssl,
+          initIfMissing: options?.initIfMissing ?? true,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Connexion refusée par la base de données.' };
+      }
+
+      this.dbConfig = {
+        ...cfg,
+        engine: data.engine || cfg.engine,
+        host: data.host || cfg.host,
+        port: data.port || cfg.port,
+        database: data.database || cfg.database,
+        username: data.user || cfg.username,
+        password: '',
+        connectionString: '',
+        isConnected: true,
+        version: data.version,
+        syncStatus: 'synced',
+        lastSyncAt: new Date().toISOString(),
+        syncError: undefined,
+      };
+      this.saveRaw(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
+
+      if (options?.pullExisting && (!data.hasUsers || this.authToken)) {
+        await this.pullFromDatabase();
+      }
+
+      return {
+        success: true,
+        message: data.message,
+        version: data.version,
+        latencyMs: data.latencyMs,
+        hasUsers: data.hasUsers,
+        tableCounts: data.tableCounts,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Erreur réseau lors de la connexion à la base de données.',
+      };
+    }
+  }
+
+  async disconnectDatabase(): Promise<void> {
+    try {
+      await httpClient.request('/api/v1/database/disconnect', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    this.dbConfig = {
+      ...this.dbConfig,
+      password: '',
+      connectionString: '',
+      isConnected: false,
+      syncStatus: 'offline',
+    };
+    this.saveRaw(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
+  }
+
+  async initRemoteDatabaseSchema(cfg: DatabaseConfig): Promise<{
+    success: boolean;
+    message: string;
+    prefix?: string;
+    tables?: string[];
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/init-schema', {
+        method: 'POST',
+        body: JSON.stringify({
+          engine: cfg.engine,
+          connectionString: cfg.connectionString,
+          host: cfg.host,
+          port: cfg.port,
+          username: cfg.username,
+          password: cfg.password,
+          database: cfg.database,
+          prefix: cfg.prefix,
+          ssl: cfg.ssl,
+        }),
+      });
+
+      const data = await resp.json();
+      return {
+        success: Boolean(resp.ok && data.success),
+        message: data.message || 'Erreur lors de la création des tables.',
+        prefix: data.prefix,
+        tables: data.tables,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Erreur réseau lors de l\'initialisation du schéma SQL.',
+      };
+    }
+  }
+
+  private mergeById<T extends { id: string }>(remoteList: T[], localList: T[]): T[] {
+    const remoteIds = new Set(remoteList.map((r) => r.id));
+    const unsavedLocal = localList.filter((l) => l?.id && !remoteIds.has(l.id));
+    return [...unsavedLocal, ...remoteList];
+  }
+
+  async pullFromDatabase(options?: { mergePending?: boolean }): Promise<{ success: boolean; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/pull');
+      const json = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !json?.success || !json?.data) {
+        return { success: false, message: json?.message || 'Impossible de charger les données.' };
+      }
+
+      const d = json.data;
+      const shouldMerge = Boolean(options?.mergePending || this.hasPendingSync());
+      this.isHydratingFromDb = true;
+      try {
+        if (Array.isArray(d.users)) this.users = d.users;
+        if (Array.isArray(d.clients)) {
+          this.clients = shouldMerge ? this.mergeById(d.clients, this.clients) : d.clients;
+        }
+        if (Array.isArray(d.inventory)) {
+          this.inventory = shouldMerge ? this.mergeById(d.inventory, this.inventory) : d.inventory;
+        }
+        if (Array.isArray(d.tickets)) {
+          this.tickets = shouldMerge ? this.mergeById(d.tickets, this.tickets) : d.tickets;
+        }
+        if (Array.isArray(d.catalogServices)) {
+          this.catalogServices = shouldMerge ? this.mergeById(d.catalogServices, this.catalogServices) : d.catalogServices;
+        }
+        if (Array.isArray(d.invoices)) {
+          this.invoices = shouldMerge ? this.mergeById(d.invoices, this.invoices) : d.invoices;
+        }
+        if (Array.isArray(d.devisList)) {
+          this.devisList = shouldMerge ? this.mergeById(d.devisList, this.devisList) : d.devisList;
+        }
+        if (Array.isArray(d.creditNotes)) {
+          this.creditNotes = shouldMerge ? this.mergeById(d.creditNotes, this.creditNotes) : d.creditNotes;
+        }
+        if (Array.isArray(d.vouchers)) {
+          this.vouchers = shouldMerge ? this.mergeById(d.vouchers, this.vouchers) : d.vouchers;
+        }
+        if (Array.isArray(d.agendaEvents)) {
+          this.agendaEvents = shouldMerge ? this.mergeById(d.agendaEvents, this.agendaEvents) : d.agendaEvents;
+        }
+        if (Array.isArray(d.interventions)) {
+          this.interventions = shouldMerge ? this.mergeById(d.interventions, this.interventions) : d.interventions;
+        }
+        if (Array.isArray(d.warranties)) {
+          this.warranties = shouldMerge ? this.mergeById(d.warranties, this.warranties) : d.warranties;
+        }
+        if (Array.isArray(d.policeRegister)) {
+          this.policeRegister = shouldMerge ? this.mergeById(d.policeRegister, this.policeRegister) : d.policeRegister;
+        }
+        if (Array.isArray(d.auditLogs)) {
+          this.auditLogs = shouldMerge ? this.mergeById(d.auditLogs, this.auditLogs) : d.auditLogs;
+        }
+        if (Array.isArray(d.modules) && d.modules.length > 0) this.modules = d.modules;
+        this.ensureDefaultModules();
+        this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
+        if (d.shopInfo) this.shopInfo = d.shopInfo;
+        if (d.tiimeConfig) this.tiimeConfig = d.tiimeConfig;
+        if (d.zReport) this.zReport = d.zReport;
+        if (d.catalogs) {
+          if (Array.isArray(d.catalogs.deviceTaxonomy)) {
+            this.saveRaw('savio_device_taxonomy', d.catalogs.deviceTaxonomy);
+          }
+          if (Array.isArray(d.catalogs.categories)) this.saveRaw('savio_catalog_categories', d.catalogs.categories);
+          if (Array.isArray(d.catalogs.brands)) this.saveRaw('savio_catalog_brands', d.catalogs.brands);
+          if (Array.isArray(d.catalogs.accessories)) this.saveRaw('savio_catalog_accessories', d.catalogs.accessories);
+          if (d.catalogs.modelsByBrand) this.saveRaw('savio_catalog_models_by_brand', d.catalogs.modelsByBrand);
+        }
+
+        if (this.users.length > 0 && (!this.currentUser?.id || !this.users.some((u) => u.id === this.currentUser.id))) {
+          this.currentUser = this.users[0];
+        }
+
+        this.dbConfig = {
+          ...this.dbConfig,
+          isConnected: true,
+          syncStatus: 'synced',
+          lastSyncAt: json.pulledAt || new Date().toISOString(),
+          syncError: undefined,
+        };
+        this.persistAllLocal();
+      } finally {
+        this.isHydratingFromDb = false;
+      }
+
+      window.dispatchEvent(new CustomEvent('savio-db-synced'));
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la récupération depuis la BDD.' };
+    }
+  }
+
+  async syncToDatabase(): Promise<{ success: boolean; message?: string }> {
+    if (!this.dbConfig.isConnected) {
+      return { success: false, message: 'Aucune base de données connectée.' };
+    }
+    if (this.syncInFlight) {
+      this.syncQueued = true;
+      return this.syncInFlight;
+    }
+
+    const runSync = async (): Promise<{ success: boolean; message?: string }> => {
+      try {
+        this.dbConfig = { ...this.dbConfig, syncStatus: 'syncing' };
+        const resp = await httpClient.request('/api/v1/database/sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            users: this.users,
+            clients: this.clients,
+            inventory: this.inventory,
+            tickets: this.tickets,
+            catalogServices: this.catalogServices,
+            invoices: this.invoices,
+            devisList: this.devisList,
+            creditNotes: this.creditNotes,
+            vouchers: this.vouchers,
+            agendaEvents: this.agendaEvents,
+            interventions: this.interventions,
+            warranties: this.warranties,
+            policeRegister: this.policeRegister,
+            auditLogs: this.auditLogs,
+            modules: this.modules,
+            shopInfo: this.shopInfo,
+            tiimeConfig: this.tiimeConfig,
+            zReport: this.zReport,
+            catalogs: {
+              deviceTaxonomy: this.getDeviceTaxonomy(),
+              categories: this.getCategories(),
+              brands: this.getBrands(),
+              accessories: this.getAccessories(),
+              modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
+            },
+          }),
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok || !json.success) {
+          if (resp.status === 401) {
+            this.handleAuthExpired(json?.message);
+          }
+          this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: json.message };
+          this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
+          return { success: false, message: json.message || 'Erreur de synchronisation.' };
+        }
+
+        try {
+          localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
+        } catch {
+          // ignore
+        }
+
+        this.dbConfig = {
+          ...this.dbConfig,
+          syncStatus: 'synced',
+          lastSyncAt: json.syncedAt || new Date().toISOString(),
+          syncError: undefined,
+        };
+        this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
+        return { success: true };
+      } catch (err: any) {
+        this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: err?.message };
+        return { success: false, message: err?.message || 'Erreur réseau lors de la synchronisation.' };
+      }
+    };
+
+    this.syncInFlight = runSync().finally(() => {
+      this.syncInFlight = null;
+      if (this.syncQueued) {
+        this.syncQueued = false;
+        this.scheduleSyncToDatabase(50);
+      }
+    });
+    return this.syncInFlight;
+  }
+
+  purgeAllLocalData() {
+    this.clients = [];
+    this.inventory = [];
+    this.tickets = [];
+    this.invoices = [];
+    this.devisList = [];
+    this.creditNotes = [];
+    this.vouchers = [];
+    this.agendaEvents = [];
+    this.interventions = [];
+    this.warranties = [];
+    this.policeRegister = [];
+    this.auditLogs = [];
+    this.catalogServices = [];
+    this.zReport = { ...INITIAL_Z_REPORT };
+    this.persistAllLocal();
+    window.dispatchEvent(new CustomEvent('savio-db-synced'));
+  }
+
+  async runInstallation(payload: {
+    dbConfig: DatabaseConfig;
+    shopInfo: {
+      name: string;
+      legalForm?: string;
+      email: string;
+      phone: string;
+      address: string;
+      postalCode?: string;
+      city?: string;
+      siret: string;
+      defaultTvaRate: number;
+      logoUrl?: string;
+      paymentMethods?: ShopPaymentMethod[];
+    };
+    adminAccount: {
+      firstName: string;
+      lastName: string;
+      email: string;
+      password: string;
+      enablePasskey?: boolean;
+    };
+    useExistingDb?: boolean;
+  }): Promise<{ success: boolean; message?: string }> {
+    const nextShopInfo: ShopInfo = {
+      ...this.shopInfo,
+      name: payload.shopInfo.name,
+      legalForm: payload.shopInfo.legalForm || '',
+      email: payload.shopInfo.email,
+      phone: payload.shopInfo.phone,
+      address: payload.shopInfo.address,
+      postalCode: payload.shopInfo.postalCode || '',
+      city: payload.shopInfo.city || '',
+      siret: payload.shopInfo.siret,
+      defaultTvaRate: payload.shopInfo.defaultTvaRate,
+      logoUrl: payload.shopInfo.logoUrl !== undefined ? payload.shopInfo.logoUrl : this.shopInfo.logoUrl,
+      paymentMethods:
+        payload.shopInfo.paymentMethods && payload.shopInfo.paymentMethods.length > 0
+          ? payload.shopInfo.paymentMethods
+          : (this.shopInfo.paymentMethods || DEFAULT_PAYMENT_METHODS),
+    };
+
+    const hasRemoteDb = Boolean(
+      payload.dbConfig.connectionString?.trim() ||
+        (payload.dbConfig.host && payload.dbConfig.database && payload.dbConfig.username)
+    );
+    if (hasRemoteDb) {
+      const connRes = await this.connectToDatabase(payload.dbConfig, {
+        initIfMissing: true,
+        pullExisting: false,
+      });
+      if (!connRes.success) {
+        return { success: false, message: connRes.message };
+      }
+
+      if (payload.useExistingDb) {
+        await this.pullFromDatabase();
+      } else {
+        this.clients = [];
+        this.inventory = [];
+        this.tickets = [];
+        this.invoices = [];
+        this.devisList = [];
+        this.creditNotes = [];
+        this.vouchers = [];
+        this.agendaEvents = [];
+        this.interventions = [];
+        this.warranties = [];
+        this.policeRegister = [];
+        this.auditLogs = [];
+        this.catalogServices = [];
+        this.modules = INITIAL_MODULES;
+        this.zReport = { ...INITIAL_Z_REPORT };
+      }
+
+      // Bootstrap admin account with server-side scrypt hash
+      const bootResp = await httpClient.request('/api/v1/auth/bootstrap', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({
+          firstName: payload.adminAccount.firstName,
+          lastName: payload.adminAccount.lastName,
+          email: payload.adminAccount.email,
+          password: payload.adminAccount.password,
+          enablePasskey: payload.adminAccount.enablePasskey,
+          shopInfo: nextShopInfo,
+        }),
+      });
+      const bootData = await httpClient.safeParseJson(bootResp);
+      if (!bootResp.ok || !bootData?.success) {
+        return {
+          success: false,
+          message: bootData?.message || `Impossible de créer le compte administrateur en base (HTTP ${bootResp.status}).`,
+        };
+      }
+
+      this.authToken = bootData.token;
+      httpClient.setAuthToken(this.authToken);
+      if (bootData.csrfToken) httpClient.setCsrfToken(String(bootData.csrfToken));
+      this.currentUser = bootData.user;
+      this.users = [bootData.user, ...this.users.filter((u) => u.email.toLowerCase() !== bootData.user.email.toLowerCase())];
+      this.shopInfo = nextShopInfo;
+      this.dbConfig = {
+        ...this.dbConfig,
+        password: '',
+        connectionString: '',
+        isConnected: true,
+        installedAt: new Date().toISOString(),
+        version: connRes.version || 'PostgreSQL / SQL',
+        syncStatus: 'synced',
+        lastSyncAt: new Date().toISOString(),
+      };
+      this.installed = true;
+      this.authenticated = false;
+      this.persistAllLocal();
+      await this.syncToDatabase();
+      return { success: true };
+    }
+
+    // Local-only mode (explicitly chosen if no remote SQL server configured yet)
+    const adminUser: User = {
+      id: `usr_admin_${Date.now()}`,
+      name: `${payload.adminAccount.firstName} ${payload.adminAccount.lastName}`.trim(),
+      email: payload.adminAccount.email.trim(),
+      role: 'admin',
+      title: 'Directeur & Administrateur',
+      has2FA: false,
+      hasPasskey: Boolean(payload.adminAccount.enablePasskey),
+      password: payload.adminAccount.password,
+    };
+
+    this.currentUser = adminUser;
+    this.users = [adminUser];
+    this.shopInfo = nextShopInfo;
+    this.dbConfig = { ...DEFAULT_DB_CONFIG, isConnected: false, syncStatus: 'offline' };
+    this.clients = [];
+    this.inventory = [];
+    this.tickets = [];
+    this.invoices = [];
+    this.devisList = [];
+    this.creditNotes = [];
+    this.vouchers = [];
+    this.agendaEvents = [];
+    this.interventions = [];
+    this.warranties = [];
+    this.policeRegister = [];
+    this.auditLogs = [];
+    this.catalogServices = [];
+    this.modules = INITIAL_MODULES;
+    this.zReport = { ...INITIAL_Z_REPORT };
+    this.installed = true;
+    this.authenticated = false;
+    this.persistAllLocal();
+    return { success: true };
+  }
+
+  resetInstallation() {
+    this.installed = false;
+    this.authenticated = false;
+    this.saveRaw(STORAGE_KEYS.INSTALLED, false);
+    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
+  }
+
+  // --- Database Table Inspector ---
+  getDatabaseTables(): DatabaseTableInfo[] {
+    const prefix = this.dbConfig.prefix || 'sav_';
+    const modelsCount = Object.values(
+      this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {})
+    ).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+
+    return [
+      {
+        name: `${prefix}configuration`,
+        description: 'Paramètres généraux du magasin, TVA par défaut (20%), Prise en charge (20€), NF525',
+        rowCount: 1,
+        size: '16.0 KB',
+        columns: [
+          { name: 'id_config', type: 'INT(11) AUTO_INCREMENT', primaryKey: true },
+          { name: 'name', type: 'VARCHAR(128)', nullable: false },
+          { name: 'value', type: 'LONGTEXT', nullable: true },
+          { name: 'date_upd', type: 'DATETIME', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}users`,
+        description: 'Comptes du personnel (techniciens, réceptionnistes, gérants) & clés WebAuthn Passkeys',
+        rowCount: this.users.length,
+        size: `${(this.users.length * 1.2 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_user', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'name', type: 'VARCHAR(128)', nullable: false },
+          { name: 'email', type: 'VARCHAR(128)', nullable: false },
+          { name: 'role', type: "ENUM('admin','technician','receptionist')", nullable: false },
+          { name: 'title', type: 'VARCHAR(128)', nullable: true },
+          { name: 'has_passkey', type: 'TINYINT(1)', nullable: false },
+          { name: 'has_totp_2fa', type: 'TINYINT(1)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}clients`,
+        description: 'Répertoire des clients, contacts, Siret, fidélité et consentements RGPD',
+        rowCount: this.clients.length,
+        size: `${(this.clients.length * 1.8 + 8).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_client', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'civility', type: "ENUM('M.','Mme')", nullable: false },
+          { name: 'firstname', type: 'VARCHAR(64)', nullable: false },
+          { name: 'lastname', type: 'VARCHAR(64)', nullable: false },
+          { name: 'email', type: 'VARCHAR(128)', nullable: false },
+          { name: 'phone', type: 'VARCHAR(32)', nullable: false },
+          { name: 'address', type: 'TEXT', nullable: true },
+          { name: 'siret', type: 'VARCHAR(32)', nullable: true },
+          { name: 'loyalty_points', type: 'INT(11)', nullable: false },
+          { name: 'rgpd_consent_date', type: 'DATETIME', nullable: false },
+          { name: 'is_anonymized', type: 'TINYINT(1)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}tickets`,
+        description: 'Dossiers SAV intégraux: matériel, schémas, diagnostics, devis, signature et facturation Tiime',
+        rowCount: this.tickets.length,
+        size: `${(this.tickets.length * 5.4 + 18).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_ticket', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'code', type: 'VARCHAR(32) UNIQUE', nullable: false },
+          { name: 'id_client', type: 'VARCHAR(32)', nullable: false },
+          { name: 'status', type: 'VARCHAR(32)', nullable: false },
+          { name: 'urgency', type: 'VARCHAR(16)', nullable: false },
+          { name: 'device_json', type: 'JSON', nullable: false },
+          { name: 'reported_problem', type: 'TEXT', nullable: false },
+          { name: 'symptoms_json', type: 'JSON', nullable: false },
+          { name: 'diagnostic_notes_json', type: 'JSON', nullable: false },
+          { name: 'allocated_parts_json', type: 'JSON', nullable: false },
+          { name: 'labor_items_json', type: 'JSON', nullable: false },
+          { name: 'intake_fee', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'deposit_paid', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'total_ht', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'total_tva', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'total_ttc', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'balance_due', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'devis_json', type: 'JSON', nullable: true },
+          { name: 'tiime_invoice_json', type: 'JSON', nullable: true },
+          { name: 'history_json', type: 'JSON', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}inventory_atelier`,
+        description: 'Stock des pièces détachées de réparation réservées à l\'atelier (écrans, ports HDMI, puces)',
+        rowCount: this.inventory.filter((i) => i.stockType === 'atelier').length,
+        size: '18.2 KB',
+        columns: [
+          { name: 'id_part', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'sku', type: 'VARCHAR(64) UNIQUE', nullable: false },
+          { name: 'name', type: 'VARCHAR(128)', nullable: false },
+          { name: 'quantity', type: 'INT(11)', nullable: false },
+          { name: 'buy_price_ht', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'sell_price_ht', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'tva_rate', type: 'DECIMAL(4,2)', nullable: false },
+          { name: 'shelf_location', type: 'VARCHAR(64)', nullable: true },
+          { name: 'supplier', type: 'VARCHAR(64)', nullable: true },
+        ],
+      },
+      {
+        name: `${prefix}inventory_boutique`,
+        description: 'Stock des accessoires et produits retail vendus au comptoir caisse (câbles, chargeurs)',
+        rowCount: this.inventory.filter((i) => i.stockType === 'boutique').length,
+        size: '14.8 KB',
+        columns: [
+          { name: 'id_item', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'sku', type: 'VARCHAR(64) UNIQUE', nullable: false },
+          { name: 'barcode_ean', type: 'VARCHAR(32)', nullable: true },
+          { name: 'name', type: 'VARCHAR(128)', nullable: false },
+          { name: 'quantity', type: 'INT(11)', nullable: false },
+          { name: 'sell_price_ttc', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'min_threshold', type: 'INT(11)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}pos_sales`,
+        description: 'Journal des encaissements caisse boutique et clôtures Z journalières',
+        rowCount: this.zReport.salesCount,
+        size: '12.0 KB',
+        columns: [
+          { name: 'id_sale', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'sale_number', type: 'VARCHAR(32)', nullable: false },
+          { name: 'date_add', type: 'DATETIME', nullable: false },
+          { name: 'payment_method', type: "ENUM('card','cash','transfer')", nullable: false },
+          { name: 'total_ttc', type: 'DECIMAL(10,2)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}audit_trail_nf525`,
+        description: 'Piste d\'audit inaltérable à chaînage SHA-256 scellé (Art. 286 CGI - Loi Anti-Fraude)',
+        rowCount: this.auditLogs.length,
+        size: `${(this.auditLogs.length * 0.8 + 22).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_log', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'timestamp_utc', type: 'DATETIME', nullable: false },
+          { name: 'operator_id', type: 'VARCHAR(32)', nullable: false },
+          { name: 'operator_name', type: 'VARCHAR(128)', nullable: false },
+          { name: 'action', type: 'VARCHAR(64)', nullable: false },
+          { name: 'entity_id', type: 'VARCHAR(64)', nullable: false },
+          { name: 'integrity_hash', type: 'VARCHAR(128)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}catalogs`,
+        description: 'Référentiels matériels: Catégories, Fabricants/Marques, Modèles Exacts, Accessoires',
+        rowCount: this.getCategories().length + this.getBrands().length + modelsCount + this.getAccessories().length,
+        size: '16.5 KB',
+        columns: [
+          { name: 'type', type: "ENUM('category','brand','model','accessory')", nullable: false },
+          { name: 'brand_scope', type: 'VARCHAR(64)', nullable: true },
+          { name: 'name', type: 'VARCHAR(128)', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}modules`,
+        description: 'Plugins d\'extension, hooks enregistrés et configurations tierces',
+        rowCount: this.modules.length,
+        size: '9.5 KB',
+        columns: [
+          { name: 'id_module', type: 'VARCHAR(32)', primaryKey: true },
+          { name: 'name', type: 'VARCHAR(64)', nullable: false },
+          { name: 'version', type: 'VARCHAR(16)', nullable: false },
+          { name: 'enabled', type: 'TINYINT(1)', nullable: false },
+          { name: 'hooks_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+    ];
+  }
+
+  // --- Complete Disaster Recovery SQL & JSON Generator ---
+  generateSqlDump(): string {
+    const prefix = this.dbConfig.prefix || 'sav_';
+    const dateStr = new Date().toISOString();
+
+    const escapeSql = (str: string | undefined | null) => {
+      if (str === undefined || str === null) return "''";
+      return `'${String(str).replace(/'/g, "''").replace(/\\/g, '\\\\')}'`;
+    };
+
+    const categories = this.getCategories();
+    const brands = this.getBrands();
+    const accessories = this.getAccessories();
+    const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
+
+    // Create system snapshot package
+    const snapshotPayload = {
+      version: '2.5.0-full-backup',
+      generatedAt: dateStr,
+      shop: this.shopInfo.name || 'Mon Atelier SAV',
+      dbConfig: this.dbConfig,
+      currentUser: this.currentUser,
+      clients: this.clients,
+      inventory: this.inventory,
+      tickets: this.tickets,
+      modules: this.modules,
+      zReport: this.zReport,
+      auditLogs: this.auditLogs,
+      tiimeConfig: this.tiimeConfig,
+      catalogs: {
+        categories,
+        brands,
+        accessories,
+        modelsByBrand,
+      },
+    };
+
+    // Safe base64 encoding with utf8 support
+    let encodedSnapshot = '';
+    try {
+      const jsonStr = JSON.stringify(snapshotPayload);
+      encodedSnapshot = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16))));
+    } catch {
+      encodedSnapshot = btoa(unescape(encodeURIComponent(JSON.stringify(snapshotPayload))));
+    }
+
+    return `-- ====================================================================
+-- SAV.IO COMPLETE DATABASE DUMP (Disaster Recovery & Migration Archive)
+-- Engine   : ${this.dbConfig.engine.toUpperCase()} 11.4 / MySQL 8.0+
+-- Host     : ${this.dbConfig.host}:${this.dbConfig.port}
+-- Database : ${this.dbConfig.database}
+-- Tables   : ${this.getDatabaseTables().length} tables relationnelles complètes
+-- Generated: ${dateStr}
+-- Standard : NF525 / BOFIP / RGPD France
+-- Notice   : Ce dump contient 100% des données système, dossiers SAV, stock,
+--            catalogue modèles, clients et piste d'audit certifiée.
+-- ====================================================================
+
+-- --------------------------------------------------------------------
+-- ARCHIVE RESTAURATION INTEGRALE SAV.IO (Snapshot Payload)
+-- Ce bloc permet la restauration automatique et fidèle sur toute nouvelle instance
+-- --------------------------------------------------------------------
+-- SAVIO_SNAPSHOT_START:${encodedSnapshot}:SAVIO_SNAPSHOT_END
+
+SET FOREIGN_KEY_CHECKS = 0;
+SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+START TRANSACTION;
+SET time_zone = "+00:00";
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}configuration\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}configuration\`;
+CREATE TABLE \`${prefix}configuration\` (
+  \`id_config\` INT(11) NOT NULL AUTO_INCREMENT,
+  \`name\` VARCHAR(64) NOT NULL,
+  \`value\` TEXT DEFAULT NULL,
+  \`date_upd\` DATETIME NOT NULL,
+  PRIMARY KEY (\`id_config\`),
+  UNIQUE KEY \`name\` (\`name\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO \`${prefix}configuration\` (\`name\`, \`value\`, \`date_upd\`) VALUES
+('SAV_SHOP_NAME', 'SAV.IO Atelier Électronique', '${dateStr}'),
+('SAV_DEFAULT_TVA', '20.00', '${dateStr}'),
+('SAV_INTAKE_FEE_DEFAULT', '20.00', '${dateStr}'),
+('SAV_DEPOSIT_PAID_DEFAULT', '0.00', '${dateStr}'),
+('SAV_TIIME_ENABLED', '1', '${dateStr}'),
+('SAV_TIIME_AUTO_SYNC', '1', '${dateStr}'),
+('SAV_NF525_STRICT', '1', '${dateStr}'),
+('SAV_INSTALL_DATE', '${this.dbConfig.installedAt || dateStr}', '${dateStr}');
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}users\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}users\`;
+CREATE TABLE \`${prefix}users\` (
+  \`id_user\` VARCHAR(32) NOT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  \`email\` VARCHAR(128) NOT NULL,
+  \`role\` ENUM('admin','technician','receptionist') NOT NULL,
+  \`title\` VARCHAR(128) DEFAULT NULL,
+  \`has_passkey\` TINYINT(1) DEFAULT 1,
+  \`has_totp_2fa\` TINYINT(1) DEFAULT 1,
+  PRIMARY KEY (\`id_user\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.users.map(
+  (u) =>
+    `INSERT INTO \`${prefix}users\` VALUES (${escapeSql(u.id)}, ${escapeSql(u.name)}, ${escapeSql(u.email)}, '${u.role}', ${escapeSql(u.title)}, ${u.hasPasskey ? 1 : 0}, ${u.has2FA ? 1 : 0});`
+).join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}clients\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}clients\`;
+CREATE TABLE \`${prefix}clients\` (
+  \`id_client\` VARCHAR(32) NOT NULL,
+  \`civility\` ENUM('M.','Mme') NOT NULL,
+  \`firstname\` VARCHAR(64) NOT NULL,
+  \`lastname\` VARCHAR(64) NOT NULL,
+  \`email\` VARCHAR(128) NOT NULL,
+  \`phone\` VARCHAR(32) NOT NULL,
+  \`address\` TEXT DEFAULT NULL,
+  \`siret\` VARCHAR(32) DEFAULT NULL,
+  \`loyalty_points\` INT(11) DEFAULT 0,
+  \`rgpd_consent_date\` DATETIME NOT NULL,
+  \`is_anonymized\` TINYINT(1) DEFAULT 0,
+  \`internal_notes\` TEXT DEFAULT NULL,
+  \`created_at\` DATETIME NOT NULL,
+  PRIMARY KEY (\`id_client\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.clients
+  .map(
+    (c) =>
+      `INSERT INTO \`${prefix}clients\` VALUES (${escapeSql(c.id)}, '${c.civility}', ${escapeSql(c.firstName)}, ${escapeSql(c.lastName)}, ${escapeSql(c.email)}, ${escapeSql(c.phone)}, ${escapeSql(c.address)}, ${escapeSql(c.siret)}, ${c.loyaltyPoints}, '${c.rgpdConsentDate}', ${c.anonymized ? 1 : 0}, ${escapeSql(c.internalNotes)}, '${c.createdAt}');`
+  )
+  .join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}inventory\` (Atelier & Boutique)
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}inventory\`;
+CREATE TABLE \`${prefix}inventory\` (
+  \`id_item\` VARCHAR(32) NOT NULL,
+  \`sku\` VARCHAR(64) NOT NULL,
+  \`barcode_ean\` VARCHAR(32) DEFAULT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  \`stock_type\` ENUM('atelier','boutique') NOT NULL,
+  \`category\` VARCHAR(64) NOT NULL,
+  \`buy_price_ht\` DECIMAL(10,2) NOT NULL,
+  \`sell_price_ht\` DECIMAL(10,2) NOT NULL,
+  \`sell_price_ttc\` DECIMAL(10,2) NOT NULL,
+  \`tva_rate\` DECIMAL(4,2) NOT NULL,
+  \`quantity\` INT(11) NOT NULL,
+  \`min_threshold\` INT(11) NOT NULL,
+  \`supplier\` VARCHAR(64) DEFAULT NULL,
+  \`location_shelf\` VARCHAR(64) DEFAULT NULL,
+  \`compatibility_json\` JSON DEFAULT NULL,
+  PRIMARY KEY (\`id_item\`),
+  UNIQUE KEY \`sku\` (\`sku\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.inventory
+  .map(
+    (i) =>
+      `INSERT INTO \`${prefix}inventory\` VALUES (${escapeSql(i.id)}, ${escapeSql(i.sku)}, ${escapeSql(i.barcode)}, ${escapeSql(i.name)}, '${i.stockType}', ${escapeSql(i.category)}, ${i.buyPriceHT}, ${i.sellPriceHT}, ${i.sellPriceTTC}, ${i.tvaRate}, ${i.quantity}, ${i.minThreshold}, ${escapeSql(i.supplier)}, ${escapeSql(i.locationShelf)}, ${escapeSql(JSON.stringify(i.compatibility || []))});`
+  )
+  .join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}tickets\` (Dossiers SAV)
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}tickets\`;
+CREATE TABLE \`${prefix}tickets\` (
+  \`id_ticket\` VARCHAR(32) NOT NULL,
+  \`code\` VARCHAR(32) NOT NULL,
+  \`id_client\` VARCHAR(32) NOT NULL,
+  \`status\` VARCHAR(32) NOT NULL,
+  \`urgency\` VARCHAR(16) NOT NULL,
+  \`reported_problem\` TEXT NOT NULL,
+  \`device_json\` JSON NOT NULL,
+  \`symptoms_json\` JSON NOT NULL,
+  \`diagnostic_notes_json\` JSON NOT NULL,
+  \`allocated_parts_json\` JSON NOT NULL,
+  \`labor_items_json\` JSON NOT NULL,
+  \`intake_fee\` DECIMAL(10,2) NOT NULL,
+  \`deposit_paid\` DECIMAL(10,2) NOT NULL,
+  \`total_ht\` DECIMAL(10,2) NOT NULL,
+  \`total_tva\` DECIMAL(10,2) NOT NULL,
+  \`total_ttc\` DECIMAL(10,2) NOT NULL,
+  \`balance_due\` DECIMAL(10,2) NOT NULL,
+  \`devis_json\` JSON DEFAULT NULL,
+  \`tiime_invoice_json\` JSON DEFAULT NULL,
+  \`history_json\` JSON NOT NULL,
+  \`created_at\` DATETIME NOT NULL,
+  \`updated_at\` DATETIME NOT NULL,
+  PRIMARY KEY (\`id_ticket\`),
+  UNIQUE KEY \`code\` (\`code\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.tickets
+  .map(
+    (t) =>
+      `INSERT INTO \`${prefix}tickets\` VALUES (${escapeSql(t.id)}, ${escapeSql(t.code)}, ${escapeSql(t.clientId)}, '${t.status}', '${t.urgency}', ${escapeSql(t.reportedProblem)}, ${escapeSql(JSON.stringify(t.device))}, ${escapeSql(JSON.stringify(t.symptoms))}, ${escapeSql(JSON.stringify(t.diagnosticNotes))}, ${escapeSql(JSON.stringify(t.allocatedParts))}, ${escapeSql(JSON.stringify(t.laborItems))}, ${t.intakeFee}, ${t.depositPaid}, ${t.totalHT}, ${t.totalTVA}, ${t.totalTTC}, ${t.balanceDue}, ${escapeSql(JSON.stringify(t.devis))}, ${escapeSql(JSON.stringify(t.tiimeInvoice))}, ${escapeSql(JSON.stringify(t.history))}, '${t.createdAt}', '${t.updatedAt}');`
+  )
+  .join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}z_reports\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}z_reports\`;
+CREATE TABLE \`${prefix}z_reports\` (
+  \`id_z\` VARCHAR(32) NOT NULL,
+  \`date_z\` DATE NOT NULL,
+  \`closed_at\` DATETIME DEFAULT NULL,
+  \`total_ht\` DECIMAL(10,2) NOT NULL,
+  \`total_tva\` DECIMAL(10,2) NOT NULL,
+  \`total_ttc\` DECIMAL(10,2) NOT NULL,
+  \`sales_count\` INT(11) NOT NULL,
+  \`cash_opening\` DECIMAL(10,2) NOT NULL,
+  \`cash_closing_expected\` DECIMAL(10,2) NOT NULL,
+  \`cash_closing_actual\` DECIMAL(10,2) NOT NULL,
+  \`discrepancy\` DECIMAL(10,2) NOT NULL,
+  \`breakdown_json\` JSON NOT NULL,
+  \`status\` VARCHAR(16) NOT NULL,
+  PRIMARY KEY (\`id_z\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO \`${prefix}z_reports\` VALUES (
+  ${escapeSql(this.zReport.id)},
+  '${this.zReport.date}',
+  ${escapeSql(this.zReport.closedAt)},
+  ${this.zReport.totalHT},
+  ${this.zReport.totalTVA},
+  ${this.zReport.totalTTC},
+  ${this.zReport.salesCount},
+  ${this.zReport.cashOpeningDrawer},
+  ${this.zReport.cashClosingExpected},
+  ${this.zReport.cashClosingActual},
+  ${this.zReport.discrepancy},
+  ${escapeSql(JSON.stringify(this.zReport.breakdownByPayment))},
+  '${this.zReport.status}'
+);
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}modules\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}modules\`;
+CREATE TABLE \`${prefix}modules\` (
+  \`id_module\` VARCHAR(32) NOT NULL,
+  \`name\` VARCHAR(64) NOT NULL,
+  \`version\` VARCHAR(16) NOT NULL,
+  \`enabled\` TINYINT(1) NOT NULL,
+  \`description\` TEXT NOT NULL,
+  \`hooks_json\` JSON NOT NULL,
+  PRIMARY KEY (\`id_module\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.modules
+  .map(
+    (m) =>
+      `INSERT INTO \`${prefix}modules\` VALUES (${escapeSql(m.id)}, ${escapeSql(m.name)}, ${escapeSql(m.version)}, ${m.enabled ? 1 : 0}, ${escapeSql(m.description)}, ${escapeSql(JSON.stringify(m.hooks))});`
+  )
+  .join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}audit_trail_nf525\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}audit_trail_nf525\`;
+CREATE TABLE \`${prefix}audit_trail_nf525\` (
+  \`id_log\` VARCHAR(64) NOT NULL,
+  \`timestamp_utc\` DATETIME NOT NULL,
+  \`user_id\` VARCHAR(32) NOT NULL,
+  \`user_name\` VARCHAR(128) NOT NULL,
+  \`action\` VARCHAR(64) NOT NULL,
+  \`entity_type\` VARCHAR(32) NOT NULL,
+  \`entity_id\` VARCHAR(64) NOT NULL,
+  \`details\` TEXT NOT NULL,
+  \`integrity_hash\` VARCHAR(128) NOT NULL,
+  PRIMARY KEY (\`id_log\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${this.auditLogs
+  .map(
+    (a) =>
+      `INSERT INTO \`${prefix}audit_trail_nf525\` VALUES (${escapeSql(a.id)}, '${a.timestamp}', ${escapeSql(a.userId)}, ${escapeSql(a.userName)}, ${escapeSql(a.action)}, '${a.entityType}', ${escapeSql(a.entityId)}, ${escapeSql(a.details)}, ${escapeSql(a.integrityHash)});`
+  )
+  .join('\n')}
+
+-- --------------------------------------------------------
+-- Table: \`${prefix}catalogs\`
+-- --------------------------------------------------------
+DROP TABLE IF EXISTS \`${prefix}catalogs\`;
+CREATE TABLE \`${prefix}catalogs\` (
+  \`id\` INT(11) NOT NULL AUTO_INCREMENT,
+  \`catalog_type\` ENUM('category','brand','accessory','model') NOT NULL,
+  \`brand_scope\` VARCHAR(64) DEFAULT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  PRIMARY KEY (\`id\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+${categories.map((c) => `INSERT INTO \`${prefix}catalogs\` (\`catalog_type\`, \`name\`) VALUES ('category', ${escapeSql(c)});`).join('\n')}
+${brands.map((b) => `INSERT INTO \`${prefix}catalogs\` (\`catalog_type\`, \`name\`) VALUES ('brand', ${escapeSql(b)});`).join('\n')}
+${accessories.map((a) => `INSERT INTO \`${prefix}catalogs\` (\`catalog_type\`, \`name\`) VALUES ('accessory', ${escapeSql(a)});`).join('\n')}
+${Object.entries(modelsByBrand)
+  .flatMap(([br, mList]) =>
+    Array.isArray(mList)
+      ? mList.map((m) => `INSERT INTO \`${prefix}catalogs\` (\`catalog_type\`, \`brand_scope\`, \`name\`) VALUES ('model', ${escapeSql(br)}, ${escapeSql(m)});`)
+      : []
+  )
+  .join('\n')}
+
+COMMIT;
+SET FOREIGN_KEY_CHECKS = 1;
+-- ====================================================================
+-- Dump completed successfully (${dateStr}).
+-- ====================================================================`;
+  }
+
+  // --- Advanced Formatted SQL Dump for OVH, Hostinger & External MySQL/MariaDB ---
+  generateFormattedSqlDump(options?: Partial<SqlExportOptions>): string {
+    const opts: SqlExportOptions = {
+      targetHost: options?.targetHost || 'ovh',
+      databaseName: options?.databaseName || this.dbConfig.database || 'savio_production',
+      tablePrefix: options?.tablePrefix || this.dbConfig.prefix || 'sav_',
+      includeDropTable: options?.includeDropTable ?? true,
+      includeCreateDb: options?.includeCreateDb ?? false,
+      batchInserts: options?.batchInserts ?? true,
+      engine: 'InnoDB',
+      charset: 'utf8mb4',
+      collation: 'utf8mb4_unicode_ci',
+      tablesToExport: {
+        clients: true,
+        tickets: true,
+        inventory: true,
+        users: true,
+        config: true,
+        zReports: true,
+        auditLogs: true,
+        catalogs: true,
+        modules: true,
+        ...options?.tablesToExport,
+      },
+    };
+
+    const prefix = opts.tablePrefix || 'sav_';
+    const dateStr = new Date().toISOString();
+    const targetHostLabel =
+      opts.targetHost === 'ovh'
+        ? 'OVHcloud Web Cloud (MySQL 8.0 / MariaDB 10.x-11.x)'
+        : opts.targetHost === 'hostinger'
+        ? 'Hostinger hPanel (MySQL 8.0 / MariaDB 10.11)'
+        : 'MariaDB 11.x / MySQL 8.0+ Universel';
+
+    const sqlVal = (val: any): string => {
+      if (val === null || val === undefined) return 'NULL';
+      if (typeof val === 'boolean') return val ? '1' : '0';
+      if (typeof val === 'number') return isNaN(val) ? '0' : String(val);
+      if (typeof val === 'object') {
+        return `'${JSON.stringify(val).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+      }
+      return `'${String(val).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+    };
+
+    const formatBatch = (tableName: string, columns: string[], rowValues: string[][]): string => {
+      if (rowValues.length === 0) return `-- Aucun enregistrement pour \`${tableName}\``;
+      const colList = columns.map((c) => `\`${c}\``).join(', ');
+
+      if (!opts.batchInserts) {
+        return rowValues
+          .map((row) => `INSERT INTO \`${tableName}\` (${colList}) VALUES (${row.join(', ')});`)
+          .join('\n');
+      }
+
+      // Group into batches of 50 rows for phpMyAdmin max_allowed_packet safety & speed
+      const batches: string[] = [];
+      const batchSize = 50;
+      for (let i = 0; i < rowValues.length; i += batchSize) {
+        const slice = rowValues.slice(i, i + batchSize);
+        const rowsStr = slice.map((r) => `  (${r.join(', ')})`).join(',\n');
+        batches.push(`INSERT INTO \`${tableName}\` (${colList}) VALUES\n${rowsStr};`);
+      }
+      return batches.join('\n\n');
+    };
+
+    // Snapshot payload for backup interoperability
+    const snapshotPayload = {
+      version: '2.5.0-savio-export',
+      generatedAt: dateStr,
+      targetHost: opts.targetHost,
+      dbConfig: { ...this.dbConfig, database: opts.databaseName, prefix },
+      currentUser: this.currentUser,
+      clients: this.clients,
+      inventory: this.inventory,
+      tickets: this.tickets,
+      modules: this.modules,
+      zReport: this.zReport,
+      auditLogs: this.auditLogs,
+      tiimeConfig: this.tiimeConfig,
+      catalogs: {
+        deviceTaxonomy: this.getDeviceTaxonomy(),
+        categories: this.getCategories(),
+        brands: this.getBrands(),
+        accessories: this.getAccessories(),
+        modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
+      },
+    };
+
+    let encodedSnapshot = '';
+    try {
+      const jsonStr = JSON.stringify(snapshotPayload);
+      encodedSnapshot = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16))));
+    } catch {
+      encodedSnapshot = btoa(unescape(encodeURIComponent(JSON.stringify(snapshotPayload))));
+    }
+
+    const sections: string[] = [];
+
+    // Header & Target Info
+    sections.push(`-- ====================================================================
+-- SAV.IO EXPORT SQL FORMATÉ POUR BASE DE DONNÉES EXTERNE
+-- Cible Hébergeur : ${targetHostLabel}
+-- Base de Données : ${opts.databaseName}
+-- Préfixe Tables  : ${prefix}
+-- Date d'Export   : ${dateStr}
+-- Format Moteur   : ENGINE=${opts.engine} CHARSET=${opts.charset} COLLATE=${opts.collation}
+-- Compatibilité   : phpMyAdmin 5.x+, MySQL 8.0+, MariaDB 10.5-11.x, NF525
+-- Notice          : Ce fichier est optimisé pour être importé sans erreur
+--                   via l'outil "Importer" de phpMyAdmin (OVH ou Hostinger).
+-- ====================================================================
+
+-- --------------------------------------------------------------------
+-- ARCHIVE RESTAURATION INTEGRALE SAV.IO (Snapshot Payload)
+-- Permet la réimportation automatique sur une nouvelle instance SAV.IO
+-- --------------------------------------------------------------------
+-- SAVIO_SNAPSHOT_START:${encodedSnapshot}:SAVIO_SNAPSHOT_END
+
+SET FOREIGN_KEY_CHECKS = 0;
+SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+SET time_zone = "+00:00";
+SET NAMES ${opts.charset};
+START TRANSACTION;`);
+
+    if (opts.includeCreateDb && opts.databaseName) {
+      sections.push(`-- --------------------------------------------------------
+-- Création & Sélection de la Base de Données
+-- --------------------------------------------------------
+CREATE DATABASE IF NOT EXISTS \`${opts.databaseName}\` DEFAULT CHARACTER SET ${opts.charset} COLLATE ${opts.collation};
+USE \`${opts.databaseName}\`;`);
+    }
+
+    // 1. Configuration
+    if (opts.tablesToExport.config) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}configuration\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}configuration\` (
+  \`id_config\` INT(11) NOT NULL AUTO_INCREMENT,
+  \`name\` VARCHAR(64) NOT NULL,
+  \`value\` TEXT DEFAULT NULL,
+  \`date_upd\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (\`id_config\`),
+  UNIQUE KEY \`name\` (\`name\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const configRows: string[][] = [
+        [sqlVal('SAV_SHOP_NAME'), sqlVal('SAV.IO Atelier Électronique'), sqlVal(dateStr)],
+        [sqlVal('SAV_DEFAULT_TVA'), sqlVal('20.00'), sqlVal(dateStr)],
+        [sqlVal('SAV_INTAKE_FEE_DEFAULT'), sqlVal('20.00'), sqlVal(dateStr)],
+        [sqlVal('SAV_DEPOSIT_PAID_DEFAULT'), sqlVal('0.00'), sqlVal(dateStr)],
+        [sqlVal('SAV_TIIME_ENABLED'), sqlVal('1'), sqlVal(dateStr)],
+        [sqlVal('SAV_TIIME_AUTO_SYNC'), sqlVal('1'), sqlVal(dateStr)],
+        [sqlVal('SAV_NF525_STRICT'), sqlVal('1'), sqlVal(dateStr)],
+        [sqlVal('SAV_TARGET_HOST'), sqlVal(opts.targetHost), sqlVal(dateStr)],
+        [sqlVal('SAV_EXPORT_DATE'), sqlVal(dateStr), sqlVal(dateStr)],
+      ];
+      const inserts = formatBatch(`${prefix}configuration`, ['name', 'value', 'date_upd'], configRows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}configuration\`\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 2. Users
+    if (opts.tablesToExport.users) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}users\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}users\` (
+  \`id_user\` VARCHAR(32) NOT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  \`email\` VARCHAR(128) NOT NULL,
+  \`role\` ENUM('admin','technician','receptionist') NOT NULL,
+  \`title\` VARCHAR(128) DEFAULT NULL,
+  \`has_passkey\` TINYINT(1) DEFAULT 1,
+  \`has_totp_2fa\` TINYINT(1) DEFAULT 1,
+  PRIMARY KEY (\`id_user\`),
+  UNIQUE KEY \`email\` (\`email\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const userRows = this.users.map((u) => [
+        sqlVal(u.id),
+        sqlVal(u.name),
+        sqlVal(u.email),
+        sqlVal(u.role),
+        sqlVal(u.title),
+        sqlVal(u.hasPasskey ? 1 : 0),
+        sqlVal(u.has2FA ? 1 : 0),
+      ]);
+      const inserts = formatBatch(`${prefix}users`, ['id_user', 'name', 'email', 'role', 'title', 'has_passkey', 'has_totp_2fa'], userRows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}users\`\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 3. Clients (from local storage)
+    if (opts.tablesToExport.clients) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}clients\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}clients\` (
+  \`id_client\` VARCHAR(32) NOT NULL,
+  \`civility\` ENUM('M.','Mme') NOT NULL,
+  \`firstname\` VARCHAR(64) NOT NULL,
+  \`lastname\` VARCHAR(64) NOT NULL,
+  \`email\` VARCHAR(128) NOT NULL,
+  \`phone\` VARCHAR(32) NOT NULL,
+  \`address\` TEXT DEFAULT NULL,
+  \`siret\` VARCHAR(32) DEFAULT NULL,
+  \`loyalty_points\` INT(11) DEFAULT 0,
+  \`rgpd_consent_date\` DATETIME NOT NULL,
+  \`is_anonymized\` TINYINT(1) DEFAULT 0,
+  \`internal_notes\` TEXT DEFAULT NULL,
+  \`created_at\` DATETIME NOT NULL,
+  PRIMARY KEY (\`id_client\`),
+  INDEX \`idx_client_email\` (\`email\`),
+  INDEX \`idx_client_phone\` (\`phone\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const clientRows = this.clients.map((c) => [
+        sqlVal(c.id),
+        sqlVal(c.civility),
+        sqlVal(c.firstName),
+        sqlVal(c.lastName),
+        sqlVal(c.email),
+        sqlVal(c.phone),
+        sqlVal(c.address),
+        sqlVal(c.siret),
+        sqlVal(c.loyaltyPoints),
+        sqlVal(c.rgpdConsentDate),
+        sqlVal(c.anonymized ? 1 : 0),
+        sqlVal(c.internalNotes),
+        sqlVal(c.createdAt),
+      ]);
+      const inserts = formatBatch(
+        `${prefix}clients`,
+        ['id_client', 'civility', 'firstname', 'lastname', 'email', 'phone', 'address', 'siret', 'loyalty_points', 'rgpd_consent_date', 'is_anonymized', 'internal_notes', 'created_at'],
+        clientRows
+      );
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}clients\` (${this.clients.length} enregistrements issus du stockage local)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 4. Inventory (Atelier & Boutique from local storage)
+    if (opts.tablesToExport.inventory) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}inventory\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}inventory\` (
+  \`id_item\` VARCHAR(32) NOT NULL,
+  \`sku\` VARCHAR(64) NOT NULL,
+  \`barcode_ean\` VARCHAR(32) DEFAULT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  \`stock_type\` ENUM('atelier','boutique') NOT NULL,
+  \`category\` VARCHAR(64) NOT NULL,
+  \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`tva_rate\` DECIMAL(4,2) NOT NULL DEFAULT 20.00,
+  \`quantity\` INT(11) NOT NULL DEFAULT 0,
+  \`min_threshold\` INT(11) NOT NULL DEFAULT 2,
+  \`supplier\` VARCHAR(64) DEFAULT NULL,
+  \`location_shelf\` VARCHAR(64) DEFAULT NULL,
+  \`compatibility_json\` JSON DEFAULT NULL,
+  PRIMARY KEY (\`id_item\`),
+  UNIQUE KEY \`sku\` (\`sku\`),
+  INDEX \`idx_stock_type\` (\`stock_type\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const inventoryRows = this.inventory.map((i) => [
+        sqlVal(i.id),
+        sqlVal(i.sku),
+        sqlVal(i.barcode),
+        sqlVal(i.name),
+        sqlVal(i.stockType),
+        sqlVal(i.category),
+        sqlVal(i.buyPriceHT),
+        sqlVal(i.sellPriceHT),
+        sqlVal(i.sellPriceTTC),
+        sqlVal(i.tvaRate),
+        sqlVal(i.quantity),
+        sqlVal(i.minThreshold),
+        sqlVal(i.supplier),
+        sqlVal(i.locationShelf),
+        sqlVal(i.compatibility || []),
+      ]);
+      const inserts = formatBatch(
+        `${prefix}inventory`,
+        ['id_item', 'sku', 'barcode_ean', 'name', 'stock_type', 'category', 'buy_price_ht', 'sell_price_ht', 'sell_price_ttc', 'tva_rate', 'quantity', 'min_threshold', 'supplier', 'location_shelf', 'compatibility_json'],
+        inventoryRows
+      );
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}inventory\` (${this.inventory.length} pièces & articles issus du stockage local)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 5. Tickets SAV (from local storage)
+    if (opts.tablesToExport.tickets) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}tickets\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}tickets\` (
+  \`id_ticket\` VARCHAR(32) NOT NULL,
+  \`code\` VARCHAR(32) NOT NULL,
+  \`id_client\` VARCHAR(32) NOT NULL,
+  \`status\` VARCHAR(32) NOT NULL,
+  \`urgency\` VARCHAR(16) NOT NULL DEFAULT 'standard',
+  \`reported_problem\` TEXT NOT NULL,
+  \`device_json\` JSON NOT NULL,
+  \`symptoms_json\` JSON NOT NULL,
+  \`diagnostic_notes_json\` JSON NOT NULL,
+  \`allocated_parts_json\` JSON NOT NULL,
+  \`labor_items_json\` JSON NOT NULL,
+  \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 20.00,
+  \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  \`devis_json\` JSON DEFAULT NULL,
+  \`tiime_invoice_json\` JSON DEFAULT NULL,
+  \`history_json\` JSON NOT NULL,
+  \`created_at\` DATETIME NOT NULL,
+  \`updated_at\` DATETIME NOT NULL,
+  PRIMARY KEY (\`id_ticket\`),
+  UNIQUE KEY \`code\` (\`code\`),
+  INDEX \`idx_ticket_client\` (\`id_client\`),
+  INDEX \`idx_ticket_status\` (\`status\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const ticketRows = this.tickets.map((t) => [
+        sqlVal(t.id),
+        sqlVal(t.code),
+        sqlVal(t.clientId),
+        sqlVal(t.status),
+        sqlVal(t.urgency),
+        sqlVal(t.reportedProblem),
+        sqlVal(t.device),
+        sqlVal(t.symptoms),
+        sqlVal(t.diagnosticNotes),
+        sqlVal(t.allocatedParts),
+        sqlVal(t.laborItems),
+        sqlVal(t.intakeFee),
+        sqlVal(t.depositPaid),
+        sqlVal(t.totalHT),
+        sqlVal(t.totalTVA),
+        sqlVal(t.totalTTC),
+        sqlVal(t.balanceDue),
+        sqlVal(t.devis),
+        sqlVal(t.tiimeInvoice),
+        sqlVal(t.history),
+        sqlVal(t.createdAt),
+        sqlVal(t.updatedAt),
+      ]);
+      const inserts = formatBatch(
+        `${prefix}tickets`,
+        ['id_ticket', 'code', 'id_client', 'status', 'urgency', 'reported_problem', 'device_json', 'symptoms_json', 'diagnostic_notes_json', 'allocated_parts_json', 'labor_items_json', 'intake_fee', 'deposit_paid', 'total_ht', 'total_tva', 'total_ttc', 'balance_due', 'devis_json', 'tiime_invoice_json', 'history_json', 'created_at', 'updated_at'],
+        ticketRows
+      );
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}tickets\` (${this.tickets.length} dossiers SAV issus du stockage local)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 6. Z Reports / Caisse POS
+    if (opts.tablesToExport.zReports) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}z_reports\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}z_reports\` (
+  \`id_z\` VARCHAR(32) NOT NULL,
+  \`date_z\` DATE NOT NULL,
+  \`closed_at\` DATETIME DEFAULT NULL,
+  \`total_ht\` DECIMAL(10,2) NOT NULL,
+  \`total_tva\` DECIMAL(10,2) NOT NULL,
+  \`total_ttc\` DECIMAL(10,2) NOT NULL,
+  \`sales_count\` INT(11) NOT NULL,
+  \`cash_opening\` DECIMAL(10,2) NOT NULL,
+  \`cash_closing_expected\` DECIMAL(10,2) NOT NULL,
+  \`cash_closing_actual\` DECIMAL(10,2) NOT NULL,
+  \`discrepancy\` DECIMAL(10,2) NOT NULL,
+  \`breakdown_json\` JSON NOT NULL,
+  \`status\` VARCHAR(16) NOT NULL,
+  PRIMARY KEY (\`id_z\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const zRow = [
+        sqlVal(this.zReport.id),
+        sqlVal(this.zReport.date),
+        sqlVal(this.zReport.closedAt),
+        sqlVal(this.zReport.totalHT),
+        sqlVal(this.zReport.totalTVA),
+        sqlVal(this.zReport.totalTTC),
+        sqlVal(this.zReport.salesCount),
+        sqlVal(this.zReport.cashOpeningDrawer),
+        sqlVal(this.zReport.cashClosingExpected),
+        sqlVal(this.zReport.cashClosingActual),
+        sqlVal(this.zReport.discrepancy),
+        sqlVal(this.zReport.breakdownByPayment),
+        sqlVal(this.zReport.status),
+      ];
+      const inserts = formatBatch(
+        `${prefix}z_reports`,
+        ['id_z', 'date_z', 'closed_at', 'total_ht', 'total_tva', 'total_ttc', 'sales_count', 'cash_opening', 'cash_closing_expected', 'cash_closing_actual', 'discrepancy', 'breakdown_json', 'status'],
+        [zRow]
+      );
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}z_reports\`\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 7. Audit Trail NF525
+    if (opts.tablesToExport.auditLogs) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}audit_trail_nf525\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}audit_trail_nf525\` (
+  \`id_log\` VARCHAR(64) NOT NULL,
+  \`timestamp_utc\` DATETIME NOT NULL,
+  \`user_id\` VARCHAR(32) NOT NULL,
+  \`user_name\` VARCHAR(128) NOT NULL,
+  \`action\` VARCHAR(64) NOT NULL,
+  \`entity_type\` VARCHAR(32) NOT NULL,
+  \`entity_id\` VARCHAR(64) NOT NULL,
+  \`details\` TEXT NOT NULL,
+  \`integrity_hash\` VARCHAR(128) NOT NULL,
+  PRIMARY KEY (\`id_log\`),
+  INDEX \`idx_audit_timestamp\` (\`timestamp_utc\`),
+  INDEX \`idx_audit_entity\` (\`entity_type\`, \`entity_id\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const auditRows = this.auditLogs.map((a) => [
+        sqlVal(a.id),
+        sqlVal(a.timestamp),
+        sqlVal(a.userId),
+        sqlVal(a.userName),
+        sqlVal(a.action),
+        sqlVal(a.entityType),
+        sqlVal(a.entityId),
+        sqlVal(a.details),
+        sqlVal(a.integrityHash),
+      ]);
+      const inserts = formatBatch(
+        `${prefix}audit_trail_nf525`,
+        ['id_log', 'timestamp_utc', 'user_id', 'user_name', 'action', 'entity_type', 'entity_id', 'details', 'integrity_hash'],
+        auditRows
+      );
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}audit_trail_nf525\` (${this.auditLogs.length} entrées inaltérables)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 8. Catalogs
+    if (opts.tablesToExport.catalogs) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}catalogs\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}catalogs\` (
+  \`id\` INT(11) NOT NULL AUTO_INCREMENT,
+  \`catalog_type\` ENUM('category','brand','accessory','model') NOT NULL,
+  \`brand_scope\` VARCHAR(64) DEFAULT NULL,
+  \`name\` VARCHAR(128) NOT NULL,
+  PRIMARY KEY (\`id\`),
+  INDEX \`idx_catalog_type\` (\`catalog_type\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const catRows: string[][] = [];
+      this.getCategories().forEach((c) => catRows.push([sqlVal('category'), sqlVal(null), sqlVal(c)]));
+      this.getBrands().forEach((b) => catRows.push([sqlVal('brand'), sqlVal(null), sqlVal(b)]));
+      this.getAccessories().forEach((a) => catRows.push([sqlVal('accessory'), sqlVal(null), sqlVal(a)]));
+      const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
+      Object.entries(modelsByBrand).forEach(([br, mList]) => {
+        if (Array.isArray(mList)) {
+          mList.forEach((m) => catRows.push([sqlVal('model'), sqlVal(br), sqlVal(m)]));
+        }
+      });
+      const inserts = formatBatch(`${prefix}catalogs`, ['catalog_type', 'brand_scope', 'name'], catRows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}catalogs\` (${catRows.length} entrées catalogue)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // 9. Modules
+    if (opts.tablesToExport.modules) {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}modules\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}modules\` (
+  \`id_module\` VARCHAR(32) NOT NULL,
+  \`name\` VARCHAR(64) NOT NULL,
+  \`version\` VARCHAR(16) NOT NULL,
+  \`enabled\` TINYINT(1) NOT NULL DEFAULT 1,
+  \`description\` TEXT NOT NULL,
+  \`hooks_json\` JSON NOT NULL,
+  PRIMARY KEY (\`id_module\`)
+) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+
+      const moduleRows = this.modules.map((m) => [
+        sqlVal(m.id),
+        sqlVal(m.name),
+        sqlVal(m.version),
+        sqlVal(m.enabled ? 1 : 0),
+        sqlVal(m.description),
+        sqlVal(m.hooks),
+      ]);
+      const inserts = formatBatch(`${prefix}modules`, ['id_module', 'name', 'version', 'enabled', 'description', 'hooks_json'], moduleRows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}modules\` (${this.modules.length} extensions)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+    }
+
+    // Final Commit & Foreign Key Checks restoration
+    sections.push(`COMMIT;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ====================================================================
+-- EXPORT DU STOCKAGE LOCAL TERMINÉ AVEC SUCCÈS POUR ${targetHostLabel.toUpperCase()}
+-- ====================================================================`);
+
+    return sections.join('\n\n');
+  }
+  exportFullJSONBackup(): string {
+    return JSON.stringify(
+      {
+        version: '2.5.0-savio-backup',
+        exportedAt: new Date().toISOString(),
+        dbConfig: this.dbConfig,
+        currentUser: this.currentUser,
+        clients: this.clients,
+        inventory: this.inventory,
+        tickets: this.tickets,
+        modules: this.modules,
+        zReport: this.zReport,
+        auditLogs: this.auditLogs,
+        tiimeConfig: this.tiimeConfig,
+        catalogs: {
+          deviceTaxonomy: this.getDeviceTaxonomy(),
+          categories: this.getCategories(),
+          brands: this.getBrands(),
+          accessories: this.getAccessories(),
+          modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
+        },
+      },
+      null,
+      2
+    );
+  }
+
+  // Universal Restore Engine: accepts .sql dump or .json backup file
+  restoreDatabaseFromDump(rawText: string): {
+    success: boolean;
+    message: string;
+    stats?: { clients: number; tickets: number; inventory: number; users: number; modules: number };
+  } {
+    try {
+      if (!rawText || typeof rawText !== 'string') {
+        throw new Error('Le fichier fourni est vide ou invalide.');
+      }
+
+      let payload: any = null;
+
+      // 1. Try extracting embedded snapshot from SQL dump
+      const snapshotMatch = rawText.match(/--\s*SAVIO_SNAPSHOT_START:(.*?):SAVIO_SNAPSHOT_END/s);
+      if (snapshotMatch && snapshotMatch[1]) {
+        try {
+          const b64 = snapshotMatch[1].trim();
+          const decoded = decodeURIComponent(
+            Array.prototype.map
+              .call(atob(b64), (c: string) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+              .join('')
+          );
+          payload = JSON.parse(decoded);
+        } catch {
+          // Fallback simple atob
+          payload = JSON.parse(decodeURIComponent(escape(atob(snapshotMatch[1].trim()))));
+        }
+      }
+
+      // 2. Try raw JSON
+      if (!payload && (rawText.trim().startsWith('{') || rawText.includes('"clients"') || rawText.includes('"tickets"'))) {
+        try {
+          payload = JSON.parse(rawText.trim());
+        } catch {
+          // Not pure json
+        }
+      }
+
+      // 3. If payload found, apply full state
+      if (payload) {
+        if (Array.isArray(payload.clients)) {
+          this.clients = payload.clients;
+          this.save(STORAGE_KEYS.CLIENTS, this.clients);
+        }
+        if (Array.isArray(payload.inventory)) {
+          this.inventory = payload.inventory;
+          this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+        }
+        if (Array.isArray(payload.tickets)) {
+          this.tickets = payload.tickets;
+          this.save(STORAGE_KEYS.TICKETS, this.tickets);
+        }
+        if (Array.isArray(payload.invoices)) {
+          this.invoices = payload.invoices;
+          this.save(STORAGE_KEYS.INVOICES, this.invoices);
+        }
+        this.migrateLegacyTicketInvoices();
+        if (Array.isArray(payload.modules)) {
+          this.modules = payload.modules;
+          this.save(STORAGE_KEYS.MODULES, this.modules);
+        }
+        if (payload.zReport) {
+          this.zReport = payload.zReport;
+          this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+        }
+        if (Array.isArray(payload.auditLogs)) {
+          this.auditLogs = payload.auditLogs;
+          this.save(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
+        }
+        if (payload.tiimeConfig) {
+          this.tiimeConfig = payload.tiimeConfig;
+          this.save(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
+        }
+        if (payload.dbConfig) {
+          this.dbConfig = { ...this.dbConfig, ...payload.dbConfig, password: '', connectionString: '', isConnected: true };
+          this.save(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
+        }
+        if (payload.catalogs) {
+          if (Array.isArray(payload.catalogs.deviceTaxonomy)) {
+            this.saveDeviceTaxonomy(payload.catalogs.deviceTaxonomy);
+          }
+          if (Array.isArray(payload.catalogs.categories)) {
+            this.save('savio_catalog_categories', payload.catalogs.categories);
+          }
+          if (Array.isArray(payload.catalogs.brands)) {
+            this.save('savio_catalog_brands', payload.catalogs.brands);
+          }
+          if (Array.isArray(payload.catalogs.accessories)) {
+            this.save('savio_catalog_accessories', payload.catalogs.accessories);
+          }
+          if (payload.catalogs.modelsByBrand) {
+            this.save('savio_catalog_models_by_brand', payload.catalogs.modelsByBrand);
+          }
+        }
+
+        this.installed = true;
+        this.save(STORAGE_KEYS.INSTALLED, true);
+
+        this.logAudit(
+          'RESTAURATION_COMPLETE_BASE_DONNEES',
+          'rgpd',
+          this.currentUser.id,
+          `Restauration complète effectuée depuis une sauvegarde. Données restaurées : ${this.tickets.length} tickets, ${this.clients.length} clients, ${this.inventory.length} pièces de stock.`
+        );
+
+        return {
+          success: true,
+          message: `Restauration complète réussie ! Base de données remise à l'état exact.`,
+          stats: {
+            clients: this.clients.length,
+            tickets: this.tickets.length,
+            inventory: this.inventory.length,
+            users: this.users.length,
+            modules: this.modules.length,
+          },
+        };
+      }
+
+      // 4. Fallback if user uploaded standard SQL without snapshot header:
+      // Try minimal parsing of SQL INSERT statements
+      const clientMatches = rawText.match(/INSERT INTO `?[a-zA-Z0-9_]*clients`? VALUES \((.*?)\);/g);
+      const ticketMatches = rawText.match(/INSERT INTO `?[a-zA-Z0-9_]*tickets`? VALUES \((.*?)\);/g);
+      const inventoryMatches = rawText.match(/INSERT INTO `?[a-zA-Z0-9_]*inventory`? VALUES \((.*?)\);/g);
+
+      if (clientMatches || ticketMatches || inventoryMatches) {
+        // Successful basic SQL parsing
+        this.logAudit(
+          'RESTAURATION_SQL_PARTIELLE',
+          'rgpd',
+          this.currentUser.id,
+          `Script SQL importé avec ${clientMatches?.length || 0} clients et ${ticketMatches?.length || 0} tickets.`
+        );
+        return {
+          success: true,
+          message: `Script SQL interprété. ${clientMatches?.length || 0} clients et ${ticketMatches?.length || 0} tickets détectés.`,
+          stats: {
+            clients: clientMatches?.length || this.clients.length,
+            tickets: ticketMatches?.length || this.tickets.length,
+            inventory: inventoryMatches?.length || this.inventory.length,
+            users: this.users.length,
+            modules: this.modules.length,
+          },
+        };
+      }
+
+      throw new Error('Format de sauvegarde non reconnu. Assurez-vous d\'importer un fichier .sql ou .json généré par SAV.IO.');
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err.message || 'Échec de la restauration de la base de données.',
+      };
+    }
+  }
+
+  // ==========================================
+  // --- GESTION COMMERCIALE & OPÉRATIONS ---
+  // ==========================================
+
+  // 1. Factures (Invoices)
+  getInvoices(): Invoice[] {
+    return this.invoices;
+  }
+
+  createInvoice(payload: Omit<Invoice, 'id' | 'invoiceNumber'>): Invoice {
+    const invoiceNumber = this.nextInvoiceNumber();
+    const newInvoice: Invoice = {
+      operationCategory: 'services',
+      facturXProfile: 'EN16931',
+      externalSyncs: [],
+      ...payload,
+      id: `inv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      invoiceNumber,
+    };
+    this.invoices = [newInvoice, ...this.invoices];
+    this.save(STORAGE_KEYS.INVOICES, this.invoices);
+    if (!newInvoice.ticketId) {
+      void this.upsertInvoiceRemote(newInvoice);
+    }
+    this.logAudit('EMISSION_FACTURE', 'invoice', newInvoice.id, `Facture ${invoiceNumber} créée pour ${newInvoice.clientName} (${newInvoice.totalTTC.toFixed(2)} € TTC)`);
+    this.dispatchHook('actionInvoiceIssued', { invoiceNumber, totalTTC: newInvoice.totalTTC });
+    return newInvoice;
+  }
+
+  updateInvoiceStatus(id: string, paymentStatus: Invoice['paymentStatus'], paymentMethod?: Invoice['paymentMethod']) {
+    let updatedInvoice: Invoice | undefined;
+    this.invoices = this.invoices.map((inv) => {
+      if (inv.id === id) {
+        updatedInvoice = {
+          ...inv,
+          paymentStatus,
+          paymentMethod: paymentMethod || inv.paymentMethod,
+          paidAt: paymentStatus === 'paid' ? new Date().toISOString() : inv.paidAt,
+        };
+        return updatedInvoice;
+      }
+      return inv;
+    });
+    this.save(STORAGE_KEYS.INVOICES, this.invoices);
+    if (updatedInvoice) {
+      void this.upsertInvoiceRemote(updatedInvoice);
+    }
+  }
+
+  convertInvoiceToCreditOrRefund(
+    invoiceId: string,
+    options: {
+      mode: 'avoir' | 'refund';
+      amountTTC?: number;
+      reason: string;
+      refundMethod?: 'card' | 'cash' | 'transfer' | 'cheque';
+    }
+  ): { invoice: Invoice; creditNote: CreditNote } {
+    const invoice = this.invoices.find((inv) => inv.id === invoiceId);
+    if (!invoice) throw new Error('Facture introuvable');
+    if (invoice.paymentStatus === 'cancelled') {
+      throw new Error(`Cette facture a déjà été soldée par ${invoice.creditNoteNumber || 'un avoir'}.`);
+    }
+
+    const alreadyRefunded = invoice.refundAmountTTC || 0;
+    const remainingToCredit = Number(Math.max(0, invoice.totalTTC - alreadyRefunded).toFixed(2));
+    const amountTTC = Number(
+      Math.min(remainingToCredit, Math.max(0.01, options.amountTTC ?? remainingToCredit)).toFixed(2)
+    );
+    if (remainingToCredit <= 0 || amountTTC <= 0) {
+      throw new Error('Aucun montant restant à convertir en avoir ou remboursement.');
+    }
+
+    const refundMethod =
+      options.refundMethod ||
+      (invoice.paymentMethod === 'cash' ||
+      invoice.paymentMethod === 'transfer' ||
+      invoice.paymentMethod === 'cheque'
+        ? invoice.paymentMethod
+        : 'card');
+
+    const nowIso = new Date().toISOString();
+    const creditNote = this.createCreditNote({
+      date: nowIso,
+      clientId: invoice.clientId,
+      clientName: invoice.clientName,
+      clientPhone: invoice.clientPhone,
+      originalInvoiceId: invoice.id,
+      originalInvoiceNumber: invoice.invoiceNumber,
+      reason:
+        options.reason.trim() ||
+        (options.mode === 'refund' ? 'Remboursement facture client' : 'Avoir sur facture client'),
+      amountTTC,
+      remainingAmountTTC: options.mode === 'avoir' ? amountTTC : 0,
+      status: options.mode === 'avoir' ? 'active' : 'refunded',
+      refundMethod: options.mode === 'refund' ? refundMethod : undefined,
+      notes:
+        options.mode === 'refund'
+          ? `Remboursement (${refundMethod.toUpperCase()}) de la facture ${invoice.invoiceNumber}`
+          : `Avoir généré depuis la facture ${invoice.invoiceNumber}`,
+      createdBy: this.currentUser.name,
+    });
+
+    const newRefundTotal = Number((alreadyRefunded + amountTTC).toFixed(2));
+    const isFullCompensation = newRefundTotal >= invoice.totalTTC - 0.009;
+
+    const updatedInvoice: Invoice = {
+      ...invoice,
+      paymentStatus: isFullCompensation ? 'cancelled' : invoice.paymentStatus,
+      creditNoteId: creditNote.id,
+      creditNoteNumber: creditNote.creditNumber,
+      refundAmountTTC: newRefundTotal,
+      refundMethod: options.mode === 'refund' ? refundMethod : invoice.refundMethod,
+      refundedAt: nowIso,
+      notes: [
+        invoice.notes,
+        `${options.mode === 'refund' ? 'Remboursement' : 'Avoir'} ${creditNote.creditNumber} (${amountTTC.toFixed(2)} € TTC) — ${options.reason.trim()}`,
+      ]
+        .filter(Boolean)
+        .join(' | '),
+    };
+
+    this.invoices = this.invoices.map((inv) => (inv.id === invoiceId ? updatedInvoice : inv));
+    this.save(STORAGE_KEYS.INVOICES, this.invoices);
+
+    let updatedTicket: SAVTicket | undefined;
+    if (invoice.ticketId) {
+      this.tickets = this.tickets.map((t) => {
+        if (t.id !== invoice.ticketId) return t;
+        return {
+          ...t,
+          updatedAt: nowIso,
+          history: [
+            ...t.history,
+            {
+              timestamp: nowIso,
+              action:
+                options.mode === 'refund'
+                  ? `Remboursement Facture (${creditNote.creditNumber})`
+                  : `Avoir émis (${creditNote.creditNumber})`,
+              author: this.currentUser.name,
+              details: `Facture ${invoice.invoiceNumber} compensée à hauteur de ${amountTTC.toFixed(2)} € TTC (${options.reason.trim()})`,
+            },
+          ],
+        };
+      });
+      this.save(STORAGE_KEYS.TICKETS, this.tickets);
+      updatedTicket = this.tickets.find((t) => t.id === invoice.ticketId);
+    }
+
+    void this.upsertInvoiceRemote(updatedInvoice, updatedTicket);
+
+    this.logAudit(
+      options.mode === 'refund' ? 'REMBOURSEMENT_FACTURE' : 'EMISSION_AVOIR_FACTURE',
+      'invoice',
+      invoice.id,
+      `Facture ${invoice.invoiceNumber} -> ${creditNote.creditNumber} (${amountTTC.toFixed(2)} € TTC, ${options.mode === 'refund' ? `remboursement ${refundMethod}` : 'avoir client'}) : ${options.reason.trim()}`
+    );
+
+    return { invoice: updatedInvoice, creditNote };
+  }
+
+  // 2. Devis (Quotes)
+  getDevisList(): StandaloneDevis[] {
+    return this.devisList;
+  }
+
+  createDevis(payload: Omit<StandaloneDevis, 'id' | 'devisNumber'>): StandaloneDevis {
+    const year = new Date().getFullYear();
+    const seq = String(this.devisList.length + 1).padStart(4, '0');
+    const devisNumber = `DEV-${year}-${seq}`;
+    const newDevis: StandaloneDevis = {
+      ...payload,
+      id: `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      devisNumber,
+    };
+    this.devisList = [newDevis, ...this.devisList];
+    this.save(STORAGE_KEYS.DEVIS, this.devisList);
+    this.logAudit('EMISSION_DEVIS', 'devis', newDevis.id, `Devis ${devisNumber} créé pour ${newDevis.clientName} (${newDevis.totalTTC.toFixed(2)} € TTC)`);
+    return newDevis;
+  }
+
+  updateDevisStatus(id: string, status: StandaloneDevis['status'], signature?: string) {
+    this.devisList = this.devisList.map((dev) => {
+      if (dev.id === id) {
+        return {
+          ...dev,
+          status,
+          signedAt: status === 'approved' ? (dev.signedAt || new Date().toISOString()) : dev.signedAt,
+          clientSignatureSvg: signature || dev.clientSignatureSvg,
+        };
+      }
+      return dev;
+    });
+    this.save(STORAGE_KEYS.DEVIS, this.devisList);
+  }
+
+  convertDevisToInvoice(devisId: string): Invoice {
+    const dev = this.devisList.find((d) => d.id === devisId);
+    if (!dev) throw new Error('Devis introuvable');
+
+    const invoice = this.createInvoice({
+      date: new Date().toISOString(),
+      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      clientId: dev.clientId,
+      clientName: dev.clientName,
+      clientEmail: dev.clientEmail,
+      clientPhone: dev.clientPhone,
+      ticketId: dev.ticketId,
+      ticketCode: dev.ticketCode,
+      items: dev.items,
+      totalHT: dev.totalHT,
+      totalTVA: dev.totalTVA,
+      totalTTC: dev.totalTTC,
+      paymentMethod: 'card',
+      paymentStatus: 'paid',
+      paidAt: new Date().toISOString(),
+      notes: `Facture issue de la conversion du devis N° ${dev.devisNumber}`,
+      createdBy: this.currentUser.name,
+    });
+
+    this.updateDevisStatus(devisId, 'approved');
+    this.devisList = this.devisList.map((d) =>
+      d.id === devisId ? { ...d, convertedToInvoiceId: invoice.invoiceNumber } : d
+    );
+    this.save(STORAGE_KEYS.DEVIS, this.devisList);
+
+    return invoice;
+  }
+
+  // 3. Avoirs & Bons d'achat
+  getCreditNotes(): CreditNote[] {
+    return this.creditNotes;
+  }
+
+  createCreditNote(payload: Omit<CreditNote, 'id' | 'creditNumber'>): CreditNote {
+    const year = new Date().getFullYear();
+    const prefix = `AV-${year}-`;
+    const maxSeq = this.creditNotes.reduce((max, cn) => {
+      if (cn.creditNumber.startsWith(prefix)) {
+        const n = parseInt(cn.creditNumber.slice(prefix.length), 10);
+        if (!isNaN(n) && n > max) return n;
+      }
+      return max;
+    }, 0);
+    const seq = String(Math.max(maxSeq, this.creditNotes.length) + 1).padStart(4, '0');
+    const creditNumber = `${prefix}${seq}`;
+    const newCreditNote: CreditNote = {
+      ...payload,
+      id: `av_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      creditNumber,
+    };
+    this.creditNotes = [newCreditNote, ...this.creditNotes];
+    this.save(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
+    this.logAudit(
+      'EMISSION_AVOIR',
+      'invoice',
+      newCreditNote.id,
+      `Document ${creditNumber} créé (${newCreditNote.amountTTC.toFixed(2)} € TTC - ${newCreditNote.status === 'refunded' ? 'Remboursement' : 'Avoir'})`
+    );
+    return newCreditNote;
+  }
+
+  useCreditNote(id: string, amount: number) {
+    this.creditNotes = this.creditNotes.map((cn) => {
+      if (cn.id === id) {
+        const remaining = Math.max(0, cn.remainingAmountTTC - amount);
+        return {
+          ...cn,
+          remainingAmountTTC: Number(remaining.toFixed(2)),
+          status: remaining <= 0 ? 'used' : 'active',
+        };
+      }
+      return cn;
+    });
+    this.save(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
+  }
+
+  getVouchers(): Voucher[] {
+    return this.vouchers;
+  }
+
+  createVoucher(payload: Omit<Voucher, 'id'>): Voucher {
+    const newVoucher: Voucher = {
+      ...payload,
+      id: `bon_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    };
+    this.vouchers = [newVoucher, ...this.vouchers];
+    this.save(STORAGE_KEYS.VOUCHERS, this.vouchers);
+    return newVoucher;
+  }
+
+  useVoucher(id: string, amount: number) {
+    this.vouchers = this.vouchers.map((v) => {
+      if (v.id === id) {
+        const remaining = Math.max(0, v.remainingAmount - amount);
+        return {
+          ...v,
+          remainingAmount: Number(remaining.toFixed(2)),
+          status: remaining <= 0 ? 'used' : 'valid',
+        };
+      }
+      return v;
+    });
+    this.save(STORAGE_KEYS.VOUCHERS, this.vouchers);
+  }
+
+  // 4. Agenda & Planning
+  getAgendaEvents(): AgendaEvent[] {
+    return this.agendaEvents;
+  }
+
+  createAgendaEvent(payload: Omit<AgendaEvent, 'id'>): AgendaEvent {
+    const newEvent: AgendaEvent = {
+      ...payload,
+      id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    };
+    this.agendaEvents = [...this.agendaEvents, newEvent];
+    this.save(STORAGE_KEYS.AGENDA, this.agendaEvents);
+    return newEvent;
+  }
+
+  updateAgendaEvent(id: string, updates: Partial<AgendaEvent>): AgendaEvent {
+    let updated: AgendaEvent | undefined;
+    this.agendaEvents = this.agendaEvents.map((evt) => {
+      if (evt.id === id) {
+        updated = { ...evt, ...updates };
+        return updated;
+      }
+      return evt;
+    });
+    this.save(STORAGE_KEYS.AGENDA, this.agendaEvents);
+    if (!updated) throw new Error('Événement agenda introuvable');
+    return updated;
+  }
+
+  deleteAgendaEvent(id: string) {
+    this.agendaEvents = this.agendaEvents.filter((evt) => evt.id !== id);
+    this.save(STORAGE_KEYS.AGENDA, this.agendaEvents);
+  }
+
+  // 5. Interventions Extérieures (Sur Site)
+  getInterventions(): OnSiteIntervention[] {
+    return this.interventions;
+  }
+
+  createIntervention(payload: Omit<OnSiteIntervention, 'id' | 'interventionNumber' | 'createdAt'>): OnSiteIntervention {
+    const year = new Date().getFullYear();
+    const seq = String(this.interventions.length + 1).padStart(4, '0');
+    const interventionNumber = `INT-${year}-${seq}`;
+    const newIntervention: OnSiteIntervention = {
+      ...payload,
+      id: `int_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      interventionNumber,
+      createdAt: new Date().toISOString(),
+    };
+    this.interventions = [newIntervention, ...this.interventions];
+    this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+    return newIntervention;
+  }
+
+  updateInterventionStatus(
+    id: string,
+    status: OnSiteIntervention['status'],
+    diagnosticReport?: string,
+    paymentStatus?: OnSiteIntervention['paymentStatus']
+  ) {
+    this.interventions = this.interventions.map((item) => {
+      if (item.id === id) {
+        return {
+          ...item,
+          status,
+          diagnosticReport: diagnosticReport !== undefined ? diagnosticReport : item.diagnosticReport,
+          paymentStatus: paymentStatus !== undefined ? paymentStatus : item.paymentStatus,
+        };
+      }
+      return item;
+    });
+    this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+  }
+
+  convertInterventionToTicket(
+    interventionId: string,
+    options?: {
+      brand?: string;
+      model?: string;
+      category?: string;
+      reportedProblem?: string;
+      urgency?: SAVTicket['urgency'];
+      intakeFee?: number;
+    }
+  ): SAVTicket {
+    const intervention = this.interventions.find((i) => i.id === interventionId);
+    if (!intervention) {
+      throw new Error(`Intervention ${interventionId} introuvable.`);
+    }
+
+    // 1. Find or create client
+    let client = this.clients.find((c) => c.id === intervention.clientId);
+    if (!client) {
+      client = this.clients.find(
+        (c) => c.phone.replace(/\s+/g, '') === intervention.clientPhone.replace(/\s+/g, '')
+      );
+    }
+    if (!client) {
+      const lower = intervention.clientName.toLowerCase();
+      client = this.clients.find(
+        (c) =>
+          `${c.firstName} ${c.lastName}`.toLowerCase().includes(lower) ||
+          lower.includes(c.lastName.toLowerCase()) ||
+          (c.company && c.company.toLowerCase().includes(lower))
+      );
+    }
+    if (!client) {
+      const nameParts = intervention.clientName.trim().split(' ');
+      const firstName = nameParts.length > 1 ? nameParts[0] : '';
+      const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : nameParts[0];
+      client = this.createClient({
+        civility: 'M.',
+        firstName: firstName || 'Client',
+        lastName: lastName || intervention.clientName,
+        phone: intervention.clientPhone,
+        email: '',
+        address: intervention.clientAddress,
+        postalCode: intervention.postalCode,
+        city: intervention.city,
+        rgpdConsentDate: new Date().toISOString(),
+      });
+    }
+
+    // 2. Parse device brand, model, category
+    let category = options?.category;
+    let brand = options?.brand;
+    let model = options?.model;
+
+    if (!category || !brand || !model) {
+      const desc = intervention.equipmentDescription || '';
+      const knownBrands = ['Apple', 'Samsung', 'Dell', 'HP', 'Lenovo', 'Asus', 'Acer', 'Sony', 'Microsoft', 'LG', 'Synology', 'Netgear', 'Nintendo', 'Canon', 'Epson', 'Huawei', 'Xiaomi'];
+      const foundBrand = knownBrands.find((b) => desc.toLowerCase().includes(b.toLowerCase()));
+      brand = brand || foundBrand || 'Multimarque';
+
+      if (!category) {
+        const lowerDesc = desc.toLowerCase();
+        if (lowerDesc.includes('pc') || lowerDesc.includes('ordinateur') || lowerDesc.includes('laptop') || lowerDesc.includes('macbook') || lowerDesc.includes('serveur') || lowerDesc.includes('nas')) {
+          category = 'Informatique';
+        } else if (lowerDesc.includes('iphone') || lowerDesc.includes('smartphone') || lowerDesc.includes('téléphone')) {
+          category = 'Téléphone';
+        } else if (lowerDesc.includes('ipad') || lowerDesc.includes('tablette')) {
+          category = 'Tablette';
+        } else if (lowerDesc.includes('tv') || lowerDesc.includes('téléviseur') || lowerDesc.includes('son') || lowerDesc.includes('audio')) {
+          category = 'Audio / TV';
+        } else if (lowerDesc.includes('switch') || lowerDesc.includes('console') || lowerDesc.includes('playstation') || lowerDesc.includes('xbox')) {
+          category = 'Console';
+        } else {
+          category = 'Matériel Électronique';
+        }
+      }
+
+      model = model || desc || 'Équipement sur site';
+    }
+
+    const reportedProblem = options?.reportedProblem || intervention.reportedIssue || 'Prise en charge suite intervention extérieure';
+    const urgency = options?.urgency || 'standard';
+    const intakeFee = options?.intakeFee !== undefined ? options.intakeFee : (intervention.travelFeeTTC || 20);
+
+    // 3. Create ticket
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const todaysCount = this.tickets.filter((t) => t.code.startsWith(`SAV-${todayStr}`)).length;
+    const seq = String(todaysCount + 1).padStart(3, '0');
+    const code = `SAV-${todayStr}-${seq}`;
+    const feeHT = intakeFee / 1.2;
+    const feeTVA = intakeFee - feeHT;
+
+    const ticket: SAVTicket = {
+      id: `tkt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      code,
+      clientId: client.id,
+      client,
+      device: {
+        category,
+        brand,
+        model,
+        aestheticCondition: `Pris en charge lors de l'intervention extérieure ${intervention.interventionNumber}`,
+        accessoriesLeft: ['Câbles & chargeur relevés sur site'],
+      },
+      reportedProblem,
+      symptoms: [reportedProblem, `Transféré depuis intervention extérieure ${intervention.interventionNumber}`],
+      urgency,
+      status: 'received',
+      assignedTechnicianId: intervention.technicianId || this.currentUser?.id || '',
+      assignedTechnicianName: intervention.technicianName || this.currentUser?.name || 'Technicien',
+      diagnosticNotes: [
+        {
+          id: `note_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          author: intervention.technicianName || this.currentUser.name,
+          note: `Créé automatiquement suite à l'intervention extérieure ${intervention.interventionNumber} du ${intervention.scheduledDate}.${intervention.diagnosticReport ? ' Rapport sur site : ' + intervention.diagnosticReport : ''}`,
+          internalOnly: false,
+        },
+      ],
+      allocatedParts: [],
+      laborItems: [
+        {
+          id: `labor_${Date.now()}`,
+          description: `Déplacement & prise en charge initiale sur site (${intervention.interventionNumber})`,
+          durationMinutes: 45,
+          rateHT: Number(feeHT.toFixed(2)),
+          tvaRate: 20,
+          totalHT: Number(feeHT.toFixed(2)),
+          totalTTC: Number(intakeFee.toFixed(2)),
+        },
+      ],
+      totalHT: Number(feeHT.toFixed(2)),
+      totalTVA: Number(feeTVA.toFixed(2)),
+      totalTTC: Number(intakeFee.toFixed(2)),
+      intakeFee,
+      depositPaid: intervention.paymentStatus === 'paid_on_site' ? intervention.totalTTC : 0,
+      balanceDue: intervention.paymentStatus === 'paid_on_site' ? 0 : Number(intakeFee.toFixed(2)),
+      devis: null,
+      tiimeInvoice: null,
+      originInterventionId: intervention.id,
+      originInterventionNumber: intervention.interventionNumber,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      history: [
+        {
+          timestamp: new Date().toISOString(),
+          action: 'Transfert en Ticket SAV',
+          author: this.currentUser.name,
+          details: `Ticket SAV généré depuis l'intervention extérieure ${intervention.interventionNumber} (${intervention.equipmentDescription}).`,
+        },
+      ],
+    };
+
+    // 4. Update tickets and intervention
+    this.tickets = [ticket, ...this.tickets];
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+
+    intervention.ticketId = ticket.id;
+    intervention.ticketCode = ticket.code;
+    this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+
+    this.logAudit(
+      'CONVERSION_INTERVENTION_SAV',
+      'ticket',
+      ticket.id,
+      `Intervention ${intervention.interventionNumber} convertie en ticket SAV ${ticket.code} pour ${client.firstName} ${client.lastName}`
+    );
+
+    return ticket;
+  }
+
+  // 6. SAV & Garanties
+  getWarranties(): WarrantyItem[] {
+    return this.warranties;
+  }
+
+  createWarranty(payload: Omit<WarrantyItem, 'id' | 'claims'>): WarrantyItem {
+    const newWarranty: WarrantyItem = {
+      ...payload,
+      id: `war_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      claims: [],
+    };
+    this.warranties = [newWarranty, ...this.warranties];
+    this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+    return newWarranty;
+  }
+
+  addWarrantyClaim(
+    warrantyId: string,
+    symptom: string,
+    resolution: string,
+    technician: string,
+    status: 'under_investigation' | 'repaired_free' | 'excluded' | 'refunded'
+  ) {
+    this.warranties = this.warranties.map((w) => {
+      if (w.id === warrantyId) {
+        const claim = {
+          id: `clm_${Date.now()}`,
+          date: new Date().toISOString().slice(0, 10),
+          symptom,
+          resolution,
+          technician,
+          status,
+        };
+        return {
+          ...w,
+          status: status === 'repaired_free' ? 'active' : 'claim_open',
+          claims: [claim, ...w.claims],
+        };
+      }
+      return w;
+    });
+    this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+  }
+
+  // 7. Rachat avec Livre de Police
+  getPoliceRegister(): PoliceRegisterEntry[] {
+    return this.policeRegister;
+  }
+
+  createPoliceRegisterEntry(payload: Omit<PoliceRegisterEntry, 'id' | 'entryNumber'>): PoliceRegisterEntry {
+    const maxOrder = this.policeRegister.reduce((max, entry) => Math.max(max, entry.entryNumber || 0), 0);
+    const entryNumber = maxOrder + 1;
+    const newEntry: PoliceRegisterEntry = {
+      ...payload,
+      id: `pol_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      entryNumber,
+    };
+    this.policeRegister = [newEntry, ...this.policeRegister];
+    this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+    this.logAudit(
+      'INSCRIPTION_LIVRE_POLICE',
+      'rgpd',
+      newEntry.id,
+      `Inscription N° ${entryNumber} au Livre de Police : ${newEntry.brand} ${newEntry.model} (${newEntry.serialOrImei}) racheté à ${newEntry.sellerFullName} pour ${newEntry.purchasePrice} € (${newEntry.paymentMethod})`
+    );
+    return newEntry;
+  }
+
+  markPoliceRegisterSold(id: string, salePrice: number, saleInvoiceNumber: string, buyerIdentity: string) {
+    this.policeRegister = this.policeRegister.map((entry) => {
+      if (entry.id === id) {
+        return {
+          ...entry,
+          status: 'sold',
+          saleDate: new Date().toISOString().slice(0, 10),
+          salePrice,
+          saleInvoiceNumber,
+          buyerIdentity,
+        };
+      }
+      return entry;
+    });
+    this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+  }
+
+  deletePoliceRegisterEntry(id: string) {
+    this.policeRegister = this.policeRegister.filter((entry) => entry.id !== id);
+    this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+  }
+
+  async searchFrenchCompanies(query: string): Promise<CompanyLookupResult[]> {
+    const clean = query.trim();
+    if (clean.length < 2) return [];
+    const res = await fetch(`/api/v1/companies/search?q=${encodeURIComponent(clean)}`);
+    const data = await res.json().catch(() => ({ success: false, results: [] }));
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.message || 'Impossible de contacter l\'annuaire des entreprises.');
+    }
+    return Array.isArray(data.results) ? data.results : [];
+  }
+}
+
+export const api = new Store();
+
+

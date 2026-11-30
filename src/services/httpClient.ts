@@ -1,0 +1,184 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+const LEGACY_AUTH_TOKEN_KEY = 'savio_auth_token_v1';
+const LEGACY_CSRF_TOKEN_KEY = 'savio_csrf_token_v1';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export interface HttpClientOptions extends RequestInit {
+  skipAuth?: boolean;
+  skipCsrf?: boolean;
+  dbConfigHeader?: Record<string, any> | null;
+}
+
+class HttpClientService {
+  private authToken: string | null = null;
+  private csrfToken: string | null = null;
+  private csrfPromise: Promise<string | null> | null = null;
+
+  constructor() {
+    try {
+      localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
+      localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  getAuthToken(): string | null {
+    return this.authToken;
+  }
+
+  setAuthToken(token: string | null): void {
+    this.authToken = token;
+  }
+
+  getCsrfToken(): string | null {
+    return this.csrfToken;
+  }
+
+  setCsrfToken(token: string | null): void {
+    this.csrfToken = token;
+  }
+
+  clearSessionTokens(): void {
+    this.authToken = null;
+    this.csrfToken = null;
+    try {
+      localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
+      localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
+      localStorage.removeItem('savio_auth_token');
+    } catch {
+      // ignore
+    }
+  }
+
+  async safeParseJson<T = any>(res: Response): Promise<T | null> {
+    try {
+      const text = await res.text();
+      if (!text) return null;
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async ensureCsrfToken(forceRefresh = false): Promise<string | null> {
+    if (!forceRefresh && this.getCsrfToken()) {
+      return this.getCsrfToken();
+    }
+    if (this.csrfPromise && !forceRefresh) {
+      return this.csrfPromise;
+    }
+
+    this.csrfPromise = (async () => {
+      try {
+        const headers: Record<string, string> = {};
+        const token = this.getAuthToken();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
+        const res = await fetch('/api/v1/auth/csrf', {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers,
+        });
+        if (!res.ok) return null;
+        const data = await this.safeParseJson<{ csrfToken?: string }>(res);
+        if (data?.csrfToken) {
+          this.setCsrfToken(String(data.csrfToken));
+          return this.csrfToken;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        this.csrfPromise = null;
+      }
+    })();
+
+    return this.csrfPromise;
+  }
+
+  async request(url: string, options: HttpClientOptions = {}): Promise<Response> {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers || {});
+
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    const isBinary =
+      typeof ArrayBuffer !== 'undefined' &&
+      (options.body instanceof ArrayBuffer || ArrayBuffer.isView(options.body) || options.body instanceof Blob);
+
+    if (!isFormData && !isBinary && options.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    if (!options.skipAuth) {
+      const token = this.getAuthToken();
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    }
+
+    if (!options.skipCsrf && !SAFE_METHODS.has(method)) {
+      let csrf = this.getCsrfToken();
+      if (!csrf) {
+        csrf = await this.ensureCsrfToken();
+      }
+      if (csrf) {
+        headers.set('X-CSRF-Token', csrf);
+      }
+    }
+
+    if (options.dbConfigHeader && !headers.has('X-SAVIO-CONFIG')) {
+      headers.set('X-SAVIO-CONFIG', JSON.stringify(options.dbConfigHeader));
+    }
+
+    const res = await fetch(url, {
+      credentials: options.credentials || 'same-origin',
+      ...options,
+      method,
+      headers,
+    });
+
+    // If CSRF expired or server restarted with new ephemeral secret, refresh once automatically
+    if (res.status === 403 && !options.skipCsrf && !SAFE_METHODS.has(method)) {
+      try {
+        const cloned = res.clone();
+        const errPayload = await this.safeParseJson<{ code?: string }>(cloned);
+        if (errPayload?.code === 'CSRF_INVALID' || errPayload?.code === 'CSRF_MISSING') {
+          const freshCsrf = await this.ensureCsrfToken(true);
+          if (freshCsrf) {
+            headers.set('X-CSRF-Token', freshCsrf);
+            return fetch(url, {
+              credentials: options.credentials || 'same-origin',
+              ...options,
+              method,
+              headers,
+            });
+          }
+        }
+      } catch {
+        // non-json error response
+      }
+    }
+
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('savio:auth-expired'));
+    }
+
+    return res;
+  }
+
+  async json<T = any>(url: string, options: HttpClientOptions = {}): Promise<T> {
+    const res = await this.request(url, options);
+    const data = (await this.safeParseJson<any>(res)) || {};
+    if (!res.ok) {
+      throw new Error(data?.message || data?.error || `Erreur HTTP ${res.status}`);
+    }
+    return data as T;
+  }
+}
+
+export const httpClient = new HttpClientService();

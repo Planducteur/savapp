@@ -1,0 +1,371 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Express, Request, Response } from 'express';
+import { validatePrefix } from '../config/constants';
+import { currentDbConfig, DbAdapter, formatDbDiagnostic, openConnection, qId } from '../classes/DatabaseManager';
+import { safeJsonParse } from '../classes/ZipUtils';
+import { cacheManager } from '../classes/CacheManager';
+import { createRateLimiter } from '../classes/SecurityGuard';
+
+const publicLimiter = createRateLimiter({
+  name: 'public_api',
+  windowMs: 60 * 1000,
+  maxRequests: 60,
+  blockDurationMs: 2 * 60 * 1000,
+});
+
+const LEGAL_FORM_MAP: Record<string, string> = {
+  '1000': 'Entrepreneur individuel / Auto-entrepreneur',
+  '5410': 'SARL',
+  '5498': 'EURL',
+  '5499': 'SARL',
+  '5599': 'SA',
+  '5710': 'SAS',
+  '5720': 'SASU',
+  '5202': 'SNC',
+  '5308': 'SCS',
+  '6540': 'SCI',
+  '9220': 'Association loi 1901',
+  '9221': "Association reconnue d'utilité publique",
+};
+
+const toProperCaseFr = (raw: unknown): string => {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  return str
+    .toLowerCase()
+    .split(' ')
+    .map((word) =>
+      word
+        ? word
+            .split('-')
+            .map((part) => {
+              if (!part) return '';
+              const aposIdx = part.indexOf("'");
+              if (aposIdx > 0 && aposIdx < part.length - 1) {
+                return part.slice(0, aposIdx + 1) + part.charAt(aposIdx + 1).toUpperCase() + part.slice(aposIdx + 2);
+              }
+              return part.charAt(0).toUpperCase() + part.slice(1);
+            })
+            .join('-')
+        : ''
+    )
+    .join(' ');
+};
+
+const computeFrTvaIntracom = (siren: string): string => {
+  const clean = siren.replace(/\D/g, '');
+  if (clean.length !== 9) return '';
+  const num = Number(clean);
+  if (!Number.isFinite(num)) return '';
+  const key = (12 + 3 * (num % 97)) % 97;
+  return `FR${String(key).padStart(2, '0')}${clean}`;
+};
+
+export function registerPublicRoutes(app: Express) {
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'healthy',
+      service: 'SAV.IO Core API (PrestaShop Modular Architecture)',
+      version: '2.7.0',
+      engine: currentDbConfig.engine,
+      dbConnected: currentDbConfig.connected,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/v1/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      engine: currentDbConfig.engine,
+      dbConnected: currentDbConfig.connected,
+      serverTime: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/v1/companies/search', publicLimiter, async (req: Request, res: Response) => {
+    const rawQuery = String(req.query.q || '').trim();
+    const digitsOnly = rawQuery.replace(/\s+/g, '');
+    const isNumericLookup = /^\d{9,14}$/.test(digitsOnly);
+    const effectiveQuery = isNumericLookup ? digitsOnly : rawQuery;
+
+    if (effectiveQuery.length < 2) {
+      res.json({ success: true, results: [] });
+      return;
+    }
+
+    const cacheKey = `q:${effectiveQuery.toLowerCase()}`;
+    const cached = cacheManager.get<any[]>('companies_api', cacheKey);
+    if (cached) {
+      res.setHeader('ETag', cached.etag);
+      res.setHeader('X-SAVIO-Cache', 'HIT');
+      if (req.headers['if-none-match'] === cached.etag) {
+        res.status(304).end();
+        return;
+      }
+      res.json({ success: true, results: cached.payload, cached: true });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+
+    try {
+      const url = `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(effectiveQuery)}&per_page=8`;
+      const upstream = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
+        },
+        signal: controller.signal,
+      });
+
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          success: false,
+          message: `Service data.gouv.fr indisponible (${upstream.status}).`,
+          results: [],
+        });
+        return;
+      }
+
+      const payload: any = await upstream.json();
+      const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+
+      const results = rawResults.map((r: any) => {
+        const matchedEtab =
+          Array.isArray(r.matching_etablissements) && r.matching_etablissements.length > 0
+            ? r.matching_etablissements[0]
+            : null;
+        const etab = matchedEtab || r.siege || {};
+        const siren = String(r.siren || '').trim();
+        const siret = String(etab.siret || r.siege?.siret || '').trim();
+        const postalCode = String(etab.code_postal || '').trim();
+        const city = toProperCaseFr(etab.libelle_commune || '');
+
+        const streetParts = [etab.numero_voie, etab.indice_repetition, etab.type_voie, etab.libelle_voie]
+          .filter(Boolean)
+          .map((v: any) => String(v).trim())
+          .join(' ');
+
+        let streetAddress = toProperCaseFr(streetParts);
+        if (!streetAddress && etab.adresse) {
+          let fallback = String(etab.adresse).trim();
+          if (postalCode) {
+            const cpIdx = fallback.indexOf(postalCode);
+            if (cpIdx > 0) fallback = fallback.slice(0, cpIdx).trim();
+          }
+          streetAddress = toProperCaseFr(fallback);
+        }
+
+        const addressComplement = toProperCaseFr(etab.complement_adresse || '');
+        const commercialName = String(
+          etab.nom_commercial || (Array.isArray(etab.liste_enseignes) ? etab.liste_enseignes[0] : '') || ''
+        ).trim();
+        const legalName = String(r.nom_raison_sociale || r.nom_complet || '').trim();
+        const displayName =
+          commercialName && !legalName.toLowerCase().includes(commercialName.toLowerCase())
+            ? `${legalName} (${commercialName})`
+            : legalName || commercialName;
+
+        const natureCode = String(r.nature_juridique || '').trim();
+        const legalForm = LEGAL_FORM_MAP[natureCode] || (natureCode ? `Forme ${natureCode}` : '');
+        const dirigeants = Array.isArray(r.dirigeants) ? r.dirigeants : [];
+        const physicalLeader = dirigeants.find((d: any) => d?.type_dirigeant === 'personne physique') || dirigeants[0];
+        const dirigeantFirstName = physicalLeader?.prenoms
+          ? toProperCaseFr(String(physicalLeader.prenoms).split(/[,\s]+/)[0])
+          : '';
+        const dirigeantLastName = physicalLeader?.nom ? toProperCaseFr(String(physicalLeader.nom)) : '';
+        const etatAdministratif = String(etab.etat_administratif || r.etat_administratif || 'A').trim();
+
+        return {
+          siren,
+          siret,
+          name: displayName,
+          commercialName: commercialName || legalName,
+          legalForm,
+          nafCode: String(r.activite_principale || etab.activite_principale || '').trim(),
+          address: streetAddress,
+          addressComplement,
+          postalCode,
+          city,
+          tvaIntracom: computeFrTvaIntracom(siren),
+          dirigeantFirstName,
+          dirigeantLastName,
+          etatAdministratif,
+          active: etatAdministratif === 'A',
+        };
+      });
+
+      const env = cacheManager.set('companies_api', cacheKey, results, 600);
+      res.setHeader('ETag', env.etag);
+      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.json({ success: true, results });
+    } catch (err: any) {
+      const isAbort = err?.name === 'AbortError';
+      res.status(502).json({
+        success: false,
+        message: isAbort
+          ? "Délai dépassé lors de la consultation de l'annuaire data.gouv.fr."
+          : `Erreur lors de la recherche d'entreprise : ${err?.message || 'Erreur réseau'}`,
+        results: [],
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
+  app.get('/api/v1/public/track/:code', publicLimiter, async (req: Request, res: Response) => {
+    const rawCode = String(req.params.code || '').trim();
+    if (!rawCode) {
+      res.status(400).json({ success: false, message: 'Numéro de dossier requis.' });
+      return;
+    }
+    if (!currentDbConfig.connected) {
+      res.status(503).json({
+        success: false,
+        code: 'NO_DB',
+        message: 'Base de données non connectée sur le serveur.',
+      });
+      return;
+    }
+
+    const cacheKey = `track:${rawCode.toLowerCase()}`;
+    const cached = cacheManager.get<any>('tracking', cacheKey);
+    if (cached) {
+      res.setHeader('ETag', cached.etag);
+      res.setHeader('X-SAVIO-Cache', 'HIT');
+      if (req.headers['if-none-match'] === cached.etag) {
+        res.status(304).end();
+        return;
+      }
+      res.json(cached.payload);
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const ticketSql =
+        db.engine === 'postgresql'
+          ? `SELECT * FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER("code") = LOWER($1) LIMIT 1`
+          : `SELECT * FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER(\`code\`) = LOWER(?) LIMIT 1`;
+
+      const rows = await db.query(ticketSql, [rawCode]);
+      const t = rows[0];
+      if (!t) {
+        res.status(404).json({
+          success: false,
+          message: `Aucun dossier trouvé pour la référence « ${rawCode} ».`,
+        });
+        return;
+      }
+
+      const clientData = safeJsonParse<any>(t.client_json, {});
+      const deviceData = safeJsonParse<any>(t.device_json, {});
+      const devisData = safeJsonParse<any>(t.devis_json, null);
+      const notes = safeJsonParse<any[]>(t.diagnostic_notes_json, []);
+      const history = safeJsonParse<any[]>(t.history_json, []);
+
+      let shopData: any = null;
+      try {
+        const cfgSql =
+          db.engine === 'postgresql'
+            ? `SELECT "value" FROM ${qId(db.engine, `${p}configuration`)} WHERE "name" = $1 LIMIT 1`
+            : `SELECT \`value\` FROM ${qId(db.engine, `${p}configuration`)} WHERE \`name\` = ? LIMIT 1`;
+        const cfgRows = await db.query(cfgSql, ['SAV_SHOP_INFO_JSON']);
+        shopData = safeJsonParse(cfgRows[0]?.value, null);
+      } catch {
+        shopData = null;
+      }
+
+      const maskName = (val: string) => {
+        const s = String(val || '').trim();
+        if (!s) return '';
+        return s.length <= 1 ? s : `${s.charAt(0).toUpperCase()}${'*'.repeat(Math.min(4, s.length - 1))}`;
+      };
+
+      const clientDisplay = clientData.company
+        ? String(clientData.company)
+        : [
+            clientData.civility || '',
+            clientData.firstName ? String(clientData.firstName).trim() : '',
+            clientData.lastName ? maskName(String(clientData.lastName)) : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+
+      const publicNotes = notes
+        .filter((n) => !n?.internalOnly && !String(n?.note || '').startsWith('[NOTE TECHNIQUE INTERNE]'))
+        .map((n) => ({
+          id: n.id,
+          timestamp: n.timestamp,
+          author: n.author,
+          note: n.note,
+        }));
+
+      const payload = {
+        success: true,
+        ticket: {
+          code: t.code,
+          status: t.status,
+          urgency: t.urgency || 'standard',
+          createdAt: t.created_at || new Date().toISOString(),
+          updatedAt: t.updated_at || new Date().toISOString(),
+          clientDisplay: clientDisplay || 'Client',
+          device: {
+            category: deviceData.category || '',
+            brand: deviceData.brand || '',
+            model: deviceData.model || '',
+          },
+          reportedProblem: t.reported_problem || '',
+          intakeFee: Number(t.intake_fee || 0),
+          totalTTC: Number(t.total_ttc || 0),
+          depositPaid: Number(t.deposit_paid || 0),
+          balanceDue: Number(t.balance_due || 0),
+          devisStatus: devisData?.status || null,
+          publicNotes,
+          history: history.map((h) => ({
+            timestamp: h.timestamp,
+            action: h.action,
+            details: h.details || '',
+          })),
+        },
+        shop: shopData
+          ? {
+              name: shopData.name || 'Atelier SAV',
+              phone: shopData.phone || '',
+              email: shopData.email || '',
+              address: shopData.address || '',
+              postalCode: shopData.postalCode || '',
+              city: shopData.city || '',
+              logoUrl: shopData.logoUrl || '',
+              openingHours: shopData.openingHours || '',
+            }
+          : null,
+      };
+
+      const env = cacheManager.set('tracking', cacheKey, payload, 30);
+      res.setHeader('ETag', env.etag);
+      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.json(payload);
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        message: formatDbDiagnostic(err, currentDbConfig),
+      });
+    } finally {
+      if (db) {
+        try {
+          await db.end();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
+}

@@ -1,0 +1,18 @@
+{
+  "id": "mod_qualirepar",
+  "technicalName": "savio_qualirepar",
+  "name": "Bonus Réparation QualiRépar (ADEME)",
+  "version": "1.2.0",
+  "description": "Déduction du bonus réparation éco-responsable financé par les éco-organismes (Ecosystem / Ecologic).",
+  "author": "Eco-Repair France",
+  "category": "compliance",
+  "enabled": false,
+  "isCore": true,
+  "hooks": ["filterTicketTotal", "displayDevisSummary"],
+  "config": {
+    "partnerId": "",
+    "defaultConsolesBonus": 25,
+    "defaultSmartphonesBonus": 25,
+    "defaultLaptopsBonus": 50
+  }
+}

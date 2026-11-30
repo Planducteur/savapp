@@ -1,0 +1,1433 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import mysql from 'mysql2/promise';
+import pg from 'pg';
+import { Request, Response, NextFunction } from 'express';
+import { validatePrefix } from '../config/constants';
+import { hashPassword, verifyAuthToken, extractClientIp } from './SecurityGuard';
+import { safeJsonParse } from './ZipUtils';
+import { logger } from './Logger';
+
+export type SqlDialect = 'mysql' | 'postgresql';
+
+export interface ActiveDbConfig {
+  engine: SqlDialect;
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  prefix: string;
+  ssl?: boolean;
+  connected: boolean;
+  version?: string;
+  lastConnectedAt?: string;
+}
+
+export interface DbAdapter {
+  engine: SqlDialect;
+  query<T = any>(sql: string, params?: any[]): Promise<T[]>;
+  beginTransaction(): Promise<void>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+  end(): Promise<void>;
+}
+
+export function parseConnectionString(rawUrl: string): Partial<ActiveDbConfig> {
+  let trimmed = rawUrl.trim();
+  if (!trimmed) return {};
+  trimmed = trimmed.replace(/^(DATABASE_URL|DIRECT_URL|SUPABASE_DB_URL|POSTGRES_URL)\s*=\s*/i, '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      "Format d'URL de connexion invalide. Exemple attendu : postgresql://postgres:motdepasse@aws-0-eu-central-1.pooler.supabase.com:5432/postgres"
+    );
+  }
+  const proto = parsed.protocol.replace(':', '').toLowerCase();
+  const isPg = proto.startsWith('postgres') || proto.startsWith('supabase');
+  const sslMode = parsed.searchParams.get('sslmode');
+  const host = parsed.hostname;
+  const isSupabase = host.includes('supabase');
+  const decodedPassword = decodeURIComponent(parsed.password || '');
+
+  if (decodedPassword === '[YOUR-PASSWORD]' || decodedPassword === 'YOUR-PASSWORD') {
+    throw new Error('Remplacez [YOUR-PASSWORD] dans votre URL par le mot de passe réel de votre base de données Supabase.');
+  }
+
+  return {
+    engine: isPg ? 'postgresql' : 'mysql',
+    host,
+    port: parsed.port ? parseInt(parsed.port, 10) : isPg ? 5432 : 3306,
+    user: decodeURIComponent(parsed.username || ''),
+    password: decodedPassword,
+    database: parsed.pathname ? parsed.pathname.replace(/^\//, '') : isPg ? 'postgres' : '',
+    ssl: isSupabase ? true : sslMode ? sslMode !== 'disable' : undefined,
+  };
+}
+
+export function validateDbTargetHost(host: string, port?: number): void {
+  const cleanHost = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!cleanHost) return;
+  if (
+    cleanHost === '0.0.0.0' ||
+    cleanHost === '::' ||
+    cleanHost === '::0' ||
+    cleanHost === 'metadata.google.internal' ||
+    cleanHost === 'metadata.goog' ||
+    cleanHost === '169.254.169.254' ||
+    cleanHost === '100.100.100.200' ||
+    cleanHost.startsWith('169.254.') ||
+    cleanHost.startsWith('fe80:') ||
+    cleanHost.includes('\0') ||
+    /[\s/@\\]/.test(cleanHost)
+  ) {
+    throw new Error("Hôte de base de données interdit pour des raisons de sécurité réseau.");
+  }
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new Error('Port TCP invalide (1–65535 attendu).');
+  }
+}
+
+export function resolveDbParams(input: any, fallback?: ActiveDbConfig): ActiveDbConfig {
+  const rawConn = input?.connectionString ? String(input.connectionString).trim() : '';
+  const fromUrl = rawConn ? parseConnectionString(rawConn) : {};
+
+  const host = String(fromUrl.host || input?.host || fallback?.host || '').trim();
+  const rawEngine = String(fromUrl.engine || input?.engine || fallback?.engine || '').toLowerCase();
+  const rawPort = Number(fromUrl.port || input?.port || fallback?.port || 0);
+  const isSupabaseHost = host.includes('supabase');
+  const looksPg =
+    rawEngine === 'postgresql' ||
+    rawEngine === 'postgres' ||
+    rawEngine === 'supabase' ||
+    isSupabaseHost ||
+    host.includes('neon.tech') ||
+    rawPort === 5432 ||
+    rawPort === 6543;
+
+  const engine: SqlDialect =
+    (rawEngine === 'mysql' || rawEngine === 'mariadb') && !isSupabaseHost
+      ? 'mysql'
+      : looksPg
+      ? 'postgresql'
+      : 'mysql';
+
+  const port = rawPort || (engine === 'postgresql' ? 5432 : 3306);
+  validateDbTargetHost(host, port);
+  const user = String(
+    fromUrl.user || input?.username || input?.user || fallback?.user || (engine === 'postgresql' && isSupabaseHost ? 'postgres' : '')
+  ).trim();
+  const rawPwd = fromUrl.password !== undefined && fromUrl.password !== '' ? fromUrl.password : input?.password;
+  const password =
+    rawPwd !== undefined && rawPwd !== '' && !String(rawPwd).includes('•') ? String(rawPwd) : fallback?.password ?? '';
+  const database = String(
+    fromUrl.database || input?.database || fallback?.database || (engine === 'postgresql' ? 'postgres' : '')
+  ).trim();
+  const prefix = validatePrefix(input?.prefix || fallback?.prefix || 'sav_');
+
+  let ssl: boolean | undefined = fromUrl.ssl !== undefined ? fromUrl.ssl : input?.ssl;
+  if (isSupabaseHost) {
+    ssl = true;
+  } else if (ssl === undefined && fallback?.ssl !== undefined) {
+    ssl = fallback.ssl;
+  }
+
+  return {
+    engine,
+    host,
+    port,
+    user,
+    password,
+    database,
+    prefix,
+    ssl,
+    connected: false,
+  };
+}
+
+function buildInitialEnvConfig(): ActiveDbConfig {
+  const candidates = [
+    process.env.DIRECT_URL,
+    process.env.DATABASE_URL,
+    process.env.SUPABASE_DB_URL,
+    process.env.POSTGRES_URL,
+  ].filter((v): v is string => Boolean(v && v.trim()));
+  const envUrl = candidates.find((u) => !u.includes('[YOUR-PASSWORD]')) || candidates[0] || '';
+  const envSsl =
+    process.env.DB_SSL === 'true' ? true : process.env.DB_SSL === 'false' ? false : undefined;
+
+  try {
+    return resolveDbParams({
+      connectionString: envUrl || undefined,
+      engine: process.env.DB_ENGINE || undefined,
+      host: process.env.DB_HOST || '',
+      port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : undefined,
+      user: process.env.DB_USER || '',
+      password: process.env.DB_PASSWORD || '',
+      database: process.env.DB_NAME || '',
+      prefix: process.env.DB_PREFIX || 'sav_',
+      ssl: envSsl,
+    });
+  } catch {
+    return {
+      engine: 'postgresql',
+      host: '',
+      port: 5432,
+      user: '',
+      password: '',
+      database: '',
+      prefix: 'sav_',
+      ssl: undefined,
+      connected: false,
+    };
+  }
+}
+
+export let currentDbConfig: ActiveDbConfig = buildInitialEnvConfig();
+
+export function setCurrentDbConfig(next: ActiveDbConfig) {
+  currentDbConfig = next;
+}
+
+export function sanitizePublicDbStatus(cfg: ActiveDbConfig, extra: Record<string, any> = {}) {
+  return {
+    connected: cfg.connected,
+    configured: Boolean(cfg.host && cfg.database && cfg.user),
+    engine: cfg.engine,
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    database: cfg.database,
+    prefix: cfg.prefix,
+    ssl: Boolean(cfg.ssl),
+    hasPassword: Boolean(cfg.password),
+    version: cfg.version,
+    lastConnectedAt: cfg.lastConnectedAt,
+    ...extra,
+  };
+}
+
+export function qId(engine: SqlDialect, identifier: string): string {
+  return engine === 'postgresql' ? `"${identifier}"` : `\`${identifier}\``;
+}
+
+export function ph(engine: SqlDialect, index: number): string {
+  return engine === 'postgresql' ? `$${index}` : '?';
+}
+
+async function openPgClient(cfg: ActiveDbConfig, useSsl: boolean, timeoutMs = 8000): Promise<pg.Client> {
+  const client = new pg.Client({
+    host: cfg.host.trim(),
+    port: Number(cfg.port) || 5432,
+    user: cfg.user.trim(),
+    password: cfg.password ?? '',
+    database: cfg.database.trim() || 'postgres',
+    connectionTimeoutMillis: timeoutMs,
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
+  });
+  await client.connect();
+  return client;
+}
+
+const SUPABASE_POOLER_HOSTS = [
+  'aws-0-eu-central-1.pooler.supabase.com',
+  'aws-0-eu-west-3.pooler.supabase.com',
+  'aws-0-eu-west-1.pooler.supabase.com',
+  'aws-0-eu-west-2.pooler.supabase.com',
+  'aws-0-us-east-1.pooler.supabase.com',
+  'aws-0-us-west-1.pooler.supabase.com',
+];
+
+async function trySupabaseIpv4PoolerFallback(cfg: ActiveDbConfig): Promise<pg.Client | null> {
+  const match = cfg.host.trim().match(/^db\.([a-z0-9]+)\.supabase\.co$/i);
+  if (!match) return null;
+  const projectRef = match[1];
+  const baseUser = cfg.user.trim() || 'postgres';
+  const poolerUser = baseUser.includes('.') ? baseUser : `${baseUser}.${projectRef}`;
+
+  for (const poolerHost of SUPABASE_POOLER_HOSTS) {
+    try {
+      const client = await openPgClient(
+        { ...cfg, host: poolerHost, port: 5432, user: poolerUser, ssl: true },
+        true,
+        4500
+      );
+      cfg.host = poolerHost;
+      cfg.port = 5432;
+      cfg.user = poolerUser;
+      cfg.ssl = true;
+      return client;
+    } catch (poolErr: any) {
+      const pMsg = String(poolErr?.message || '').toLowerCase();
+      if (poolErr?.code === '28P01' || pMsg.includes('password authentication failed')) {
+        poolErr.poolerHost = poolerHost;
+        poolErr.poolerUser = poolerUser;
+        throw poolErr;
+      }
+    }
+  }
+  return null;
+}
+
+export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
+  if (!cfg.host || !cfg.database || !cfg.user) {
+    throw new Error('Paramètres de connexion incomplets (Hôte, Base de données et Utilisateur requis).');
+  }
+  validateDbTargetHost(cfg.host, Number(cfg.port));
+
+  if (cfg.engine === 'postgresql') {
+    const isSupabase = cfg.host.includes('supabase');
+    const isLocal = cfg.host === 'localhost' || cfg.host === '127.0.0.1';
+    const initialSsl = isSupabase ? true : cfg.ssl !== undefined ? Boolean(cfg.ssl) : !isLocal;
+
+    let client: pg.Client;
+    try {
+      client = await openPgClient(cfg, initialSsl);
+    } catch (err: any) {
+      const msg = String(err?.message || '').toLowerCase();
+      const isNetworkFailure =
+        err?.code === 'ECONNREFUSED' ||
+        err?.code === 'ENETUNREACH' ||
+        err?.code === 'EHOSTUNREACH' ||
+        err?.code === 'ETIMEDOUT' ||
+        msg.includes('timeout');
+
+      if (isSupabase && isNetworkFailure) {
+        const poolerClient = await trySupabaseIpv4PoolerFallback(cfg);
+        if (poolerClient) {
+          client = poolerClient;
+        } else {
+          throw err;
+        }
+      } else {
+        const canFallbackSsl =
+          !isSupabase &&
+          (msg.includes('ssl') || msg.includes('encryption') || msg.includes('pg_hba.conf') || err?.code === 'ECONNRESET');
+        if (canFallbackSsl) {
+          client = await openPgClient(cfg, !initialSsl);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    return {
+      engine: 'postgresql',
+      async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+        const res = await client.query(sql, params);
+        return res.rows as T[];
+      },
+      async beginTransaction() {
+        await client.query('BEGIN');
+      },
+      async commit() {
+        await client.query('COMMIT');
+      },
+      async rollback() {
+        await client.query('ROLLBACK');
+      },
+      async end() {
+        await client.end();
+      },
+    };
+  }
+
+  const conn = await mysql.createConnection({
+    host: cfg.host.trim(),
+    port: Number(cfg.port) || 3306,
+    user: cfg.user.trim(),
+    password: cfg.password ?? '',
+    database: cfg.database.trim(),
+    connectTimeout: 7000,
+    ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined,
+  });
+
+  return {
+    engine: 'mysql',
+    async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+      const [rows] = await conn.query(sql, params);
+      return rows as T[];
+    },
+    async beginTransaction() {
+      await conn.beginTransaction();
+    },
+    async commit() {
+      await conn.commit();
+    },
+    async rollback() {
+      await conn.rollback();
+    },
+    async end() {
+      await conn.end();
+    },
+  };
+}
+
+export function formatDbDiagnostic(
+  err: any,
+  cfg: { host: string; port: number; user: string; database: string; engine?: SqlDialect }
+): string {
+  const code = err?.code || '';
+  const msg = String(err?.message || '');
+
+  if (code === 'ER_ACCESS_DENIED_ERROR' || code === '28P01' || code === '28000') {
+    const activeUser = err?.poolerUser || cfg.user;
+    return `Accès refusé pour l'utilisateur '${activeUser}'. Vérifiez l'identifiant et le mot de passe de votre base de données.`;
+  }
+  if (code === 'ER_BAD_DB_ERROR' || code === '3D000') {
+    return `La base de données '${cfg.database}' n'existe pas sur ce serveur (sur Supabase, le nom par défaut est 'postgres').`;
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return `Hôte '${cfg.host}' introuvable. Vérifiez l'adresse du serveur SQL (ex: aws-0-eu-central-1.pooler.supabase.com, db.xxxx.supabase.co ou xxx.mysql.db).`;
+  }
+  if (code === 'ECONNREFUSED' || code === 'ENETUNREACH') {
+    if (cfg.host.includes('supabase.co')) {
+      return `Connexion refusée sur l'hôte direct IPv6 ${cfg.host}:${cfg.port}. Utilisez le Session Pooler IPv4 Supabase (ex: aws-0-eu-central-1.pooler.supabase.com, port 5432, utilisateur postgres.<id-projet>) ou collez votre DIRECT_URL.`;
+    }
+    return `Connexion refusée sur ${cfg.host}:${cfg.port}. Vérifiez le port (${cfg.engine === 'postgresql' ? '5432 ou 6543 pour Supabase' : '3306'}) et que le serveur est accessible.`;
+  }
+  if (code === 'ETIMEDOUT' || msg.toLowerCase().includes('timeout')) {
+    return `Délai dépassé vers ${cfg.host}:${cfg.port}. Sur Supabase, utilisez le Session Pooler IPv4 (port 5432, aws-0-*.pooler.supabase.com) si l'hôte direct IPv6 n'est pas joignable.`;
+  }
+  return msg || 'Erreur inconnue de connexion à la base de données.';
+}
+
+export async function testDatabaseConnection(cfg: ActiveDbConfig) {
+  const startTime = Date.now();
+  let db: DbAdapter | null = null;
+  try {
+    db = await openConnection(cfg);
+    const versionSql =
+      db.engine === 'postgresql'
+        ? 'SELECT VERSION() as version, current_database() as db, NOW() as server_now'
+        : 'SELECT VERSION() as version, DATABASE() as db, NOW() as server_now';
+
+    const rows = await db.query(versionSql);
+    const versionInfo = rows[0] || {};
+
+    let tableCount = 0;
+    try {
+      const tblSql =
+        db.engine === 'postgresql'
+          ? "SELECT count(*) as cnt FROM information_schema.tables WHERE table_schema = 'public'"
+          : 'SELECT count(*) as cnt FROM information_schema.tables WHERE table_schema = ?';
+      const tblParams = db.engine === 'postgresql' ? [] : [cfg.database.trim()];
+      const tblRows = await db.query(tblSql, tblParams);
+      tableCount = Number(tblRows[0]?.cnt || 0);
+    } catch {
+      // non-fatal
+    }
+
+    const latencyMs = Date.now() - startTime;
+    const shortVersion = String(
+      versionInfo.version || (db.engine === 'postgresql' ? 'PostgreSQL (Supabase)' : 'MySQL / MariaDB')
+    ).split(' on ')[0];
+    return {
+      success: true,
+      engine: db.engine,
+      latencyMs,
+      version: shortVersion,
+      database: versionInfo.db || cfg.database,
+      tableCount,
+      serverTime: versionInfo.server_now,
+      message: `Connexion réelle établie (${db.engine === 'postgresql' ? 'PostgreSQL / Supabase' : 'MySQL'}) sur ${cfg.host}:${cfg.port}`,
+    };
+  } catch (err: any) {
+    const latencyMs = Date.now() - startTime;
+    return {
+      success: false,
+      engine: cfg.engine,
+      code: err?.code || 'UNKNOWN_ERROR',
+      latencyMs,
+      message: formatDbDiagnostic(err, cfg),
+    };
+  } finally {
+    if (db) {
+      try {
+        await db.end();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+async function safeAlterColumn(db: DbAdapter, sql: string) {
+  try {
+    await db.query(sql);
+  } catch (err: any) {
+    if (err.code === 'ER_DUP_FIELDNAME' || err.errno === 1060 || err.code === '42701') return;
+    throw err;
+  }
+}
+
+export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<string[]> {
+  const p = validatePrefix(prefix);
+  const tableNames = [
+    `${p}configuration`,
+    `${p}users`,
+    `${p}clients`,
+    `${p}tickets`,
+    `${p}inventory`,
+    `${p}catalog_services`,
+    `${p}invoices`,
+    `${p}devis`,
+    `${p}credit_notes`,
+    `${p}vouchers`,
+    `${p}agenda_events`,
+    `${p}interventions`,
+    `${p}warranties`,
+    `${p}police_register`,
+    `${p}pos_sales`,
+    `${p}audit_trail_nf525`,
+    `${p}modules`,
+  ];
+
+  if (db.engine === 'postgresql') {
+    const pgStatements: string[] = [
+      `CREATE TABLE IF NOT EXISTS "${p}configuration" ("name" VARCHAR(128) PRIMARY KEY, "value" TEXT DEFAULT NULL, "date_upd" TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+      `CREATE TABLE IF NOT EXISTS "${p}users" ("id_user" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "email" VARCHAR(128) NOT NULL UNIQUE, "password_hash" VARCHAR(255) DEFAULT NULL, "role" VARCHAR(32) NOT NULL DEFAULT 'technician', "title" VARCHAR(128) DEFAULT NULL, "phone" VARCHAR(64) DEFAULT NULL, "has_passkey" BOOLEAN DEFAULT FALSE, "has_totp_2fa" BOOLEAN DEFAULT FALSE, "created_at" VARCHAR(64) DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" VARCHAR(128) NOT NULL, "lastname" VARCHAR(128) NOT NULL, "company" VARCHAR(191) DEFAULT NULL, "email" VARCHAR(191) NOT NULL DEFAULT '', "phone" VARCHAR(64) NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" VARCHAR(32) DEFAULT NULL, "city" VARCHAR(128) DEFAULT NULL, "siret" VARCHAR(64) DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL, "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL, "extra_json" TEXT DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}tickets" ("id_ticket" VARCHAR(64) PRIMARY KEY, "code" VARCHAR(64) NOT NULL UNIQUE, "id_client" VARCHAR(64) NOT NULL, "client_json" TEXT DEFAULT NULL, "status" VARCHAR(32) NOT NULL, "urgency" VARCHAR(32) NOT NULL, "assigned_technician_id" VARCHAR(64) DEFAULT NULL, "assigned_technician_name" VARCHAR(128) DEFAULT NULL, "device_json" TEXT NOT NULL, "reported_problem" TEXT NOT NULL, "symptoms_json" TEXT NOT NULL, "diagnostic_notes_json" TEXT NOT NULL, "allocated_parts_json" TEXT NOT NULL, "labor_items_json" TEXT NOT NULL, "intake_fee" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "qualirepar_bonus" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "deposit_paid" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_tva" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "balance_due" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "devis_json" TEXT DEFAULT NULL, "tiime_invoice_json" TEXT DEFAULT NULL, "invoice_id" VARCHAR(64) DEFAULT NULL, "invoice_number" VARCHAR(64) DEFAULT NULL, "applied_credits_json" TEXT DEFAULT NULL, "history_json" TEXT NOT NULL, "origin_intervention_id" VARCHAR(64) DEFAULT NULL, "origin_intervention_number" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL, "updated_at" VARCHAR(64) DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}inventory" ("id_item" VARCHAR(64) PRIMARY KEY, "sku" VARCHAR(128) NOT NULL UNIQUE, "barcode" VARCHAR(64) DEFAULT NULL, "name" VARCHAR(191) NOT NULL, "category" VARCHAR(128) NOT NULL, "sub_category" VARCHAR(128) DEFAULT NULL, "brand" VARCHAR(128) DEFAULT NULL, "model" VARCHAR(128) DEFAULT NULL, "stock_type" VARCHAR(32) NOT NULL DEFAULT 'atelier', "quantity" INTEGER NOT NULL DEFAULT 0, "min_threshold" INTEGER NOT NULL DEFAULT 2, "buy_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "sell_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "tva_rate" NUMERIC(5,2) NOT NULL DEFAULT 20.00, "sell_price_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "shelf_location" VARCHAR(128) DEFAULT NULL, "supplier" VARCHAR(128) DEFAULT NULL, "compatibility_json" TEXT DEFAULT NULL, "warranty_months" INTEGER DEFAULT NULL, "warranty_terms" TEXT DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}catalog_services" ("id_service" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}invoices" ("id_invoice" VARCHAR(64) PRIMARY KEY, "invoice_number" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}devis" ("id_devis" VARCHAR(64) PRIMARY KEY, "devis_number" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}credit_notes" ("id_credit" VARCHAR(64) PRIMARY KEY, "credit_number" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}vouchers" ("id_voucher" VARCHAR(64) PRIMARY KEY, "code" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}agenda_events" ("id_event" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}interventions" ("id_intervention" VARCHAR(64) PRIMARY KEY, "intervention_number" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}warranties" ("id_warranty" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}police_register" ("id_entry" VARCHAR(64) PRIMARY KEY, "entry_number" INTEGER NOT NULL DEFAULT 0, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}pos_sales" ("id_sale" VARCHAR(64) PRIMARY KEY, "sale_number" VARCHAR(64) NOT NULL, "timestamp" VARCHAR(64) NOT NULL, "cashier_name" VARCHAR(128) NOT NULL, "items_json" TEXT NOT NULL, "total_ht" NUMERIC(10,2) NOT NULL, "total_tva" NUMERIC(10,2) NOT NULL, "total_ttc" NUMERIC(10,2) NOT NULL, "payment_method" VARCHAR(32) NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}audit_trail_nf525" ("id_log" VARCHAR(96) PRIMARY KEY, "timestamp" VARCHAR(64) NOT NULL, "user_id" VARCHAR(64) NOT NULL, "user_name" VARCHAR(128) NOT NULL, "action" VARCHAR(96) NOT NULL, "entity_type" VARCHAR(32) NOT NULL, "entity_id" VARCHAR(96) NOT NULL, "details" TEXT NOT NULL, "integrity_hash" VARCHAR(191) NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}modules" ("id_module" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
+    ];
+    for (const sql of pgStatements) await db.query(sql);
+
+    const pgAlters = [
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "password_hash" VARCHAR(255) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "phone" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "company" VARCHAR(191) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "postal_code" VARCHAR(32) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "city" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "internal_notes" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "archived" BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "extra_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "client_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "assigned_technician_id" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "assigned_technician_name" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "qualirepar_bonus" NUMERIC(10,2) NOT NULL DEFAULT 0.00`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "origin_intervention_id" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "origin_intervention_number" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "invoice_id" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "invoice_number" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "applied_credits_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "updated_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "sub_category" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "brand" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "model" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "compatibility_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "warranty_months" INTEGER DEFAULT NULL`,
+      `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "warranty_terms" TEXT DEFAULT NULL`,
+    ];
+    for (const sql of pgAlters) await safeAlterColumn(db, sql);
+    return tableNames;
+  }
+
+  const statements: string[] = [
+    `CREATE TABLE IF NOT EXISTS \`${p}configuration\` (\`name\` VARCHAR(128) NOT NULL, \`value\` LONGTEXT DEFAULT NULL, \`date_upd\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (\`name\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` VARCHAR(128) NOT NULL, \`lastname\` VARCHAR(128) NOT NULL, \`company\` VARCHAR(191) DEFAULT NULL, \`email\` VARCHAR(191) NOT NULL DEFAULT '', \`phone\` VARCHAR(64) NOT NULL DEFAULT '', \`address\` TEXT DEFAULT NULL, \`postal_code\` VARCHAR(32) DEFAULT NULL, \`city\` VARCHAR(128) DEFAULT NULL, \`siret\` VARCHAR(64) DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` ENUM('atelier','boutique') NOT NULL, \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}catalog_services\` (\`id_service\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_service\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}invoices\` (\`id_invoice\` VARCHAR(64) NOT NULL, \`invoice_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_invoice\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}devis\` (\`id_devis\` VARCHAR(64) NOT NULL, \`devis_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_devis\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}credit_notes\` (\`id_credit\` VARCHAR(64) NOT NULL, \`credit_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_credit\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}vouchers\` (\`id_voucher\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_voucher\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}agenda_events\` (\`id_event\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_event\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}interventions\` (\`id_intervention\` VARCHAR(64) NOT NULL, \`intervention_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_intervention\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}warranties\` (\`id_warranty\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_warranty\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}police_register\` (\`id_entry\` VARCHAR(64) NOT NULL, \`entry_number\` INT(11) NOT NULL DEFAULT 0, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_entry\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}pos_sales\` (\`id_sale\` VARCHAR(64) NOT NULL, \`sale_number\` VARCHAR(64) NOT NULL, \`timestamp\` VARCHAR(64) NOT NULL, \`cashier_name\` VARCHAR(128) NOT NULL, \`items_json\` LONGTEXT NOT NULL, \`total_ht\` DECIMAL(10,2) NOT NULL, \`total_tva\` DECIMAL(10,2) NOT NULL, \`total_ttc\` DECIMAL(10,2) NOT NULL, \`payment_method\` VARCHAR(32) NOT NULL, PRIMARY KEY (\`id_sale\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}audit_trail_nf525\` (\`id_log\` VARCHAR(96) NOT NULL, \`timestamp\` VARCHAR(64) NOT NULL, \`user_id\` VARCHAR(64) NOT NULL, \`user_name\` VARCHAR(128) NOT NULL, \`action\` VARCHAR(96) NOT NULL, \`entity_type\` VARCHAR(32) NOT NULL, \`entity_id\` VARCHAR(96) NOT NULL, \`details\` TEXT NOT NULL, \`integrity_hash\` VARCHAR(191) NOT NULL, PRIMARY KEY (\`id_log\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}modules\` (\`id_module\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_module\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  ];
+
+  for (const sql of statements) await db.query(sql);
+
+  const mysqlAlters = [
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`password_hash\` VARCHAR(255) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`phone\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`company\` VARCHAR(191) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`postal_code\` VARCHAR(32) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`city\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`internal_notes\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`archived\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`extra_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`client_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`invoice_id\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`invoice_number\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`applied_credits_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` ADD COLUMN \`updated_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`sub_category\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`brand\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`model\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`compatibility_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_months\` INT(11) DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_terms\` TEXT DEFAULT NULL`,
+  ];
+  for (const sql of mysqlAlters) await safeAlterColumn(db, sql);
+
+  return tableNames;
+}
+
+export function mapClientRow(c: any) {
+  const extra = safeJsonParse<Record<string, any>>(c.extra_json, {});
+  return {
+    ...extra,
+    id: c.id_client,
+    civility: c.civility || 'M.',
+    firstName: c.firstname,
+    lastName: c.lastname,
+    company: c.company || undefined,
+    email: c.email || '',
+    phone: c.phone || '',
+    address: c.address || '',
+    postalCode: c.postal_code || '',
+    city: c.city || '',
+    siret: c.siret || undefined,
+    loyaltyPoints: Number(c.loyalty_points || 0),
+    internalNotes: c.internal_notes || undefined,
+    rgpdConsentDate: c.rgpd_consent_date,
+    anonymized: Boolean(c.is_anonymized),
+    archived: Boolean(c.archived),
+    createdAt: c.created_at || c.rgpd_consent_date,
+  };
+}
+
+export function mapInventoryRow(i: any) {
+  return {
+    id: i.id_item,
+    sku: i.sku,
+    barcode: i.barcode || undefined,
+    name: i.name,
+    category: i.category,
+    subCategory: i.sub_category || undefined,
+    brand: i.brand || undefined,
+    model: i.model || undefined,
+    stockType: i.stock_type,
+    quantity: Number(i.quantity),
+    minThreshold: Number(i.min_threshold),
+    buyPriceHT: Number(i.buy_price_ht),
+    sellPriceHT: Number(i.sell_price_ht),
+    tvaRate: Number(i.tva_rate),
+    sellPriceTTC: Number(i.sell_price_ttc),
+    locationShelf: i.shelf_location || undefined,
+    supplier: i.supplier || undefined,
+    compatibility: safeJsonParse<string[]>(i.compatibility_json, []),
+    warrantyMonths: i.warranty_months !== null && i.warranty_months !== undefined ? Number(i.warranty_months) : undefined,
+    warrantyTerms: i.warranty_terms || undefined,
+  };
+}
+
+export function mapTicketRow(t: any, clientsById?: Map<string, any>) {
+  const fallbackClient = clientsById?.get(t.id_client) || {
+    id: t.id_client,
+    civility: 'M.' as const,
+    firstName: 'Client',
+    lastName: '',
+    email: '',
+    phone: '',
+    address: '',
+    loyaltyPoints: 0,
+    rgpdConsentDate: '',
+    anonymized: false,
+    createdAt: '',
+  };
+  return {
+    id: t.id_ticket,
+    code: t.code,
+    clientId: t.id_client,
+    client: safeJsonParse(t.client_json, fallbackClient),
+    device: safeJsonParse(t.device_json, { category: '', brand: '', model: '', accessoriesLeft: [] }),
+    reportedProblem: t.reported_problem,
+    symptoms: safeJsonParse(t.symptoms_json, []),
+    urgency: t.urgency,
+    status: t.status,
+    assignedTechnicianId: t.assigned_technician_id || undefined,
+    assignedTechnicianName: t.assigned_technician_name || undefined,
+    diagnosticNotes: safeJsonParse(t.diagnostic_notes_json, []),
+    allocatedParts: safeJsonParse(t.allocated_parts_json, []),
+    laborItems: safeJsonParse(t.labor_items_json, []),
+    intakeFee: Number(t.intake_fee || 0),
+    qualireparBonus: Number(t.qualirepar_bonus || 0),
+    depositPaid: Number(t.deposit_paid || 0),
+    totalHT: Number(t.total_ht || 0),
+    totalTVA: Number(t.total_tva || 0),
+    totalTTC: Number(t.total_ttc || 0),
+    balanceDue: Number(t.balance_due || 0),
+    devis: safeJsonParse(t.devis_json, null),
+    tiimeInvoice: safeJsonParse(t.tiime_invoice_json, null),
+    invoiceId: t.invoice_id || undefined,
+    invoiceNumber: t.invoice_number || undefined,
+    appliedAdjustments: safeJsonParse(t.applied_credits_json, []),
+    history: safeJsonParse(t.history_json, []),
+    originInterventionId: t.origin_intervention_id || undefined,
+    originInterventionNumber: t.origin_intervention_number || undefined,
+    createdAt: t.created_at || new Date().toISOString(),
+    updatedAt: t.updated_at || new Date().toISOString(),
+  };
+}
+
+export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
+  const p = validatePrefix(prefix);
+  const q = (tbl: string) => qId(db.engine, `${p}${tbl}`);
+
+  const configRows = await db.query(`SELECT name, value FROM ${q('configuration')}`);
+  const configMap: Record<string, string> = {};
+  for (const r of configRows) configMap[r.name] = r.value;
+
+  const userRows = await db.query(
+    `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`
+  );
+  const users = userRows.map((u) => ({
+    id: u.id_user,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    title: u.title || '',
+    phone: u.phone || '',
+    hasPasskey: Boolean(u.has_passkey),
+    has2FA: Boolean(u.has_totp_2fa),
+    createdAt: u.created_at || undefined,
+  }));
+
+  const clientRows = await db.query(`SELECT * FROM ${q('clients')}`);
+  const clients = clientRows.map(mapClientRow);
+
+  const invRows = await db.query(`SELECT * FROM ${q('inventory')}`);
+  const inventory = invRows.map(mapInventoryRow);
+
+  const ticketRows = await db.query(`SELECT * FROM ${q('tickets')}`);
+  const clientsById = new Map(clients.map((c) => [c.id, c]));
+  const tickets = ticketRows.map((t) => mapTicketRow(t, clientsById));
+
+  const pullPayloadTable = async (table: string): Promise<any[]> => {
+    const rows = await db.query(`SELECT payload_json FROM ${q(table)}`);
+    return rows.map((r) => safeJsonParse<any>(r.payload_json, null)).filter(Boolean);
+  };
+
+  const catalogServices = await pullPayloadTable('catalog_services');
+  const invoices = await pullPayloadTable('invoices');
+  for (const ticket of tickets) {
+    if (!ticket.invoiceId || !ticket.invoiceNumber) {
+      const matchedInv = invoices.find((inv: any) => inv && (inv.ticketId === ticket.id || inv.id === ticket.invoiceId));
+      if (matchedInv) {
+        ticket.invoiceId = matchedInv.id;
+        ticket.invoiceNumber = matchedInv.invoiceNumber;
+      }
+    }
+  }
+  const devisList = await pullPayloadTable('devis');
+  const creditNotes = await pullPayloadTable('credit_notes');
+  const vouchers = await pullPayloadTable('vouchers');
+  const agendaEvents = await pullPayloadTable('agenda_events');
+  const interventions = await pullPayloadTable('interventions');
+  const warranties = await pullPayloadTable('warranties');
+  const policeRegister = await pullPayloadTable('police_register');
+  const modules = await pullPayloadTable('modules');
+
+  const auditRows = await db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`);
+  const auditLogs = auditRows.map((a) => ({
+    id: a.id_log,
+    timestamp: a.timestamp,
+    userId: a.user_id,
+    userName: a.user_name,
+    action: a.action,
+    entityType: a.entity_type,
+    entityId: a.entity_id,
+    details: a.details,
+    integrityHash: a.integrity_hash,
+  }));
+
+  return {
+    users,
+    clients,
+    inventory,
+    tickets,
+    catalogServices,
+    invoices,
+    devisList,
+    creditNotes,
+    vouchers,
+    agendaEvents,
+    interventions,
+    warranties,
+    policeRegister,
+    auditLogs,
+    modules,
+    shopInfo: safeJsonParse(configMap['SAV_SHOP_INFO_JSON'], null),
+    tiimeConfig: safeJsonParse(configMap['SAV_TIIME_CONFIG_JSON'], null),
+    zReport: safeJsonParse(configMap['SAV_Z_REPORT_JSON'], null),
+    catalogs: safeJsonParse(configMap['SAV_CATALOGS_JSON'], null),
+  };
+}
+
+async function deleteMissingIds(db: DbAdapter, fullTable: string, pkCol: string, ids: string[]) {
+  const tbl = qId(db.engine, fullTable);
+  const pk = qId(db.engine, pkCol);
+  if (ids.length === 0) {
+    await db.query(`DELETE FROM ${tbl}`);
+    return;
+  }
+  const placeholders = ids.map((_, idx) => ph(db.engine, idx + 1)).join(', ');
+  await db.query(`DELETE FROM ${tbl} WHERE ${pk} NOT IN (${placeholders})`, ids);
+}
+
+export async function upsertUserRecord(
+  db: DbAdapter,
+  prefix: string,
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    passwordHash: string | null;
+    role: string;
+    title: string | null;
+    phone: string | null;
+    hasPasskey: boolean;
+    has2FA: boolean;
+    createdAt: string;
+  }
+) {
+  const p = validatePrefix(prefix);
+  if (db.engine === 'postgresql') {
+    await db.query(
+      `INSERT INTO "${p}users" ("id_user", "name", "email", "password_hash", "role", "title", "phone", "has_passkey", "has_totp_2fa", "created_at")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT ("id_user") DO UPDATE SET
+         "name" = EXCLUDED."name", "email" = EXCLUDED."email",
+         "password_hash" = COALESCE(EXCLUDED."password_hash", "${p}users"."password_hash"),
+         "role" = EXCLUDED."role", "title" = EXCLUDED."title", "phone" = EXCLUDED."phone",
+         "has_passkey" = EXCLUDED."has_passkey", "has_totp_2fa" = EXCLUDED."has_totp_2fa"`,
+      [user.id, user.name, user.email, user.passwordHash, user.role, user.title, user.phone, user.hasPasskey, user.has2FA, user.createdAt]
+    );
+  } else {
+    await db.query(
+      `INSERT INTO \`${p}users\` (\`id_user\`, \`name\`, \`email\`, \`password_hash\`, \`role\`, \`title\`, \`phone\`, \`has_passkey\`, \`has_totp_2fa\`, \`created_at\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         \`name\` = VALUES(\`name\`), \`email\` = VALUES(\`email\`),
+         \`password_hash\` = COALESCE(VALUES(\`password_hash\`), \`password_hash\`),
+         \`role\` = VALUES(\`role\`), \`title\` = VALUES(\`title\`), \`phone\` = VALUES(\`phone\`),
+         \`has_passkey\` = VALUES(\`has_passkey\`), \`has_totp_2fa\` = VALUES(\`has_totp_2fa\`)`,
+      [
+        user.id,
+        user.name,
+        user.email,
+        user.passwordHash,
+        user.role,
+        user.title,
+        user.phone,
+        user.hasPasskey ? 1 : 0,
+        user.has2FA ? 1 : 0,
+        user.createdAt,
+      ]
+    );
+  }
+}
+
+export async function upsertConfigEntry(db: DbAdapter, prefix: string, name: string, value: string) {
+  const p = validatePrefix(prefix);
+  if (db.engine === 'postgresql') {
+    await db.query(
+      `INSERT INTO "${p}configuration" ("name", "value", "date_upd") VALUES ($1, $2, NOW())
+       ON CONFLICT ("name") DO UPDATE SET "value" = EXCLUDED."value", "date_upd" = NOW()`,
+      [name, value]
+    );
+  } else {
+    await db.query(
+      `INSERT INTO \`${p}configuration\` (\`name\`, \`value\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)`,
+      [name, value]
+    );
+  }
+}
+
+export async function upsertClientRecord(db: DbAdapter, prefix: string, c: any) {
+  if (!c?.id) return;
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  const extra = {
+    clientType: c.clientType,
+    secondaryPhone: c.secondaryPhone,
+    addressComplement: c.addressComplement,
+    customFields: c.customFields,
+    documents: c.documents,
+    contacts: c.contacts,
+  };
+  const params = [
+    String(c.id).slice(0, 64),
+    String(c.civility || 'M.').slice(0, 16),
+    String(c.firstName || '').slice(0, 128),
+    String(c.lastName || '').slice(0, 128),
+    c.company ? String(c.company).slice(0, 191) : null,
+    String(c.email || '').slice(0, 191),
+    String(c.phone || '').slice(0, 64),
+    c.address || '',
+    c.postalCode ? String(c.postalCode).slice(0, 32) : null,
+    c.city ? String(c.city).slice(0, 128) : null,
+    c.siret ? String(c.siret).slice(0, 64) : null,
+    Number(c.loyaltyPoints || 0),
+    c.internalNotes || null,
+    c.rgpdConsentDate || new Date().toISOString(),
+    isPg ? Boolean(c.anonymized) : c.anonymized ? 1 : 0,
+    isPg ? Boolean(c.archived) : c.archived ? 1 : 0,
+    c.createdAt || new Date().toISOString(),
+    JSON.stringify(extra),
+  ];
+  if (isPg) {
+    await db.query(
+      `INSERT INTO "${p}clients"
+       ("id_client", "civility", "firstname", "lastname", "company", "email", "phone", "address", "postal_code", "city", "siret", "loyalty_points", "internal_notes", "rgpd_consent_date", "is_anonymized", "archived", "created_at", "extra_json")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+       ON CONFLICT ("id_client") DO UPDATE SET
+         "civility" = EXCLUDED."civility", "firstname" = EXCLUDED."firstname", "lastname" = EXCLUDED."lastname",
+         "company" = EXCLUDED."company", "email" = EXCLUDED."email", "phone" = EXCLUDED."phone",
+         "address" = EXCLUDED."address", "postal_code" = EXCLUDED."postal_code", "city" = EXCLUDED."city",
+         "siret" = EXCLUDED."siret", "loyalty_points" = EXCLUDED."loyalty_points", "internal_notes" = EXCLUDED."internal_notes",
+         "is_anonymized" = EXCLUDED."is_anonymized", "archived" = EXCLUDED."archived", "extra_json" = EXCLUDED."extra_json"`,
+      params
+    );
+  } else {
+    await db.query(
+      `INSERT INTO \`${p}clients\`
+       (\`id_client\`, \`civility\`, \`firstname\`, \`lastname\`, \`company\`, \`email\`, \`phone\`, \`address\`, \`postal_code\`, \`city\`, \`siret\`, \`loyalty_points\`, \`internal_notes\`, \`rgpd_consent_date\`, \`is_anonymized\`, \`archived\`, \`created_at\`, \`extra_json\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         \`civility\` = VALUES(\`civility\`), \`firstname\` = VALUES(\`firstname\`), \`lastname\` = VALUES(\`lastname\`),
+         \`company\` = VALUES(\`company\`), \`email\` = VALUES(\`email\`), \`phone\` = VALUES(\`phone\`),
+         \`address\` = VALUES(\`address\`), \`postal_code\` = VALUES(\`postal_code\`), \`city\` = VALUES(\`city\`),
+         \`siret\` = VALUES(\`siret\`), \`loyalty_points\` = VALUES(\`loyalty_points\`), \`internal_notes\` = VALUES(\`internal_notes\`),
+         \`is_anonymized\` = VALUES(\`is_anonymized\`), \`archived\` = VALUES(\`archived\`), \`extra_json\` = VALUES(\`extra_json\`)`,
+      params
+    );
+  }
+}
+
+export async function upsertInvoiceRecord(db: DbAdapter, prefix: string, invoice: any, ticket?: any) {
+  if (!invoice?.id) return;
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  const invNumber = String(invoice.invoiceNumber || invoice.id).slice(0, 64);
+  const payloadJson = JSON.stringify(invoice);
+
+  if (isPg) {
+    await db.query(
+      `INSERT INTO "${p}invoices" ("id_invoice", "invoice_number", "payload_json")
+       VALUES ($1, $2, $3)
+       ON CONFLICT ("id_invoice") DO UPDATE SET "invoice_number" = EXCLUDED."invoice_number", "payload_json" = EXCLUDED."payload_json"`,
+      [invoice.id, invNumber, payloadJson]
+    );
+    if (ticket?.id) {
+      await db.query(
+        `UPDATE "${p}tickets" SET "invoice_id" = $1, "invoice_number" = $2, "status" = $3, "balance_due" = $4, "device_json" = COALESCE($5, "device_json"), "history_json" = $6, "updated_at" = $7 WHERE "id_ticket" = $8`,
+        [
+          invoice.id,
+          invNumber,
+          ticket.status || 'closed',
+          Number(ticket.balanceDue ?? 0),
+          ticket.device ? JSON.stringify(ticket.device) : null,
+          JSON.stringify(ticket.history || []),
+          ticket.updatedAt || new Date().toISOString(),
+          ticket.id,
+        ]
+      );
+    }
+  } else {
+    await db.query(
+      `INSERT INTO \`${p}invoices\` (\`id_invoice\`, \`invoice_number\`, \`payload_json\`)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE \`invoice_number\` = VALUES(\`invoice_number\`), \`payload_json\` = VALUES(\`payload_json\`)`,
+      [invoice.id, invNumber, payloadJson]
+    );
+    if (ticket?.id) {
+      await db.query(
+        `UPDATE \`${p}tickets\` SET \`invoice_id\` = ?, \`invoice_number\` = ?, \`status\` = ?, \`balance_due\` = ?, \`device_json\` = COALESCE(?, \`device_json\`), \`history_json\` = ?, \`updated_at\` = ? WHERE \`id_ticket\` = ?`,
+        [
+          invoice.id,
+          invNumber,
+          ticket.status || 'closed',
+          Number(ticket.balanceDue ?? 0),
+          ticket.device ? JSON.stringify(ticket.device) : null,
+          JSON.stringify(ticket.history || []),
+          ticket.updatedAt || new Date().toISOString(),
+          ticket.id,
+        ]
+      );
+    }
+  }
+}
+
+export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: any) {
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  await db.beginTransaction();
+  try {
+    if (state.shopInfo) {
+      await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(state.shopInfo));
+      await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'SAV.IO');
+    }
+    if (state.tiimeConfig) await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(state.tiimeConfig));
+    if (state.zReport) await upsertConfigEntry(db, p, 'SAV_Z_REPORT_JSON', JSON.stringify(state.zReport));
+    if (state.catalogs) await upsertConfigEntry(db, p, 'SAV_CATALOGS_JSON', JSON.stringify(state.catalogs));
+
+    if (Array.isArray(state.users)) {
+      for (const u of state.users) {
+        if (!u?.id || !u?.email) continue;
+        await upsertUserRecord(db, p, {
+          id: u.id,
+          name: u.name || '',
+          email: u.email,
+          passwordHash: u.password ? hashPassword(String(u.password)) : null,
+          role: u.role || 'technician',
+          title: u.title || null,
+          phone: u.phone || null,
+          hasPasskey: Boolean(u.hasPasskey),
+          has2FA: Boolean(u.has2FA),
+          createdAt: u.createdAt || new Date().toISOString(),
+        });
+      }
+      await deleteMissingIds(db, `${p}users`, 'id_user', state.users.map((u: any) => u.id).filter(Boolean));
+    }
+
+    if (Array.isArray(state.clients)) {
+      for (const c of state.clients) await upsertClientRecord(db, p, c);
+      await deleteMissingIds(db, `${p}clients`, 'id_client', state.clients.map((c: any) => c.id).filter(Boolean));
+    }
+
+    if (Array.isArray(state.inventory)) {
+      for (const i of state.inventory) {
+        if (!i?.id) continue;
+        const params = [
+          i.id,
+          i.sku || i.id,
+          i.barcode || null,
+          i.name || '',
+          i.category || '',
+          i.subCategory || null,
+          i.brand || null,
+          i.model || null,
+          i.stockType === 'boutique' ? 'boutique' : 'atelier',
+          Number(i.quantity || 0),
+          Number(i.minThreshold || 0),
+          Number(i.buyPriceHT || 0),
+          Number(i.sellPriceHT || 0),
+          Number(i.tvaRate || 20),
+          Number(i.sellPriceTTC || 0),
+          i.locationShelf || null,
+          i.supplier || null,
+          JSON.stringify(i.compatibility || []),
+          i.warrantyMonths ?? null,
+          i.warrantyTerms || null,
+        ];
+        if (isPg) {
+          await db.query(
+            `INSERT INTO "${p}inventory" ("id_item", "sku", "barcode", "name", "category", "sub_category", "brand", "model", "stock_type", "quantity", "min_threshold", "buy_price_ht", "sell_price_ht", "tva_rate", "sell_price_ttc", "shelf_location", "supplier", "compatibility_json", "warranty_months", "warranty_terms")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+             ON CONFLICT ("id_item") DO UPDATE SET
+               "sku" = EXCLUDED."sku", "barcode" = EXCLUDED."barcode", "name" = EXCLUDED."name", "category" = EXCLUDED."category",
+               "sub_category" = EXCLUDED."sub_category", "brand" = EXCLUDED."brand", "model" = EXCLUDED."model",
+               "stock_type" = EXCLUDED."stock_type", "quantity" = EXCLUDED."quantity", "min_threshold" = EXCLUDED."min_threshold",
+               "buy_price_ht" = EXCLUDED."buy_price_ht", "sell_price_ht" = EXCLUDED."sell_price_ht", "tva_rate" = EXCLUDED."tva_rate",
+               "sell_price_ttc" = EXCLUDED."sell_price_ttc", "shelf_location" = EXCLUDED."shelf_location", "supplier" = EXCLUDED."supplier",
+               "compatibility_json" = EXCLUDED."compatibility_json", "warranty_months" = EXCLUDED."warranty_months", "warranty_terms" = EXCLUDED."warranty_terms"`,
+            params
+          );
+        } else {
+          await db.query(
+            `INSERT INTO \`${p}inventory\` (\`id_item\`, \`sku\`, \`barcode\`, \`name\`, \`category\`, \`sub_category\`, \`brand\`, \`model\`, \`stock_type\`, \`quantity\`, \`min_threshold\`, \`buy_price_ht\`, \`sell_price_ht\`, \`tva_rate\`, \`sell_price_ttc\`, \`shelf_location\`, \`supplier\`, \`compatibility_json\`, \`warranty_months\`, \`warranty_terms\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               \`sku\` = VALUES(\`sku\`), \`barcode\` = VALUES(\`barcode\`), \`name\` = VALUES(\`name\`), \`category\` = VALUES(\`category\`),
+               \`sub_category\` = VALUES(\`sub_category\`), \`brand\` = VALUES(\`brand\`), \`model\` = VALUES(\`model\`),
+               \`stock_type\` = VALUES(\`stock_type\`), \`quantity\` = VALUES(\`quantity\`), \`min_threshold\` = VALUES(\`min_threshold\`),
+               \`buy_price_ht\` = VALUES(\`buy_price_ht\`), \`sell_price_ht\` = VALUES(\`sell_price_ht\`), \`tva_rate\` = VALUES(\`tva_rate\`),
+               \`sell_price_ttc\` = VALUES(\`sell_price_ttc\`), \`shelf_location\` = VALUES(\`shelf_location\`), \`supplier\` = VALUES(\`supplier\`),
+               \`compatibility_json\` = VALUES(\`compatibility_json\`), \`warranty_months\` = VALUES(\`warranty_months\`), \`warranty_terms\` = VALUES(\`warranty_terms\`)`,
+            params
+          );
+        }
+      }
+      await deleteMissingIds(db, `${p}inventory`, 'id_item', state.inventory.map((i: any) => i.id).filter(Boolean));
+    }
+
+    if (Array.isArray(state.tickets)) {
+      for (const t of state.tickets) {
+        if (!t?.id) continue;
+        const params = [
+          t.id,
+          t.code,
+          t.clientId || '',
+          JSON.stringify(t.client || {}),
+          t.status || 'received',
+          t.urgency || 'standard',
+          t.assignedTechnicianId || null,
+          t.assignedTechnicianName || null,
+          JSON.stringify(t.device || {}),
+          t.reportedProblem || '',
+          JSON.stringify(t.symptoms || []),
+          JSON.stringify(t.diagnosticNotes || []),
+          JSON.stringify(t.allocatedParts || []),
+          JSON.stringify(t.laborItems || []),
+          Number(t.intakeFee || 0),
+          Number(t.qualireparBonus || 0),
+          Number(t.depositPaid || 0),
+          Number(t.totalHT || 0),
+          Number(t.totalTVA || 0),
+          Number(t.totalTTC || 0),
+          Number(t.balanceDue || 0),
+          t.devis ? JSON.stringify(t.devis) : null,
+          t.tiimeInvoice ? JSON.stringify(t.tiimeInvoice) : null,
+          t.invoiceId || null,
+          t.invoiceNumber || null,
+          JSON.stringify(t.appliedAdjustments || []),
+          JSON.stringify(t.history || []),
+          t.originInterventionId || null,
+          t.originInterventionNumber || null,
+          t.createdAt || new Date().toISOString(),
+          t.updatedAt || new Date().toISOString(),
+        ];
+        if (isPg) {
+          await db.query(
+            `INSERT INTO "${p}tickets" ("id_ticket", "code", "id_client", "client_json", "status", "urgency", "assigned_technician_id", "assigned_technician_name", "device_json", "reported_problem", "symptoms_json", "diagnostic_notes_json", "allocated_parts_json", "labor_items_json", "intake_fee", "qualirepar_bonus", "deposit_paid", "total_ht", "total_tva", "total_ttc", "balance_due", "devis_json", "tiime_invoice_json", "invoice_id", "invoice_number", "applied_credits_json", "history_json", "origin_intervention_id", "origin_intervention_number", "created_at", "updated_at")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
+             ON CONFLICT ("id_ticket") DO UPDATE SET
+               "code" = EXCLUDED."code", "id_client" = EXCLUDED."id_client", "client_json" = EXCLUDED."client_json",
+               "status" = EXCLUDED."status", "urgency" = EXCLUDED."urgency", "assigned_technician_id" = EXCLUDED."assigned_technician_id",
+               "assigned_technician_name" = EXCLUDED."assigned_technician_name", "device_json" = EXCLUDED."device_json",
+               "reported_problem" = EXCLUDED."reported_problem", "symptoms_json" = EXCLUDED."symptoms_json",
+               "diagnostic_notes_json" = EXCLUDED."diagnostic_notes_json", "allocated_parts_json" = EXCLUDED."allocated_parts_json",
+               "labor_items_json" = EXCLUDED."labor_items_json", "intake_fee" = EXCLUDED."intake_fee",
+               "qualirepar_bonus" = EXCLUDED."qualirepar_bonus", "deposit_paid" = EXCLUDED."deposit_paid",
+               "total_ht" = EXCLUDED."total_ht", "total_tva" = EXCLUDED."total_tva", "total_ttc" = EXCLUDED."total_ttc",
+               "balance_due" = EXCLUDED."balance_due", "devis_json" = EXCLUDED."devis_json", "tiime_invoice_json" = EXCLUDED."tiime_invoice_json",
+               "invoice_id" = EXCLUDED."invoice_id", "invoice_number" = EXCLUDED."invoice_number",
+               "applied_credits_json" = EXCLUDED."applied_credits_json", "history_json" = EXCLUDED."history_json",
+               "origin_intervention_id" = EXCLUDED."origin_intervention_id", "origin_intervention_number" = EXCLUDED."origin_intervention_number",
+               "updated_at" = EXCLUDED."updated_at"`,
+            params
+          );
+        } else {
+          await db.query(
+            `INSERT INTO \`${p}tickets\` (\`id_ticket\`, \`code\`, \`id_client\`, \`client_json\`, \`status\`, \`urgency\`, \`assigned_technician_id\`, \`assigned_technician_name\`, \`device_json\`, \`reported_problem\`, \`symptoms_json\`, \`diagnostic_notes_json\`, \`allocated_parts_json\`, \`labor_items_json\`, \`intake_fee\`, \`qualirepar_bonus\`, \`deposit_paid\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`balance_due\`, \`devis_json\`, \`tiime_invoice_json\`, \`invoice_id\`, \`invoice_number\`, \`applied_credits_json\`, \`history_json\`, \`origin_intervention_id\`, \`origin_intervention_number\`, \`created_at\`, \`updated_at\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               \`code\` = VALUES(\`code\`), \`id_client\` = VALUES(\`id_client\`), \`client_json\` = VALUES(\`client_json\`),
+               \`status\` = VALUES(\`status\`), \`urgency\` = VALUES(\`urgency\`), \`assigned_technician_id\` = VALUES(\`assigned_technician_id\`),
+               \`assigned_technician_name\` = VALUES(\`assigned_technician_name\`), \`device_json\` = VALUES(\`device_json\`),
+               \`reported_problem\` = VALUES(\`reported_problem\`), \`symptoms_json\` = VALUES(\`symptoms_json\`),
+               \`diagnostic_notes_json\` = VALUES(\`diagnostic_notes_json\`), \`allocated_parts_json\` = VALUES(\`allocated_parts_json\`),
+               \`labor_items_json\` = VALUES(\`labor_items_json\`), \`intake_fee\` = VALUES(\`intake_fee\`),
+               \`qualirepar_bonus\` = VALUES(\`qualirepar_bonus\`), \`deposit_paid\` = VALUES(\`deposit_paid\`),
+               \`total_ht\` = VALUES(\`total_ht\`), \`total_tva\` = VALUES(\`total_tva\`), \`total_ttc\` = VALUES(\`total_ttc\`),
+               \`balance_due\` = VALUES(\`balance_due\`), \`devis_json\` = VALUES(\`devis_json\`), \`tiime_invoice_json\` = VALUES(\`tiime_invoice_json\`),
+               \`invoice_id\` = VALUES(\`invoice_id\`), \`invoice_number\` = VALUES(\`invoice_number\`),
+               \`applied_credits_json\` = VALUES(\`applied_credits_json\`), \`history_json\` = VALUES(\`history_json\`),
+               \`origin_intervention_id\` = VALUES(\`origin_intervention_id\`), \`origin_intervention_number\` = VALUES(\`origin_intervention_number\`),
+               \`updated_at\` = VALUES(\`updated_at\`)`,
+            params
+          );
+        }
+      }
+      await deleteMissingIds(db, `${p}tickets`, 'id_ticket', state.tickets.map((t: any) => t.id).filter(Boolean));
+    }
+
+    const syncPayloadTable = async (
+      table: string,
+      pkCol: string,
+      items: any[] | undefined,
+      extraCol?: { name: string; getter: (item: any) => any }
+    ) => {
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        if (!item?.id) continue;
+        if (isPg) {
+          if (extraCol) {
+            await db.query(
+              `INSERT INTO "${p}${table}" ("${pkCol}", "${extraCol.name}", "payload_json") VALUES ($1, $2, $3)
+               ON CONFLICT ("${pkCol}") DO UPDATE SET "${extraCol.name}" = EXCLUDED."${extraCol.name}", "payload_json" = EXCLUDED."payload_json"`,
+              [item.id, extraCol.getter(item), JSON.stringify(item)]
+            );
+          } else {
+            await db.query(
+              `INSERT INTO "${p}${table}" ("${pkCol}", "payload_json") VALUES ($1, $2)
+               ON CONFLICT ("${pkCol}") DO UPDATE SET "payload_json" = EXCLUDED."payload_json"`,
+              [item.id, JSON.stringify(item)]
+            );
+          }
+        } else {
+          if (extraCol) {
+            await db.query(
+              `INSERT INTO \`${p}${table}\` (\`${pkCol}\`, \`${extraCol.name}\`, \`payload_json\`) VALUES (?, ?, ?)
+               ON DUPLICATE KEY UPDATE \`${extraCol.name}\` = VALUES(\`${extraCol.name}\`), \`payload_json\` = VALUES(\`payload_json\`)`,
+              [item.id, extraCol.getter(item), JSON.stringify(item)]
+            );
+          } else {
+            await db.query(
+              `INSERT INTO \`${p}${table}\` (\`${pkCol}\`, \`payload_json\`) VALUES (?, ?)
+               ON DUPLICATE KEY UPDATE \`payload_json\` = VALUES(\`payload_json\`)`,
+              [item.id, JSON.stringify(item)]
+            );
+          }
+        }
+      }
+      await deleteMissingIds(db, `${p}${table}`, pkCol, items.map((x) => x.id).filter(Boolean));
+    };
+
+    await syncPayloadTable('catalog_services', 'id_service', state.catalogServices);
+    await syncPayloadTable('invoices', 'id_invoice', state.invoices, { name: 'invoice_number', getter: (i) => i.invoiceNumber || i.id });
+    await syncPayloadTable('devis', 'id_devis', state.devisList, { name: 'devis_number', getter: (d) => d.devisNumber || d.id });
+    await syncPayloadTable('credit_notes', 'id_credit', state.creditNotes, { name: 'credit_number', getter: (c) => c.creditNumber || c.id });
+    await syncPayloadTable('vouchers', 'id_voucher', state.vouchers, { name: 'code', getter: (v) => v.code || v.id });
+    await syncPayloadTable('agenda_events', 'id_event', state.agendaEvents);
+    await syncPayloadTable('interventions', 'id_intervention', state.interventions, {
+      name: 'intervention_number',
+      getter: (i) => i.interventionNumber || i.id,
+    });
+    await syncPayloadTable('warranties', 'id_warranty', state.warranties);
+    await syncPayloadTable('police_register', 'id_entry', state.policeRegister, {
+      name: 'entry_number',
+      getter: (e) => Number(e.entryNumber || 0),
+    });
+    await syncPayloadTable('modules', 'id_module', state.modules);
+
+    if (Array.isArray(state.auditLogs)) {
+      for (const a of state.auditLogs) {
+        if (!a?.id) continue;
+        const params = [
+          a.id,
+          a.timestamp || new Date().toISOString(),
+          a.userId || '',
+          a.userName || '',
+          a.action || '',
+          a.entityType || 'rgpd',
+          a.entityId || '',
+          a.details || '',
+          a.integrityHash || '',
+        ];
+        if (isPg) {
+          await db.query(
+            `INSERT INTO "${p}audit_trail_nf525" ("id_log", "timestamp", "user_id", "user_name", "action", "entity_type", "entity_id", "details", "integrity_hash")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT ("id_log") DO NOTHING`,
+            params
+          );
+        } else {
+          await db.query(
+            `INSERT IGNORE INTO \`${p}audit_trail_nf525\` (\`id_log\`, \`timestamp\`, \`user_id\`, \`user_name\`, \`action\`, \`entity_type\`, \`entity_id\`, \`details\`, \`integrity_hash\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            params
+          );
+        }
+      }
+    }
+
+    await db.commit();
+  } catch (err) {
+    await db.rollback();
+    throw err;
+  }
+}
+
+export async function getDbTableCounts(db: DbAdapter, prefix: string): Promise<Record<string, number>> {
+  const p = validatePrefix(prefix);
+  const tablePkChecks = [
+    'users',
+    'clients',
+    'tickets',
+    'inventory',
+    'catalog_services',
+    'invoices',
+    'devis',
+    'credit_notes',
+    'vouchers',
+    'agenda_events',
+    'interventions',
+    'warranties',
+    'police_register',
+    'audit_trail_nf525',
+    'modules',
+  ];
+  const counts: Record<string, number> = {};
+  for (const tbl of tablePkChecks) {
+    try {
+      const rows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}${tbl}`)}`);
+      counts[tbl] = Number(rows[0]?.cnt || 0);
+    } catch {
+      counts[tbl] = 0;
+    }
+  }
+  return counts;
+}
+
+export async function requireDbAuthIfUsersExist(req: Request, res: Response, next: NextFunction) {
+  if (!currentDbConfig.connected) {
+    res.status(400).json({ success: false, message: 'Aucune base de données active connectée.' });
+    return;
+  }
+  let db: DbAdapter | null = null;
+  try {
+    db = await openConnection(currentDbConfig);
+    const p = validatePrefix(currentDbConfig.prefix);
+    let userCount = 0;
+    try {
+      const rows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
+      userCount = Number(rows[0]?.cnt || 0);
+    } catch {
+      userCount = 0;
+    }
+
+    if (userCount > 0) {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+      const session = verifyAuthToken(token);
+      if (!session) {
+        logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès non authentifié refusé sur ${req.method} ${req.path}`, {
+          ip: extractClientIp(req),
+        });
+        res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          message: 'Authentification requise pour modifier la base de données.',
+        });
+        return;
+      }
+      (req as any).sessionUser = session;
+    }
+    next();
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  } finally {
+    if (db) {
+      try {
+        await db.end();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export async function requireAuthIfDbUsersExistOptional(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  const session = token ? verifyAuthToken(token) : null;
+  if (session) {
+    (req as any).sessionUser = session;
+  }
+
+  if (!currentDbConfig.connected) {
+    next();
+    return;
+  }
+  let db: DbAdapter | null = null;
+  try {
+    db = await openConnection(currentDbConfig);
+    const p = validatePrefix(currentDbConfig.prefix);
+    let userCount = 0;
+    try {
+      const rows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
+      userCount = Number(rows[0]?.cnt || 0);
+    } catch {
+      userCount = 0;
+    }
+    if (userCount > 0 && !session) {
+      logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès protégé refusé sur ${req.method} ${req.path}`, {
+        ip: extractClientIp(req),
+      });
+      res.status(401).json({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        message: 'Authentification requise pour effectuer cette opération.',
+      });
+      return;
+    }
+    next();
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || "Erreur de vérification d'accès." });
+  } finally {
+    if (db) {
+      try {
+        await db.end();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'receptionist'>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const sessionUser = (req as any).sessionUser;
+    // If DB isn't connected yet (pre-install / local dev without DB users), allow if no session enforced, otherwise strictly enforce role
+    if (!sessionUser) {
+      if (!currentDbConfig.connected) {
+        next();
+        return;
+      }
+      res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: 'Session requise.' });
+      return;
+    }
+    if (!allowedRoles.includes(sessionUser.role)) {
+      logger.security(
+        'SECURITY',
+        'RBAC_FORBIDDEN',
+        `Rôle '${sessionUser.role}' refusé sur ${req.method} ${req.path}`,
+        { actorId: sessionUser.sub, actorRole: sessionUser.role, ip: extractClientIp(req) }
+      );
+      res.status(403).json({
+        success: false,
+        code: 'FORBIDDEN_ROLE',
+        message: `Droits insuffisants (${allowedRoles.join(', ')} requis).`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
+export async function autoConnectFromEnv() {
+  if (currentDbConfig.host && currentDbConfig.database && currentDbConfig.user) {
+    const res = await testDatabaseConnection(currentDbConfig);
+    if (res.success) {
+      currentDbConfig.connected = true;
+      currentDbConfig.engine = res.engine as SqlDialect;
+      currentDbConfig.version = res.version;
+      currentDbConfig.lastConnectedAt = new Date().toISOString();
+      logger.sql('INFO', 'DB_AUTOCONNECT', `Auto-connected to ${res.engine} (${currentDbConfig.host}/${currentDbConfig.database})`);
+    }
+  }
+}

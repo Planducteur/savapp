@@ -1,0 +1,202 @@
+-- ============================================================================
+-- SAV.IO Enterprise - Schéma SQL d'Installation (MySQL 8.0+ / MariaDB 10.5+)
+-- Architecture type PrestaShop · Conformité NF525 / BOFIP / RGPD
+-- Le marqueur {{PREFIX}} est remplacé automatiquement par le préfixe choisi (ex: sav_)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}configuration` (
+  `name` VARCHAR(128) NOT NULL,
+  `value` LONGTEXT DEFAULT NULL,
+  `date_upd` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}users` (
+  `id_user` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(128) NOT NULL,
+  `email` VARCHAR(128) NOT NULL,
+  `password_hash` VARCHAR(255) DEFAULT NULL,
+  `role` ENUM('admin','technician','receptionist') NOT NULL,
+  `title` VARCHAR(128) DEFAULT NULL,
+  `phone` VARCHAR(64) DEFAULT NULL,
+  `has_passkey` TINYINT(1) DEFAULT 0,
+  `has_totp_2fa` TINYINT(1) DEFAULT 0,
+  `created_at` VARCHAR(64) DEFAULT NULL,
+  PRIMARY KEY (`id_user`),
+  UNIQUE KEY `uniq_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}clients` (
+  `id_client` VARCHAR(64) NOT NULL,
+  `civility` VARCHAR(16) NOT NULL DEFAULT 'M.',
+  `firstname` VARCHAR(128) NOT NULL,
+  `lastname` VARCHAR(128) NOT NULL,
+  `company` VARCHAR(191) DEFAULT NULL,
+  `email` VARCHAR(191) NOT NULL DEFAULT '',
+  `phone` VARCHAR(64) NOT NULL DEFAULT '',
+  `address` TEXT DEFAULT NULL,
+  `postal_code` VARCHAR(32) DEFAULT NULL,
+  `city` VARCHAR(128) DEFAULT NULL,
+  `siret` VARCHAR(64) DEFAULT NULL,
+  `loyalty_points` INT(11) NOT NULL DEFAULT 0,
+  `internal_notes` TEXT DEFAULT NULL,
+  `rgpd_consent_date` VARCHAR(64) NOT NULL,
+  `is_anonymized` TINYINT(1) NOT NULL DEFAULT 0,
+  `archived` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` VARCHAR(64) NOT NULL,
+  `extra_json` LONGTEXT DEFAULT NULL,
+  PRIMARY KEY (`id_client`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}tickets` (
+  `id_ticket` VARCHAR(64) NOT NULL,
+  `code` VARCHAR(64) NOT NULL,
+  `id_client` VARCHAR(64) NOT NULL,
+  `client_json` LONGTEXT DEFAULT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `urgency` VARCHAR(32) NOT NULL,
+  `assigned_technician_id` VARCHAR(64) DEFAULT NULL,
+  `assigned_technician_name` VARCHAR(128) DEFAULT NULL,
+  `device_json` LONGTEXT NOT NULL,
+  `reported_problem` TEXT NOT NULL,
+  `symptoms_json` LONGTEXT NOT NULL,
+  `diagnostic_notes_json` LONGTEXT NOT NULL,
+  `allocated_parts_json` LONGTEXT NOT NULL,
+  `labor_items_json` LONGTEXT NOT NULL,
+  `intake_fee` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `qualirepar_bonus` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `deposit_paid` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `total_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `total_tva` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `total_ttc` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `balance_due` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `devis_json` LONGTEXT DEFAULT NULL,
+  `tiime_invoice_json` LONGTEXT DEFAULT NULL,
+  `invoice_id` VARCHAR(64) DEFAULT NULL,
+  `invoice_number` VARCHAR(64) DEFAULT NULL,
+  `applied_credits_json` LONGTEXT DEFAULT NULL,
+  `history_json` LONGTEXT NOT NULL,
+  `origin_intervention_id` VARCHAR(64) DEFAULT NULL,
+  `origin_intervention_number` VARCHAR(64) DEFAULT NULL,
+  `created_at` VARCHAR(64) DEFAULT NULL,
+  `updated_at` VARCHAR(64) DEFAULT NULL,
+  PRIMARY KEY (`id_ticket`),
+  UNIQUE KEY `uniq_code` (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}inventory` (
+  `id_item` VARCHAR(64) NOT NULL,
+  `sku` VARCHAR(128) NOT NULL,
+  `barcode` VARCHAR(64) DEFAULT NULL,
+  `name` VARCHAR(191) NOT NULL,
+  `category` VARCHAR(128) NOT NULL,
+  `sub_category` VARCHAR(128) DEFAULT NULL,
+  `brand` VARCHAR(128) DEFAULT NULL,
+  `model` VARCHAR(128) DEFAULT NULL,
+  `stock_type` ENUM('atelier','boutique') NOT NULL,
+  `quantity` INT(11) NOT NULL DEFAULT 0,
+  `min_threshold` INT(11) NOT NULL DEFAULT 2,
+  `buy_price_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `sell_price_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `tva_rate` DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+  `sell_price_ttc` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `shelf_location` VARCHAR(128) DEFAULT NULL,
+  `supplier` VARCHAR(128) DEFAULT NULL,
+  `compatibility_json` LONGTEXT DEFAULT NULL,
+  `warranty_months` INT(11) DEFAULT NULL,
+  `warranty_terms` TEXT DEFAULT NULL,
+  PRIMARY KEY (`id_item`),
+  UNIQUE KEY `uniq_sku` (`sku`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}catalog_services` (
+  `id_service` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_service`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}invoices` (
+  `id_invoice` VARCHAR(64) NOT NULL,
+  `invoice_number` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_invoice`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}devis` (
+  `id_devis` VARCHAR(64) NOT NULL,
+  `devis_number` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_devis`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}credit_notes` (
+  `id_credit` VARCHAR(64) NOT NULL,
+  `credit_number` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_credit`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}vouchers` (
+  `id_voucher` VARCHAR(64) NOT NULL,
+  `code` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_voucher`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}agenda_events` (
+  `id_event` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_event`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}interventions` (
+  `id_intervention` VARCHAR(64) NOT NULL,
+  `intervention_number` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_intervention`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}warranties` (
+  `id_warranty` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_warranty`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}police_register` (
+  `id_entry` VARCHAR(64) NOT NULL,
+  `entry_number` INT(11) NOT NULL DEFAULT 0,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_entry`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}pos_sales` (
+  `id_sale` VARCHAR(64) NOT NULL,
+  `sale_number` VARCHAR(64) NOT NULL,
+  `timestamp` VARCHAR(64) NOT NULL,
+  `cashier_name` VARCHAR(128) NOT NULL,
+  `items_json` LONGTEXT NOT NULL,
+  `total_ht` DECIMAL(10,2) NOT NULL,
+  `total_tva` DECIMAL(10,2) NOT NULL,
+  `total_ttc` DECIMAL(10,2) NOT NULL,
+  `payment_method` VARCHAR(32) NOT NULL,
+  PRIMARY KEY (`id_sale`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}audit_trail_nf525` (
+  `id_log` VARCHAR(96) NOT NULL,
+  `timestamp` VARCHAR(64) NOT NULL,
+  `user_id` VARCHAR(64) NOT NULL,
+  `user_name` VARCHAR(128) NOT NULL,
+  `action` VARCHAR(96) NOT NULL,
+  `entity_type` VARCHAR(32) NOT NULL,
+  `entity_id` VARCHAR(96) NOT NULL,
+  `details` TEXT NOT NULL,
+  `integrity_hash` VARCHAR(191) NOT NULL,
+  PRIMARY KEY (`id_log`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}modules` (
+  `id_module` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_module`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,452 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { Suspense, useState, useEffect } from 'react';
+import { api } from './services/api';
+import { SAVTicket, User, Client, InventoryItem } from './types';
+import { Header } from './components/Header';
+import { Sidebar, DashboardTab } from './components/Sidebar';
+import { Shield } from 'lucide-react';
+
+const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
+  loader: () => Promise<M>,
+  exportName: K
+): React.LazyExoticComponent<M[K]> =>
+  React.lazy(async () => ({ default: (await loader())[exportName] }));
+
+const TicketsView = lazyNamed(() => import('./components/TicketsView'), 'TicketsView');
+const InventoryView = lazyNamed(() => import('./components/InventoryView'), 'InventoryView');
+const POSCaisseView = lazyNamed(() => import('./components/POSCaisseView'), 'POSCaisseView');
+const ClientsView = lazyNamed(() => import('./components/ClientsView'), 'ClientsView');
+const AccountingTiimeView = lazyNamed(() => import('./components/AccountingTiimeView'), 'AccountingTiimeView');
+const ModulesView = lazyNamed(() => import('./components/ModulesView'), 'ModulesView');
+const DatabaseManagerView = lazyNamed(() => import('./components/DatabaseManagerView'), 'DatabaseManagerView');
+const InstallerWizard = lazyNamed(() => import('./components/InstallerWizard'), 'InstallerWizard');
+const LoginScreen = lazyNamed(() => import('./components/LoginScreen'), 'LoginScreen');
+const IntakeModal = lazyNamed(() => import('./components/IntakeModal'), 'IntakeModal');
+const TicketDetailModal = lazyNamed(() => import('./components/TicketDetailModal'), 'TicketDetailModal');
+const ThermalReceiptModal = lazyNamed(() => import('./components/ThermalReceiptModal'), 'ThermalReceiptModal');
+const DevisSignatureModal = lazyNamed(() => import('./components/DevisSignatureModal'), 'DevisSignatureModal');
+const TiimeInvoiceModal = lazyNamed(() => import('./components/TiimeInvoiceModal'), 'TiimeInvoiceModal');
+const WebAuthnModal = lazyNamed(() => import('./components/WebAuthnModal'), 'WebAuthnModal');
+const CustomerDisplayView = lazyNamed(() => import('./components/CustomerDisplayView'), 'CustomerDisplayView');
+const PublicTrackingView = lazyNamed(() => import('./components/PublicTrackingView'), 'PublicTrackingView');
+const SettingsView = lazyNamed(() => import('./components/SettingsView'), 'SettingsView');
+const OperationsHubView = lazyNamed(() => import('./components/OperationsHubView'), 'OperationsHubView');
+const FinancialDashboardView = lazyNamed(() => import('./components/FinancialDashboardView'), 'FinancialDashboardView');
+
+const PageLoadingSkeleton: React.FC = () => (
+  <div className="space-y-4 p-4 sm:p-6">
+    <div className="h-8 w-56 rounded-lg bg-slate-200/80 animate-pulse" />
+    <div className="h-36 rounded-xl border border-slate-200 bg-white animate-pulse" />
+    <div className="h-64 rounded-xl border border-slate-200 bg-white animate-pulse" />
+  </div>
+);
+
+export default function App() {
+  // Global Lifecycle States: Installer -> Login -> Dashboard
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => api.isInstalled());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => api.isAuthenticated());
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Public QR code tracking route (?track=SAV-...)
+  const [trackingCode, setTrackingCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.has('track') ? (params.get('track') || '') : null;
+  });
+
+  // Customer Tablet / 2nd Display mode state
+  const [isCustomerDisplay, setIsCustomerDisplay] = useState<boolean>(() => {
+    return (
+      window.location.search.includes('mode=client') ||
+      window.location.search.includes('display=customer') ||
+      window.location.hash.includes('client')
+    );
+  });
+
+  const [currentTab, setCurrentTab] = useState<DashboardTab>('tickets');
+
+  // Collapsible Left Navigation Menu state (persisted in localStorage)
+  const [isMenuOpen, setIsMenuOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem('savio_menu_visible');
+    return saved !== null ? saved === 'true' : true;
+  });
+
+  const handleToggleMenu = () => {
+    setIsMenuOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem('savio_menu_visible', String(next));
+      return next;
+    });
+  };
+
+  const [currentUser, setCurrentUser] = useState<User>(() => api.getCurrentUser());
+  const [tickets, setTickets] = useState<SAVTicket[]>(() => api.getTickets());
+  const [clients, setClients] = useState<Client[]>(() => api.getClients());
+  const [inventory, setInventory] = useState<InventoryItem[]>(() => api.getInventory());
+
+  // Modal active states
+  const [showIntakeModal, setShowIntakeModal] = useState(false);
+  const [selectedTicketDetail, setSelectedTicketDetail] = useState<SAVTicket | null>(null);
+  const [selectedTicketReceipt, setSelectedTicketReceipt] = useState<SAVTicket | null>(null);
+  const [selectedTicketDevis, setSelectedTicketDevis] = useState<SAVTicket | null>(null);
+  const [selectedTicketTiime, setSelectedTicketTiime] = useState<SAVTicket | null>(null);
+  const [showWebAuthnModal, setShowWebAuthnModal] = useState(false);
+
+  // Sync state helper
+  const reloadData = () => {
+    setTickets([...api.getTickets()]);
+    setClients([...api.getClients()]);
+    setInventory([...api.getInventory()]);
+    setCurrentUser(api.getCurrentUser());
+  };
+
+  const handleSwitchUser = (user: User) => {
+    const updated = api.switchUser(user);
+    setCurrentUser(updated);
+    if (updated.role !== 'admin' && ['clients', 'database', 'modules'].includes(currentTab)) {
+      setCurrentTab('tickets');
+    }
+  };
+
+  const handleTabChange = (tab: DashboardTab) => {
+    if (['clients', 'database', 'modules'].includes(tab) && currentUser.role !== 'admin') {
+      return;
+    }
+    setCurrentTab(tab);
+  };
+
+  const handleTicketCreated = (newTicket: SAVTicket) => {
+    reloadData();
+    setShowIntakeModal(false);
+    // Immediately open thermal receipt as specified in US-01
+    setSelectedTicketReceipt(newTicket);
+  };
+
+  const handleTicketUpdated = (updatedTicket: SAVTicket) => {
+    reloadData();
+    setSelectedTicketDetail(updatedTicket);
+  };
+
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setIsInstalled(api.isInstalled());
+      reloadData();
+    };
+    const handleAuthExpired = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      setAuthNotice(
+        detail?.message ||
+          'Session expirée ou non vérifiée. Veuillez vous reconnecter pour enregistrer dans la base de données.'
+      );
+      setIsAuthenticated(false);
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('savio-db-synced', handleStorageChange);
+    window.addEventListener('savio-auth-expired', handleAuthExpired);
+
+    api.refreshServerDatabaseStatus().then(async (status) => {
+      if (status.connected) {
+        const session = await api.verifyServerSession();
+        if (session.authRequired && !session.authenticated && api.isAuthenticated()) {
+          setAuthNotice(
+            'Session expirée ou non vérifiée. Veuillez vous reconnecter pour accéder à la base de données.'
+          );
+          api.setAuthenticated(false);
+          setIsAuthenticated(false);
+        }
+        if (!session.authRequired || session.authenticated) {
+          await api.pullFromDatabase({ mergePending: true });
+          if (api.hasPendingSync() && session.authenticated) {
+            await api.syncToDatabase();
+          }
+          setIsInstalled(api.isInstalled());
+          reloadData();
+        }
+      }
+    });
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('savio-db-synced', handleStorageChange);
+      window.removeEventListener('savio-auth-expired', handleAuthExpired);
+    };
+  }, []);
+
+  const handleLogout = () => {
+    api.logout();
+    setIsAuthenticated(false);
+  };
+
+  const handleReopenInstaller = () => {
+    api.resetInstallation();
+    setIsInstalled(false);
+    setIsAuthenticated(false);
+  };
+
+  // 0. Public QR Code Online Tracking (?track=CODE) - no login or installation required
+  if (trackingCode !== null) {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <PublicTrackingView
+          initialCode={trackingCode}
+          onExitTracking={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('track');
+            window.history.replaceState({}, '', url.pathname + url.search);
+            setTrackingCode(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  // 1. If not yet installed, display the PrestaShop-style Installation Wizard
+  if (!isInstalled) {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <InstallerWizard
+          onInstallationFinished={() => {
+            setIsInstalled(true);
+            setIsAuthenticated(false); // Move to login after install
+            reloadData();
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  // 2. If Customer Display Mode is active (Borne / 2ème Affichage Client)
+  if (isCustomerDisplay) {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <CustomerDisplayView
+          onExitCustomerMode={() => {
+            setIsCustomerDisplay(false);
+            reloadData();
+            if (window.location.search.includes('mode=client')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  // 3. If installed but not authenticated, display the Login Screen
+  if (!isAuthenticated) {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <LoginScreen
+          sessionNotice={authNotice}
+          onLoginSuccess={(user) => {
+            setAuthNotice(null);
+            setCurrentUser(user);
+            setIsAuthenticated(true);
+            reloadData();
+          }}
+          onOpenInstaller={handleReopenInstaller}
+        />
+      </Suspense>
+    );
+  }
+
+  // 4. Main SAV.IO Authenticated Dashboard
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
+      {/* Top Bar Navigation: Only Toggle, Logo, Company name, Client display, Profile */}
+      <Header
+        isMenuOpen={isMenuOpen}
+        onToggleMenu={handleToggleMenu}
+        currentUser={currentUser}
+        onSwitchUser={handleSwitchUser}
+        onOpenWebAuthn={() => setShowWebAuthnModal(true)}
+        onLogout={handleLogout}
+        onReopenInstaller={handleReopenInstaller}
+        onOpenCustomerDisplay={() => setIsCustomerDisplay(true)}
+        onNavigateTab={handleTabChange}
+      />
+
+      {/* Main Workspace Layout with Collapsible Left Menu */}
+      <div className="flex-1 flex w-full">
+        {/* Left Navigation Menu (Collapsible) */}
+        <Sidebar
+          isOpen={isMenuOpen}
+          onClose={handleToggleMenu}
+          currentTab={currentTab}
+          onTabChange={handleTabChange}
+          currentUser={currentUser}
+          onNewTicket={() => setShowIntakeModal(true)}
+        />
+
+        {/* Main Viewport Container */}
+        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <Suspense fallback={<PageLoadingSkeleton />}>
+        {currentTab === 'dashboard' && (
+          <FinancialDashboardView
+            currentUser={currentUser}
+            onNavigateTab={handleTabChange}
+          />
+        )}
+
+        {currentTab === 'tickets' && (
+          <TicketsView
+            tickets={tickets}
+            onSelectTicket={(t) => setSelectedTicketDetail(t)}
+            onOpenReceipt={(t) => setSelectedTicketReceipt(t)}
+            onOpenDevis={(t) => setSelectedTicketDevis(t)}
+            onOpenTiime={(t) => setSelectedTicketTiime(t)}
+            onNewTicket={() => setShowIntakeModal(true)}
+          />
+        )}
+
+        {currentTab === 'inventory' && (
+          <InventoryView onStockUpdated={reloadData} />
+        )}
+
+        {currentTab === 'pos' && (
+          <POSCaisseView onSaleCompleted={reloadData} />
+        )}
+
+        {['invoices', 'devis', 'credit_notes', 'agenda', 'interventions', 'warranties', 'police_register'].includes(currentTab) && (
+          <OperationsHubView
+            currentUser={currentUser}
+            onDataUpdated={reloadData}
+            activeSection={currentTab as any}
+            onNavigateSection={(sec) => handleTabChange(sec)}
+            onSelectTicket={(t) => {
+              setSelectedTicketDetail(t);
+              setCurrentTab('tickets');
+            }}
+          />
+        )}
+
+        {currentTab === 'clients' && currentUser.role === 'admin' && (
+          <ClientsView
+            clients={clients}
+            tickets={tickets}
+            onClientUpdated={reloadData}
+            onSelectTicket={(t) => setSelectedTicketDetail(t)}
+          />
+        )}
+
+        {currentTab === 'accounting' && (
+          <AccountingTiimeView
+            tickets={tickets}
+            onOpenTiimeModal={(t) => setSelectedTicketTiime(t)}
+            onDataUpdated={reloadData}
+          />
+        )}
+
+        {currentTab === 'database' && currentUser.role === 'admin' && (
+          <DatabaseManagerView onReopenInstaller={handleReopenInstaller} />
+        )}
+
+        {currentTab === 'modules' && currentUser.role === 'admin' && (
+          <ModulesView onModulesUpdated={reloadData} />
+        )}
+
+        {currentTab === 'settings' && (
+          <SettingsView
+            currentUser={currentUser}
+            onUserDataUpdated={reloadData}
+          />
+        )}
+
+        {['clients', 'database', 'modules'].includes(currentTab) && currentUser.role !== 'admin' && (
+          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 shadow-sm space-y-3">
+            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <Shield className="w-6 h-6" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900">Accès Restreint Administrateur</h2>
+            <p className="text-xs text-slate-500">
+              Cette section (Fichier Clients & RGPD, Base de Données SQL, Modules) est accessible uniquement avec un compte Administrateur.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCurrentTab('tickets')}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold"
+            >
+              Retour à l'Atelier SAV
+            </button>
+          </div>
+        )}
+        </Suspense>
+      </main>
+      </div>
+
+      {/* Modals */}
+      <Suspense fallback={null}>
+      {showIntakeModal && (
+        <IntakeModal
+          onClose={() => setShowIntakeModal(false)}
+          onTicketCreated={handleTicketCreated}
+        />
+      )}
+
+      {selectedTicketDetail && (
+        <TicketDetailModal
+          ticket={selectedTicketDetail}
+          onClose={() => setSelectedTicketDetail(null)}
+          onUpdate={handleTicketUpdated}
+          onOpenReceipt={() => setSelectedTicketReceipt(selectedTicketDetail)}
+          onOpenDevis={() => setSelectedTicketDevis(selectedTicketDetail)}
+          onOpenTiime={() => setSelectedTicketTiime(selectedTicketDetail)}
+        />
+      )}
+
+      {selectedTicketReceipt && (
+        <ThermalReceiptModal
+          ticket={selectedTicketReceipt}
+          onClose={() => setSelectedTicketReceipt(null)}
+        />
+      )}
+
+      {selectedTicketDevis && (
+        <DevisSignatureModal
+          ticket={selectedTicketDevis}
+          onClose={() => setSelectedTicketDevis(null)}
+          onDevisSigned={(updated) => {
+            reloadData();
+            setSelectedTicketDevis(updated);
+          }}
+        />
+      )}
+
+      {selectedTicketTiime && (
+        <TiimeInvoiceModal
+          ticket={selectedTicketTiime}
+          onClose={() => setSelectedTicketTiime(null)}
+          onInvoiceCreated={(updated) => {
+            reloadData();
+            setSelectedTicketTiime(updated);
+            if (selectedTicketDetail && selectedTicketDetail.id === updated.id) {
+              setSelectedTicketDetail(updated);
+            }
+          }}
+          onNavigateToInvoices={() => {
+            setSelectedTicketTiime(null);
+            setSelectedTicketDetail(null);
+            handleTabChange('invoices');
+          }}
+          onNavigateToSync={() => {
+            setSelectedTicketTiime(null);
+            setSelectedTicketDetail(null);
+            handleTabChange('accounting');
+          }}
+        />
+      )}
+
+      {showWebAuthnModal && (
+        <WebAuthnModal
+          user={currentUser}
+          onClose={() => setShowWebAuthnModal(false)}
+        />
+      )}
+      </Suspense>
+    </div>
+  );
+}

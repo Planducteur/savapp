@@ -1,0 +1,21 @@
+{
+  "id": "mod_indy",
+  "technicalName": "savio_indy",
+  "name": "Connecteur Indy (Comptabilité & TVA)",
+  "version": "1.4.0",
+  "description": "Synchronisation post-facturation de vos factures Factur-X / impots.gouv.fr vers votre espace comptable Indy.",
+  "author": "SAV.IO Core Team",
+  "category": "accounting",
+  "enabled": false,
+  "isCore": true,
+  "hooks": ["actionInvoiceIssued", "displayDashboardAccounting"],
+  "config": {
+    "provider": "indy",
+    "label": "Indy",
+    "apiUrl": "https://api.indy.fr/v1",
+    "companyId": "",
+    "apiKey": "",
+    "autoSyncOnPayment": false,
+    "sandbox": false
+  }
+}
