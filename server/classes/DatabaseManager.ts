@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import path from 'path';
+import fs from 'fs';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { Request, Response, NextFunction } from 'express';
-import { validatePrefix } from '../config/constants';
+import { CONFIG_DIR, validatePrefix } from '../config/constants';
 import { hashPassword, verifyAuthToken, extractClientIp } from './SecurityGuard';
 import { safeJsonParse } from './ZipUtils';
 import { logger } from './Logger';
@@ -1420,14 +1422,54 @@ export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'recept
 }
 
 export async function autoConnectFromEnv() {
+  const configFile = path.join(CONFIG_DIR, 'settings.inc.php');
+  try {
+    if (fs.existsSync(configFile)) {
+      const content = fs.readFileSync(configFile, 'utf8');
+      const getDef = (name: string): string => {
+        const match =
+          content.match(new RegExp(`define\\('${name}',\\s*['"]([^'"]+)['"]\\)`, 'i')) ||
+          content.match(new RegExp(`define\\("${name}",\\s*['"]([^'"]+)['"]\\)`, 'i')) ||
+          content.match(new RegExp(`define\\('${name}',\\s*([0-9]+)\\)`, 'i'));
+        return match ? match[1] : '';
+      };
+      const dbServer = getDef('_DB_SERVER_');
+      const dbPort = parseInt(getDef('_DB_PORT_'), 10) || 3306;
+      const dbName = getDef('_DB_NAME_');
+      const dbUser = getDef('_DB_USER_');
+      const dbPass = getDef('_DB_PASSWD_');
+      const dbPrefix = getDef('_DB_PREFIX_') || 'sav_';
+
+      if (dbServer && dbName && dbUser) {
+        currentDbConfig = {
+          ...currentDbConfig,
+          engine: dbServer.includes('supabase') || dbPort === 5432 ? 'postgresql' : 'mysql',
+          host: dbServer,
+          port: dbPort,
+          database: dbName,
+          user: dbUser,
+          password: dbPass,
+          prefix: dbPrefix,
+          ssl: dbServer.includes('supabase') ? true : currentDbConfig.ssl,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Failed to read /config/settings.inc.php:', err);
+  }
+
   if (currentDbConfig.host && currentDbConfig.database && currentDbConfig.user) {
-    const res = await testDatabaseConnection(currentDbConfig);
-    if (res.success) {
-      currentDbConfig.connected = true;
-      currentDbConfig.engine = res.engine as SqlDialect;
-      currentDbConfig.version = res.version;
-      currentDbConfig.lastConnectedAt = new Date().toISOString();
-      logger.sql('INFO', 'DB_AUTOCONNECT', `Auto-connected to ${res.engine} (${currentDbConfig.host}/${currentDbConfig.database})`);
+    try {
+      const res = await testDatabaseConnection(currentDbConfig);
+      if (res.success) {
+        currentDbConfig.connected = true;
+        currentDbConfig.engine = res.engine as SqlDialect;
+        currentDbConfig.version = res.version;
+        currentDbConfig.lastConnectedAt = new Date().toISOString();
+        logger.sql('INFO', 'DB_AUTOCONNECT', `Auto-connected to ${res.engine} (${currentDbConfig.host}/${currentDbConfig.database}) via settings.inc.php`);
+      }
+    } catch (err) {
+      console.warn('[SAV.IO] Auto-connect test failed:', err);
     }
   }
 }
