@@ -3190,25 +3190,30 @@ ${taxSummaryXml}
     URL.revokeObjectURL(url);
   }
 
-  async exportProjectAsZip(): Promise<{ success: boolean; message?: string }> {
+  async exportProjectAsZip(target: 'shared' | 'source' = 'shared'): Promise<{ success: boolean; message?: string }> {
     try {
-      const resp = await httpClient.request('/api/v1/project/export-zip');
+      const resp = await httpClient.request(`/api/v1/project/export-zip?target=${target}`);
       if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        return { success: false, message: errData.message || 'Impossible de générer le package projet .zip.' };
+        const errData = (await httpClient.safeParseJson<any>(resp)) || {};
+        return { success: false, message: errData.message || 'Impossible de compiler et générer le package .zip.' };
       }
+      const disp = resp.headers.get('content-disposition') || '';
+      const fnMatch = disp.match(/filename="?([^";]+)"?/i);
+      const downloadName =
+        fnMatch?.[1] ||
+        `savio-${target === 'shared' ? 'mutualise-compile' : 'prestashop-core'}-${new Date().toISOString().slice(0, 10)}.zip`;
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `savio-prestashop-core-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.download = downloadName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       return { success: true };
     } catch (err: any) {
-      return { success: false, message: err?.message || 'Erreur export ZIP projet.' };
+      return { success: false, message: err?.message || 'Erreur lors de la compilation/export ZIP.' };
     }
   }
 

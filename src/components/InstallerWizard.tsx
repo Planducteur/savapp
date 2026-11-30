@@ -231,17 +231,17 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
   const handleExportProjectZip = async () => {
     setProjectZipBusy(true);
     setProjectZipStatus(null);
-    const res = await api.exportProjectAsZip();
+    const res = await api.exportProjectAsZip('shared');
     setProjectZipBusy(false);
     if (!res.success) {
       setProjectZipStatus({
         type: 'error',
-        message: res.message || 'Impossible d’exporter le package projet .zip.',
+        message: res.message || 'Impossible de compiler et exporter le package .zip mutualisé.',
       });
     } else {
       setProjectZipStatus({
         type: 'success',
-        message: 'Archive complète du projet (.zip) téléchargée.',
+        message: 'Build compilé (HTML/JS/CSS + PHP + .htaccess, sans .tsx) téléchargé pour hébergement mutualisé.',
       });
     }
   };
@@ -614,10 +614,10 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                       <FolderArchive className="w-4 h-4 text-blue-400 shrink-0" />
                       <div>
                         <div className="font-semibold text-white">
-                          Package Projet Complet (.zip) — Distribution PrestaShop
+                          Build Compilé Mutualisé (.zip) — Zéro .tsx requis
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Importez un package <code className="font-mono text-slate-300">savio-*.zip</code> pour installer ses modules & manifestes, ou téléchargez le projet complet.
+                          Compile le frontend en HTML/JS/CSS (<code className="font-mono text-slate-300">/dist</code> + <code className="font-mono text-slate-300">/assets</code>) avec PHP &amp; <code className="font-mono text-slate-300">.htaccess</code> pour OVH / Hostinger / cPanel, ou importez un <code className="font-mono text-slate-300">.zip</code>.
                         </div>
                       </div>
                     </div>
@@ -630,7 +630,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Exporter Projet (.zip)</span>
+                        <span>{projectZipBusy ? 'Compilation...' : 'Compiler & Exporter (.zip)'}</span>
                       </button>
                       <button
                         type="button"
@@ -652,6 +652,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         </span>
                         <span className="font-mono text-[10px] text-blue-400">
                           {projectInspection.totalFiles} fichiers · {projectInspection.modulesFound.length} module(s)
+                          {projectInspection.hasCompiledDist ? ' · Build HTML/JS/CSS' : ''}
                           {projectInspection.hasPhpInstaller ? ' · /install/ PHP' : ''}
                           {projectInspection.hasPhpApi ? ' · /api/index.php' : ''}
                         </span>

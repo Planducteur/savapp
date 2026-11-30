@@ -100,12 +100,208 @@ function savio_php_require_mutation_auth(string $rootDir, array $cfg, bool $admi
     }
 }
 
+function savio_php_get_session(string $rootDir): ?array {
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (!str_starts_with($authHeader, 'Bearer ')) return null;
+    $token = trim(substr($authHeader, 7));
+    return $token !== '' ? savio_verify_bearer_token($rootDir, $token) : null;
+}
+
+function savio_php_require_csrf(string $rootDir, ?array $session = null): void {
+    $csrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if ($csrf === '' || !savio_verify_csrf_token_php($rootDir, $csrf, $session)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'code' => 'CSRF_INVALID', 'message' => 'Jeton CSRF invalide ou expiré.']);
+        exit;
+    }
+}
+
 $action = (string)($_GET['action'] ?? 'health');
+$route = trim((string)($_GET['route'] ?? ''), '/');
 $rawBody = (string)file_get_contents('php://input');
 $body = json_decode($rawBody, true);
 if (!is_array($body)) $body = [];
 
 try {
+    if ($route !== '') {
+        $session = savio_php_get_session($rootDir);
+        switch ($route) {
+            case 'auth/csrf':
+                $subj = ($session && !empty($session['sub'])) ? ('usr:' . $session['sub']) : 'same-origin';
+                echo json_encode(['success' => true, 'csrfToken' => savio_issue_csrf_token($rootDir, $subj)]);
+                exit;
+
+            case 'auth/session':
+                $authRequired = false;
+                if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
+                    try {
+                        $pdo = savio_get_pdo($cfg);
+                        $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
+                        $authRequired = $cnt > 0;
+                    } catch (Throwable $ignored) {
+                    }
+                }
+                $subj = ($session && !empty($session['sub'])) ? ('usr:' . $session['sub']) : 'same-origin';
+                echo json_encode([
+                    'authenticated' => is_array($session),
+                    'authRequired' => $authRequired,
+                    'user' => $session,
+                    'csrfToken' => savio_issue_csrf_token($rootDir, $subj),
+                ]);
+                exit;
+
+            case 'auth/login':
+                savio_rate_limit_check($rootDir, 'php_auth_login', 10, 300);
+                savio_php_require_csrf($rootDir, $session);
+                $email = strtolower(trim((string)($body['email'] ?? '')));
+                $password = (string)($body['password'] ?? '');
+                if ($email === '' || $password === '') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Email et mot de passe requis.']);
+                    exit;
+                }
+                $pdo = savio_get_pdo($cfg);
+                $stmt = $pdo->prepare("SELECT `id_user`, `name`, `email`, `password_hash`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa` FROM `{$DB_PREFIX}users` WHERE LOWER(`email`) = ? LIMIT 1");
+                $stmt->execute([$email]);
+                $row = $stmt->fetch();
+                if (!$row || empty($row['password_hash']) || !password_verify($password, (string)$row['password_hash'])) {
+                    savio_log($rootDir, 'security', 'WARN', 'PHP_LOGIN_FAILED', "Échec de connexion pour {$email}");
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'message' => 'Email ou mot de passe incorrect.']);
+                    exit;
+                }
+                $user = [
+                    'id' => $row['id_user'],
+                    'name' => $row['name'],
+                    'email' => $row['email'],
+                    'role' => $row['role'],
+                    'title' => $row['title'] ?? '',
+                    'phone' => $row['phone'] ?? '',
+                    'hasPasskey' => (bool)$row['has_passkey'],
+                    'has2FA' => (bool)$row['has_totp_2fa'],
+                ];
+                $token = savio_issue_bearer_token($rootDir, $user);
+                $csrf = savio_issue_csrf_token($rootDir, 'usr:' . $user['id']);
+                echo json_encode(['success' => true, 'user' => $user, 'token' => $token, 'csrfToken' => $csrf]);
+                exit;
+
+            case 'database/status':
+                $isAdmin = $session && (($session['role'] ?? '') === 'admin');
+                $configured = ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '');
+                if (!$configured) {
+                    echo json_encode(['connected' => false, 'configured' => false, 'hasUsers' => false]);
+                    exit;
+                }
+                try {
+                    $pdo = savio_get_pdo($cfg);
+                    $uCount = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
+                    if (!$isAdmin) {
+                        echo json_encode(['connected' => true, 'configured' => true, 'hasUsers' => $uCount > 0]);
+                        exit;
+                    }
+                    $ver = (string)($pdo->query('SELECT VERSION() as v')->fetch()['v'] ?? 'MySQL');
+                    echo json_encode([
+                        'connected' => true,
+                        'configured' => true,
+                        'engine' => 'mariadb',
+                        'host' => $DB_HOST,
+                        'port' => $DB_PORT,
+                        'database' => $DB_NAME,
+                        'user' => $DB_USER,
+                        'prefix' => $DB_PREFIX,
+                        'version' => $ver,
+                        'hasUsers' => $uCount > 0,
+                    ]);
+                } catch (Throwable $e) {
+                    echo json_encode(['connected' => false, 'configured' => true, 'hasUsers' => false]);
+                }
+                exit;
+
+            case 'database/pull':
+                savio_php_require_mutation_auth($rootDir, $cfg, false);
+                $pdo = savio_get_pdo($cfg);
+                $users = [];
+                foreach ($pdo->query("SELECT `id_user`, `name`, `email`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users`")->fetchAll() as $u) {
+                    $users[] = [
+                        'id' => $u['id_user'],
+                        'name' => $u['name'],
+                        'email' => $u['email'],
+                        'role' => $u['role'],
+                        'title' => $u['title'] ?? '',
+                        'phone' => $u['phone'] ?? '',
+                        'hasPasskey' => (bool)$u['has_passkey'],
+                        'has2FA' => (bool)$u['has_totp_2fa'],
+                        'createdAt' => $u['created_at'] ?? '',
+                    ];
+                }
+                $clients = [];
+                foreach ($pdo->query("SELECT * FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC")->fetchAll() as $c) {
+                    $clients[] = [
+                        'id' => $c['id_client'],
+                        'civility' => $c['civility'] ?? 'M.',
+                        'firstName' => $c['firstname'] ?? '',
+                        'lastName' => $c['lastname'] ?? '',
+                        'email' => $c['email'] ?? '',
+                        'phone' => $c['phone'] ?? '',
+                        'address' => $c['address'] ?? '',
+                        'siret' => $c['siret'] ?? null,
+                        'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
+                        'anonymized' => (bool)($c['is_anonymized'] ?? false),
+                        'createdAt' => $c['created_at'] ?? '',
+                    ];
+                }
+                $tickets = [];
+                foreach ($pdo->query("SELECT `payload_json` FROM `{$DB_PREFIX}tickets`")->fetchAll() as $t) {
+                    $dec = json_decode((string)$t['payload_json'], true);
+                    if (is_array($dec)) $tickets[] = $dec;
+                }
+                $invoices = [];
+                foreach ($pdo->query("SELECT `payload_json` FROM `{$DB_PREFIX}invoices`")->fetchAll() as $inv) {
+                    $dec = json_decode((string)$inv['payload_json'], true);
+                    if (is_array($dec)) $invoices[] = $dec;
+                }
+                $inventory = $pdo->query("SELECT `id_part` as `id`, `name`, `sku`, `category`, `stock_qty` as `stockQty`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory`")->fetchAll();
+                $modules = savio_read_modules_from_disk($modulesDir);
+                $cfgRows = $pdo->query("SELECT `name`, `value` FROM `{$DB_PREFIX}configuration`")->fetchAll();
+                $shopInfo = null;
+                foreach ($cfgRows as $cr) {
+                    if ($cr['name'] === 'SAV_SHOP_INFO_JSON') {
+                        $shopInfo = json_decode((string)$cr['value'], true);
+                    }
+                }
+                echo json_encode([
+                    'success' => true,
+                    'data' => [
+                        'users' => $users,
+                        'clients' => $clients,
+                        'tickets' => $tickets,
+                        'invoices' => $invoices,
+                        'inventory' => $inventory,
+                        'modules' => $modules,
+                        'shopInfo' => $shopInfo,
+                    ],
+                ]);
+                exit;
+
+            case 'modules':
+                echo json_encode(['success' => true, 'modules' => savio_read_modules_from_disk($modulesDir)]);
+                exit;
+
+            case 'system/architecture':
+                echo json_encode([
+                    'architecture' => 'prestashop-php-compiled',
+                    'runtime' => 'PHP ' . PHP_VERSION,
+                    'compiledFrontend' => file_exists($rootDir . '/dist/index.html') || file_exists($rootDir . '/index.html'),
+                    'directories' => [
+                        'install' => ['path' => '/install', 'exists' => is_dir($installDir), 'locked' => file_exists($installDir . '/install.lock')],
+                        'modules' => ['path' => '/modules', 'exists' => is_dir($modulesDir)],
+                        'api' => ['path' => '/api/index.php', 'exists' => true],
+                    ],
+                ]);
+                exit;
+        }
+    }
+
     switch ($action) {
         case 'health':
             echo json_encode([

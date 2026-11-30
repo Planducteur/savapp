@@ -8,6 +8,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import AdmZip from 'adm-zip';
 import multer from 'multer';
+import { build as viteBuild } from 'vite';
 import { Express, Request, Response } from 'express';
 import {
   INSTALL_DIR,
@@ -60,6 +61,29 @@ const zipRateLimiter = createRateLimiter({
   maxRequests: 15,
   blockDurationMs: 5 * 60 * 1000,
 });
+
+let activeViteBuildPromise: Promise<void> | null = null;
+
+async function ensureCompiledSharedDist(): Promise<string> {
+  const distDir = path.resolve(ROOT_DIR, 'dist');
+  if (!activeViteBuildPromise) {
+    activeViteBuildPromise = viteBuild({
+      configFile: path.resolve(ROOT_DIR, 'vite.config.ts'),
+      base: './',
+      build: {
+        outDir: distDir,
+        emptyOutDir: true,
+      },
+      logLevel: 'silent',
+    })
+      .then(() => undefined)
+      .finally(() => {
+        activeViteBuildPromise = null;
+      });
+  }
+  await activeViteBuildPromise;
+  return distDir;
+}
 
 export function registerModulesAndProjectRoutes(app: Express) {
   app.get('/api/v1/modules', async (req: Request, res: Response) => {
@@ -408,32 +432,53 @@ export function registerModulesAndProjectRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/project/export-zip', requireAuthIfDbUsersExistOptional, requireRole(['admin']), (_req: Request, res: Response) => {
+  app.get('/api/v1/project/export-zip', requireAuthIfDbUsersExistOptional, requireRole(['admin']), async (req: Request, res: Response) => {
     try {
+      const target = String(req.query?.target || 'shared') === 'source' ? 'source' : 'shared';
+      const distDir = await ensureCompiledSharedDist();
+
       const zip = new AdmZip();
-      const rootFiles = [
-        'package.json',
-        'tsconfig.json',
-        'vite.config.ts',
-        'index.html',
-        'index.php',
-        '.htaccess',
-        'metadata.json',
-        '.env.example',
-        '.gitignore',
-        'server.ts',
-      ];
-      for (const fileName of rootFiles) {
+
+      // Compiled production frontend (pure HTML/JS/CSS, zero .tsx required on shared hosting)
+      if (fs.existsSync(distDir)) {
+        addDirectoryToZip(zip, distDir, 'dist');
+        const distIndexHtml = path.join(distDir, 'index.html');
+        if (fs.existsSync(distIndexHtml)) {
+          zip.addFile('index.html', fs.readFileSync(distIndexHtml));
+        }
+        const distAssetsDir = path.join(distDir, 'assets');
+        if (fs.existsSync(distAssetsDir)) {
+          addDirectoryToZip(zip, distAssetsDir, 'assets');
+        }
+      }
+
+      const phpRootFiles = ['index.php', '.htaccess', 'metadata.json', '.env.example'];
+      for (const fileName of phpRootFiles) {
         const abs = path.resolve(ROOT_DIR, fileName);
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
           zip.addLocalFile(abs, '');
         }
       }
 
-      for (const dirName of ['src', 'server', 'classes', 'public', 'modules', 'install', 'api', 'var', 'config']) {
+      for (const dirName of ['classes', 'public', 'modules', 'install', 'api', 'var', 'config']) {
         const absDir = path.resolve(ROOT_DIR, dirName);
         if (fs.existsSync(absDir)) {
           addDirectoryToZip(zip, absDir, dirName);
+        }
+      }
+
+      if (target === 'source') {
+        for (const srcFile of ['package.json', 'tsconfig.json', 'vite.config.ts', 'server.ts', '.gitignore']) {
+          const abs = path.resolve(ROOT_DIR, srcFile);
+          if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+            zip.addLocalFile(abs, '');
+          }
+        }
+        for (const srcDir of ['src', 'server']) {
+          const absDir = path.resolve(ROOT_DIR, srcDir);
+          if (fs.existsSync(absDir)) {
+            addDirectoryToZip(zip, absDir, srcDir);
+          }
         }
       }
 
@@ -447,8 +492,10 @@ export function registerModulesAndProjectRoutes(app: Express) {
         name: baseManifest.name || 'SAV.IO Enterprise',
         version: baseManifest.version || '2.7.0',
         architecture: 'prestashop-modular',
+        buildTarget: target,
+        compiledFrontend: true,
         exportedAt: new Date().toISOString(),
-        directories: ['/install', '/var/unpack/modules', '/var/unpack/project', '/var/cache', '/var/logs', '/modules', '/api', '/classes', '/config'],
+        directories: ['/dist', '/assets', '/install', '/var/unpack/modules', '/var/unpack/project', '/var/cache', '/var/logs', '/modules', '/api', '/classes', '/config'],
         modulesCount: fsModules.length,
         modules: fsModules.map((m) => ({
           id: m.id,
@@ -459,33 +506,41 @@ export function registerModulesAndProjectRoutes(app: Express) {
         })),
       };
 
-      const installGuide = `SAV.IO Enterprise — Package d'Installation (Architecture type PrestaShop)
+      const installGuide = `SAV.IO Enterprise — Build Compilé Prêt pour Hébergement Mutualisé (PHP / Apache)
 Version : ${projectMeta.version}
-Exporté le : ${projectMeta.exportedAt}
+Cible   : ${target === 'shared' ? 'Hébergement Mutualisé PHP 8+ (Build HTML/JS/CSS déjà compilé, zéro .tsx)' : 'Complet (Compilé + Sources TSX/TS)'}
+Exporté : ${projectMeta.exportedAt}
 
-1) INSTALLATION SUR HÉBERGEMENT PHP / APACHE / OVH / HOSTINGER :
-   - Déposez cette archive dans www/ ou public_html/ (.htaccess + index.php + /classes/ + /install/ + /api/ + /var/ + /modules/ + /config/).
-   - Ouvrez /install/index.php ou /install/Install_SAVIO.html dans votre navigateur.
-   - L'installeur vérifie PHP >= 8.0, ZipArchive, PDO MySQL, exécute /install/sql/schema.sql, génère /config/settings.inc.php et crée /install/install.lock.
+1) DÉPLOIEMENT DIRECT SUR HÉBERGEUR MUTUALISÉ (OVH, HOSTINGER, O2SWITCH, IONOS, CPANEL) :
+   - Décompressez cette archive dans /www/ ou /public_html/ (ou un sous-dossier /savio/).
+   - Les fichiers frontend sont DÉJÀ COMPILÉS en HTML/JS/CSS dans /dist/, /assets/ et /index.html (aucun Node.js ni .tsx requis !).
+   - Ouvrez https://votre-domaine.fr/ (index.php redirige automatiquement vers /install/index.php).
+   - Renseignez votre base MySQL/MariaDB et votre compte administrateur :
+     /install/index.php crée les tables SQL, génère /config/settings.inc.php et crée /install/install.lock.
+   - Les appels /api/v1/* sont routés automatiquement vers /api/index.php via .htaccess.
 
-2) INSTALLATION SUR SERVEUR NODE.JS / VPS / DOCKER :
-   - Décompressez l'archive .zip -> npm install && npm run build && npm start (port 3000)
-
-3) CACHE & SÉCURITÉ :
-   - /var/cache/ (cache applicatif), /var/logs/ (journaux rotatifs), .htaccess (protection des répertoires et compression HTTP).
+2) SÉCURITÉ & CACHE (/var/, /config/, .htaccess) :
+   - .htaccess bloque l'accès direct à /config/, /var/, /classes/, /install/sql/ et active la compression Gzip.
 `;
 
       zip.addFile('savio-project.json', Buffer.from(JSON.stringify(projectMeta, null, 2), 'utf8'));
       zip.addFile('INSTALL.txt', Buffer.from(installGuide, 'utf8'));
 
       const zipBuf = zip.toBuffer();
-      const filename = `savio-prestashop-core-v${String(projectMeta.version).replace(/[^a-zA-Z0-9._-]/g, '')}.zip`;
+      const safeVer = String(projectMeta.version).replace(/[^a-zA-Z0-9._-]/g, '');
+      const filename =
+        target === 'shared'
+          ? `savio-mutualise-compile-v${safeVer}.zip`
+          : `savio-prestashop-core-v${safeVer}.zip`;
+      logger.info('PROJECT_ZIP_EXPORTED', `Archive projet exportée (${filename}, mode=${target})`, {
+        ip: extractClientIp(req),
+      });
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', zipBuf.length);
       res.send(zipBuf);
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lors de la création du ZIP projet.' });
+      res.status(500).json({ success: false, message: err?.message || 'Erreur lors de la compilation et création du ZIP projet.' });
     }
   });
 
@@ -532,14 +587,17 @@ Exporté le : ${projectMeta.exportedAt}
       const hasPackageJson = normalizedPaths.includes('package.json');
       const hasServerTs = normalizedPaths.includes('server.ts');
       const hasSrcDir = normalizedPaths.some((p) => p.startsWith('src/'));
+      const hasCompiledDist =
+        normalizedPaths.includes('dist/index.html') ||
+        normalizedPaths.some((p) => p.startsWith('assets/') && p.endsWith('.js'));
       const hasInstallManifest = normalizedPaths.includes('install/savio-manifest.json') || Boolean(projectMeta);
       const hasDataSnapshot = normalizedPaths.includes('savio-state.json') || normalizedPaths.includes('backup/savio-backup.json');
       const hasPhpApi = normalizedPaths.includes('api/index.php') || normalizedPaths.includes('public/savio_api.php');
       const hasPhpInstaller = normalizedPaths.includes('install/index.php') || normalizedPaths.includes('index.php');
 
-      if (!hasPackageJson && !hasInstallManifest && !hasPhpInstaller && !hasPhpApi && !normalizedPaths.some((p) => p.startsWith('modules/'))) {
+      if (!hasPackageJson && !hasCompiledDist && !hasInstallManifest && !hasPhpInstaller && !hasPhpApi && !normalizedPaths.some((p) => p.startsWith('modules/'))) {
         throw new Error(
-          'Archive non reconnue comme un package SAV.IO valide (package.json, savio-project.json, install/index.php ou dossier modules/ requis).'
+          'Archive non reconnue comme un package SAV.IO valide (dist/index.html, savio-project.json, install/index.php ou dossier modules/ requis).'
         );
       }
 
@@ -573,6 +631,7 @@ Exporté le : ${projectMeta.exportedAt}
           hasPackageJson,
           hasServerTs,
           hasSrcDir,
+          hasCompiledDist,
           hasInstallManifest,
           hasDataSnapshot,
           hasPhpApi,

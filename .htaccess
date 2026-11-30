@@ -3,6 +3,7 @@
 # ============================================================================
 
 Options -Indexes -MultiViews
+DirectoryIndex index.php index.html
 
 # 1. En-têtes de sécurité HTTP
 <IfModule mod_headers.c>
@@ -15,11 +16,16 @@ Options -Indexes -MultiViews
     Header unset X-Powered-By
 </IfModule>
 
-# 2. Protection stricte des répertoires et fichiers sensibles
+# 2. Protection stricte des répertoires sensibles et routage API PHP (/api/v1/* -> /api/index.php)
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^(config|var|server|classes|src|node_modules)/ - [F,L]
     RewriteRule ^install/(sql|install\.lock|savio-manifest\.json) - [F,L]
+
+    # Route compilée des appels SPA /api/v1/* vers /api/index.php sur hébergement mutualisé
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^api/v1/(.*)$ api/index.php?route=$1 [QSA,L]
 </IfModule>
 
 <FilesMatch "^(\.env.*|package\.json|package-lock\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|install\.lock|settings\.inc\.php|core-checksums\.json)$">

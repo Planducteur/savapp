@@ -147,17 +147,17 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
 
   const handleExportProjectZip = async () => {
     setProjectZipBusy(true);
-    const res = await api.exportProjectAsZip();
+    const res = await api.exportProjectAsZip('shared');
     setProjectZipBusy(false);
     if (!res.success) {
       setRestoreMessage({
         type: 'error',
-        text: res.message || 'Impossible de générer le package projet .zip.',
+        text: res.message || 'Impossible de compiler et générer le package .zip mutualisé.',
       });
     } else {
       setRestoreMessage({
         type: 'success',
-        text: 'Archive complète SAV.IO (.zip) téléchargée avec /index.php, /install/, /var/unpack/, /modules/ et /api/index.php (architecture type PrestaShop).',
+        text: 'Build compilé (HTML/JS/CSS sans .tsx) téléchargé avec /index.php, /install/, /modules/, /api/index.php et .htaccess prêt pour hébergeur mutualisé.',
       });
     }
   };

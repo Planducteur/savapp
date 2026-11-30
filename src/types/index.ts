@@ -390,6 +390,7 @@ export interface ProjectZipInspection {
   hasPackageJson: boolean;
   hasServerTs: boolean;
   hasSrcDir: boolean;
+  hasCompiledDist?: boolean;
   hasInstallManifest: boolean;
   hasDataSnapshot: boolean;
   hasPhpApi?: boolean;

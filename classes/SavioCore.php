@@ -189,6 +189,69 @@ function savio_resolve_php_secret(string $rootDir): string {
     return '';
 }
 
+function savio_issue_bearer_token(string $rootDir, array $user): string {
+    $secret = savio_resolve_php_secret($rootDir);
+    if ($secret === '') {
+        throw new RuntimeException('Clé de signature _SAVIO_SECRET_ non configurée.');
+    }
+    $nowMs = (int)(microtime(true) * 1000);
+    $payloadArr = [
+        'sub' => (string)($user['id'] ?? ''),
+        'email' => (string)($user['email'] ?? ''),
+        'role' => (string)($user['role'] ?? 'technician'),
+        'iat' => $nowMs,
+        'exp' => $nowMs + (7 * 24 * 60 * 60 * 1000),
+    ];
+    $payloadB64 = rtrim(strtr(base64_encode((string)json_encode($payloadArr)), '+/', '-_'), '=');
+    $sigRaw = hash_hmac('sha256', $payloadB64, $secret, true);
+    $sigB64 = rtrim(strtr(base64_encode($sigRaw), '+/', '-_'), '=');
+    return $payloadB64 . '.' . $sigB64;
+}
+
+function savio_issue_csrf_token(string $rootDir, string $subject = 'same-origin'): string {
+    $secret = savio_resolve_php_secret($rootDir);
+    if ($secret === '') {
+        $secret = hash('sha256', __DIR__ . '|' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    }
+    $ts = (string)(int)(microtime(true) * 1000);
+    $nonce = bin2hex(random_bytes(8));
+    $mode = str_starts_with($subject, 'usr:') ? 'u' : 's';
+    $eff = $mode === 's' ? 'same-origin' : $subject;
+    $body = "{$ts}.{$nonce}.{$mode}";
+    $sigRaw = hash_hmac('sha256', "{$eff}:{$body}", $secret, true);
+    $sig = rtrim(strtr(base64_encode($sigRaw), '+/', '-_'), '=');
+    return "{$body}.{$sig}";
+}
+
+function savio_verify_csrf_token_php(string $rootDir, string $token, ?array $session = null): bool {
+    $parts = explode('.', trim($token));
+    if (count($parts) !== 4) return false;
+    [$tsStr, $nonce, $mode, $sig] = $parts;
+    $ts = (float)$tsStr;
+    if ($ts <= 0 || ((microtime(true) * 1000) - $ts) > (12 * 60 * 60 * 1000)) return false;
+    $secret = savio_resolve_php_secret($rootDir);
+    if ($secret === '') {
+        $secret = hash('sha256', __DIR__ . '|' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    }
+    if ($mode === 'u') {
+        if (!$session || empty($session['sub'])) return false;
+        $eff = 'usr:' . $session['sub'];
+    } elseif ($mode === 's') {
+        $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+        $host = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
+        if ($origin !== '' && $host !== '') {
+            $originHost = strtolower((string)parse_url($origin, PHP_URL_HOST));
+            if ($originHost !== $host) return false;
+        }
+        $eff = 'same-origin';
+    } else {
+        return false;
+    }
+    $expectedRaw = hash_hmac('sha256', "{$eff}:{$tsStr}.{$nonce}.{$mode}", $secret, true);
+    $expected = rtrim(strtr(base64_encode($expectedRaw), '+/', '-_'), '=');
+    return hash_equals($expected, $sig);
+}
+
 function savio_verify_bearer_token(string $rootDir, string $token): ?array {
     $parts = explode('.', trim($token));
     if (count($parts) !== 2) return null;
