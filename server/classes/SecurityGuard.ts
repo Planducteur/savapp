@@ -220,6 +220,10 @@ interface RateBucket {
 const rateBuckets = new Map<string, RateBucket>();
 let totalBlockedCount = 0;
 
+export function resetRateLimiters(): void {
+  rateBuckets.clear();
+}
+
 export function createRateLimiter(opts: {
   name: string;
   windowMs: number;

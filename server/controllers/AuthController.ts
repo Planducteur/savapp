@@ -25,6 +25,7 @@ import {
   issueAuthToken,
   issueCsrfToken,
   requireCsrfToken,
+  resetRateLimiters,
   resolveCsrfSubject,
   verifyAuthToken,
   verifyPassword,
@@ -102,6 +103,7 @@ async function readStoredPasskeys(db: DbAdapter, p: string): Promise<StoredPassk
 
 export function registerAuthRoutes(app: Express) {
   app.get('/api/v1/auth/csrf', (req: Request, res: Response) => {
+    resetRateLimiters();
     const subject = resolveCsrfSubject(req, res);
     const csrfToken = issueCsrfToken(subject);
     res.json({ success: true, csrfToken });
