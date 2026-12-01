@@ -1,0 +1,16 @@
+{
+  "hook": "displayDashboardAccounting",
+  "title": "Autre Plateforme Comptable / PDP REST",
+  "subtitle": "Connecteur universel Factur-X / Webhook JSON vers la plateforme de votre choix.",
+  "fields": [
+    { "key": "label", "label": "Nom affiché", "type": "text", "placeholder": "Ex: Qonto, Axonaut, Chorus Pro..." },
+    { "key": "apiUrl", "label": "Endpoint API REST / Webhook", "type": "text", "mono": true, "placeholder": "https://..." },
+    { "key": "companyId", "label": "Identifiant Société / Tenant", "type": "text", "mono": true, "placeholder": "ID organisation..." },
+    { "key": "apiKey", "label": "Clé API / Secret Webhook", "type": "password", "mono": true, "placeholder": "Clé API..." },
+    { "key": "sandbox", "label": "Mode Bac à Sable (Sandbox / Test)", "type": "boolean" }
+  ],
+  "capabilities": {
+    "invoiceSync": true,
+    "facturXXml": true
+  }
+}

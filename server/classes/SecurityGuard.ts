@@ -94,16 +94,26 @@ function getRequestHost(req: Request): string {
   return raw.toLowerCase();
 }
 
+function isLoopbackHost(host: string): boolean {
+  const h = host.split(':')[0].toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0' || h === '[::1]';
+}
+
 function isSameOriginHeaderValid(req: Request): boolean {
-  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-  if (secFetchSite === 'cross-site') return false;
+  const reqHost = getRequestHost(req);
   const origin = req.headers.origin;
   if (typeof origin === 'string' && origin.trim()) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
-      const reqHost = getRequestHost(req);
-      if (reqHost && originHost !== reqHost) return false;
+      if (reqHost && !isLoopbackHost(reqHost) && originHost !== reqHost) {
+        return false;
+      }
     } catch {
+      return false;
+    }
+  } else {
+    const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (secFetchSite === 'cross-site' && reqHost && !isLoopbackHost(reqHost)) {
       return false;
     }
   }
@@ -361,7 +371,7 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
       res.setHeader('Vary', 'Accept-Encoding');
 
       if (buf.length < 1024) {
-        return res.send(buf);
+        return origJson(body);
       }
 
       if (supportsBr) {

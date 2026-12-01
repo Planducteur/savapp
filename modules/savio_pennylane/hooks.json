@@ -1,0 +1,13 @@
+{
+  "actionInvoiceIssued": {
+    "type": "accounting_sync",
+    "handler": "hookActionInvoiceIssued",
+    "message": "Connecteur Pennylane : facture EN 16931 préparée pour transmission PDP."
+  },
+  "displayDashboardAccounting": {
+    "type": "dashboard_widget",
+    "handler": "hookDisplayDashboardAccounting",
+    "template": "views/dashboard.json",
+    "message": "Panneau Pennylane injecté dans le squelette Facturation Électronique."
+  }
+}

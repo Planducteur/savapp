@@ -1,0 +1,16 @@
+{
+  "hook": "displayDashboardAccounting",
+  "title": "Connecteur Tiime (Synchro Factures)",
+  "subtitle": "Configuration et transmission des factures normalisées vers votre espace Tiime.",
+  "fields": [
+    { "key": "label", "label": "Nom affiché", "type": "text", "placeholder": "Nom de la plateforme..." },
+    { "key": "apiUrl", "label": "Endpoint API REST", "type": "text", "mono": true, "placeholder": "https://..." },
+    { "key": "companyId", "label": "Identifiant Société / Dossier", "type": "text", "mono": true, "placeholder": "ID entreprise / dossier..." },
+    { "key": "apiKey", "label": "Clé API / Token Secret", "type": "password", "mono": true, "placeholder": "Clé API..." },
+    { "key": "sandbox", "label": "Mode Bac à Sable (Sandbox / Test)", "type": "boolean" }
+  ],
+  "capabilities": {
+    "invoiceSync": true,
+    "facturXXml": true
+  }
+}

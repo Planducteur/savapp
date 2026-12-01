@@ -34,6 +34,7 @@ import {
   WarrantyItem,
   PoliceRegisterEntry,
   ShopPaymentMethod,
+  PaymentMethodFamily,
   StockType,
   StockCategoryDef,
   CatalogServiceItem,
@@ -44,6 +45,11 @@ import {
   ModuleZipInspection,
   ProjectZipInspection,
   SystemArchitectureInfo,
+  POSCartLineItem,
+  POSHeldCart,
+  CashDrawerMovement,
+  ModuleFileEntry,
+  ModuleDashboardSchema,
 } from '../types';
 import {
   INITIAL_CLIENTS,
@@ -93,6 +99,9 @@ const STORAGE_KEYS = {
   POLICE_REGISTER: 'savio_police_register',
   PENDING_SYNC: 'savio_pending_sync',
   HOOK_LOGS: 'savio_hook_logs',
+  POS_HELD_CARTS: 'savio_pos_held_carts',
+  POS_LAST_CLOSING_FLOAT: 'savio_pos_last_closing_float',
+  UNINSTALLED_MODULES: 'savio_uninstalled_modules',
 };
 
 export const DEFAULT_PAYMENT_METHODS: ShopPaymentMethod[] = [
@@ -437,6 +446,9 @@ class Store {
   policeRegister: PoliceRegisterEntry[];
   catalogServices: CatalogServiceItem[];
   hookLogs: HookExecutionLog[];
+  heldCarts: POSHeldCart[];
+  lastClosingFloat: number;
+  private uninstalledModuleIds: string[] = [];
   private authToken: string | null = null;
   private isHydratingFromDb = false;
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -447,7 +459,10 @@ class Store {
     this.clients = this.load(STORAGE_KEYS.CLIENTS, INITIAL_CLIENTS);
     this.inventory = this.load(STORAGE_KEYS.INVENTORY, INITIAL_INVENTORY);
     this.tickets = this.load(STORAGE_KEYS.TICKETS, INITIAL_TICKETS);
-    this.modules = this.load(STORAGE_KEYS.MODULES, INITIAL_MODULES);
+    this.uninstalledModuleIds = this.load(STORAGE_KEYS.UNINSTALLED_MODULES, [] as string[]);
+    this.modules = this.load(STORAGE_KEYS.MODULES, INITIAL_MODULES).filter(
+      (m) => !this.uninstalledModuleIds.includes(m.id)
+    );
     this.zReport = this.load(STORAGE_KEYS.Z_REPORT, INITIAL_Z_REPORT);
     this.auditLogs = this.load(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
     this.tiimeConfig = this.load(STORAGE_KEYS.TIIME_CONFIG, INITIAL_TIIME_CONFIG);
@@ -460,7 +475,7 @@ class Store {
     this.dbConfig = this.load(STORAGE_KEYS.DB_CONFIG, DEFAULT_DB_CONFIG);
     this.installed = this.load(STORAGE_KEYS.INSTALLED, false);
     this.authenticated = this.load(STORAGE_KEYS.IS_AUTHENTICATED, false);
-    this.authToken = null;
+    this.authToken = httpClient.getAuthToken();
     try {
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
     } catch {
@@ -476,6 +491,14 @@ class Store {
     this.policeRegister = this.load(STORAGE_KEYS.POLICE_REGISTER, INITIAL_POLICE_REGISTER);
     this.catalogServices = this.load(STORAGE_KEYS.CATALOG_SERVICES, INITIAL_CATALOG_SERVICES);
     this.hookLogs = this.load(STORAGE_KEYS.HOOK_LOGS, []);
+    this.heldCarts = this.load(STORAGE_KEYS.POS_HELD_CARTS, []);
+    const storedFloat = this.load<number>(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, 0);
+    this.lastClosingFloat =
+      storedFloat > 0
+        ? storedFloat
+        : this.zReport?.status === 'closed'
+        ? this.zReport.carryoverFloatNextSession ?? this.zReport.cashClosingActual ?? 0
+        : this.zReport?.previousClosingFloat ?? 0;
 
     this.purgeLegacyDemoSeedOnce();
     this.ensureDefaultModules();
@@ -483,16 +506,43 @@ class Store {
   }
 
   private ensureDefaultModules() {
+    const LEGACY_DEFAULT_URLS = new Set([
+      'https://api.tiime.fr/v2',
+      'https://api.indy.fr/v1',
+      'https://app.pennylane.com/api/external/v1',
+      'https://api.votre-plateforme.fr/v1/invoices',
+    ]);
     const existingById = new Map(this.modules.map((m) => [m.id, m]));
     let changed = false;
     for (const defMod of INITIAL_MODULES) {
+      if (this.uninstalledModuleIds.includes(defMod.id)) continue;
       const existing = existingById.get(defMod.id);
       if (!existing) {
         this.modules = [...this.modules, defMod];
         changed = true;
-      } else if (!existing.config || Object.keys(existing.config).length === 0) {
-        existing.config = { ...defMod.config };
-        changed = true;
+      } else {
+        if (existing.isCore !== defMod.isCore) {
+          existing.isCore = defMod.isCore;
+          changed = true;
+        }
+        if (!existing.config || Object.keys(existing.config).length === 0) {
+          existing.config = { ...defMod.config };
+          changed = true;
+        } else if (
+          existing.category === 'accounting' &&
+          !existing.enabled &&
+          !existing.config.apiKey &&
+          !existing.config.companyId &&
+          (LEGACY_DEFAULT_URLS.has(existing.config.apiUrl) ||
+            ['Tiime', 'Indy', 'Pennylane', 'Autre Plateforme / PDP'].includes(existing.config.label))
+        ) {
+          existing.config = {
+            ...existing.config,
+            label: '',
+            apiUrl: '',
+          };
+          changed = true;
+        }
       }
     }
     if (changed) {
@@ -720,6 +770,8 @@ class Store {
     this.saveRaw(STORAGE_KEYS.WARRANTIES, this.warranties);
     this.saveRaw(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
     this.saveRaw(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
+    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, this.lastClosingFloat);
   }
 
   private load<T>(key: string, defaultValue: T): T {
@@ -2870,99 +2922,612 @@ ${taxSummaryXml}
   }
 
   // --- POS Caisse Module ---
-  processPOSSale(
-    items: Array<{ item: InventoryItem; quantity: number }>,
-    paymentMethod: 'card' | 'cash' | 'transfer',
-    amountReceived?: number
-  ): POSSale {
-    let totalHT = 0;
-    let totalTTC = 0;
+  getPreviousClosingCashFloat(): number {
+    if (this.zReport?.status === 'closed') {
+      const val =
+        this.zReport.carryoverFloatNextSession ??
+        this.zReport.cashClosingActual ??
+        this.lastClosingFloat ??
+        0;
+      return Number(Math.max(0, val).toFixed(2));
+    }
+    return Number(
+      Math.max(0, this.lastClosingFloat || this.zReport?.previousClosingFloat || 0).toFixed(2)
+    );
+  }
 
-    const saleItems = items.map(({ item, quantity }) => {
-      const lineHT = item.sellPriceHT * quantity;
-      const lineTTC = item.sellPriceTTC * quantity;
-      totalHT += lineHT;
-      totalTTC += lineTTC;
+  openCashRegisterSession(openingFloat?: number): DailyZReport {
+    const previousFloat = this.getPreviousClosingCashFloat();
+    const startFloat = Number(
+      Math.max(
+        0,
+        openingFloat !== undefined && !Number.isNaN(openingFloat) ? openingFloat : previousFloat
+      ).toFixed(2)
+    );
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const seqSuffix = Date.now().toString(36).slice(-4).toUpperCase();
 
-      // Deduct boutique stock
-      this.inventory = this.inventory.map((inv) => {
-        if (inv.id === item.id) {
-          return { ...inv, quantity: Math.max(0, inv.quantity - quantity) };
-        }
-        return inv;
+    this.zReport = {
+      id: `z_${todayStr.replace(/-/g, '')}_${seqSuffix}`,
+      date: todayStr,
+      openedAt: new Date().toISOString(),
+      closedAt: '',
+      cashierName: this.currentUser?.name || 'Opérateur',
+      salesCount: 0,
+      totalHT: 0,
+      totalTVA: 0,
+      totalTTC: 0,
+      breakdownByPayment: {
+        card: 0,
+        cash: 0,
+        transfer: 0,
+        cheque: 0,
+        finance: 0,
+        other: 0,
+        voucher: 0,
+        avoir: 0,
+        byLabel: {},
+      },
+      tvaBreakdown: [],
+      cashOpeningDrawer: startFloat,
+      cashClosingExpected: startFloat,
+      cashClosingActual: 0,
+      discrepancy: 0,
+      status: 'open',
+      previousClosingFloat: previousFloat,
+      cashMovements: [],
+      cashInTotal: 0,
+      cashOutTotal: 0,
+      bankDepositsTotal: 0,
+      refundsTotal: 0,
+      sessionSales: [],
+    };
+    this.lastClosingFloat = startFloat;
+    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, startFloat);
+    this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.logAudit(
+      'OUVERTURE_CAISSE_POS',
+      'pos',
+      this.zReport.id,
+      `Ouverture de caisse avec fond initial de ${startFloat.toFixed(2)} € (reprise clôture précédente : ${previousFloat.toFixed(2)} €)`
+    );
+    return this.zReport;
+  }
+
+  addCashDrawerMovement(
+    type: 'in' | 'out' | 'bank_deposit',
+    amount: number,
+    reason: string
+  ): DailyZReport {
+    const cleanAmount = Number(Math.abs(amount).toFixed(2));
+    if (cleanAmount <= 0) {
+      throw new Error('Le montant du mouvement doit être supérieur à 0 €.');
+    }
+    const delta = type === 'in' ? cleanAmount : -cleanAmount;
+    const movement: CashDrawerMovement = {
+      id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      type,
+      amount: cleanAmount,
+      reason:
+        reason.trim() ||
+        (type === 'in'
+          ? 'Entrée espèces en caisse'
+          : type === 'bank_deposit'
+          ? 'Dépôt espèces en banque'
+          : 'Sortie espèces de caisse'),
+      authorName: this.currentUser?.name || 'Opérateur',
+    };
+
+    const nextExpected = Number((this.zReport.cashClosingExpected + delta).toFixed(2));
+    this.zReport = {
+      ...this.zReport,
+      cashClosingExpected: nextExpected,
+      cashInTotal:
+        type === 'in'
+          ? Number(((this.zReport.cashInTotal || 0) + cleanAmount).toFixed(2))
+          : this.zReport.cashInTotal || 0,
+      cashOutTotal:
+        type === 'out'
+          ? Number(((this.zReport.cashOutTotal || 0) + cleanAmount).toFixed(2))
+          : this.zReport.cashOutTotal || 0,
+      bankDepositsTotal:
+        type === 'bank_deposit'
+          ? Number(((this.zReport.bankDepositsTotal || 0) + cleanAmount).toFixed(2))
+          : this.zReport.bankDepositsTotal || 0,
+      cashMovements: [movement, ...(this.zReport.cashMovements || [])],
+    };
+
+    this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.logAudit(
+      type === 'bank_deposit' ? 'DEPOT_BANQUE_POS' : 'MOUVEMENT_CAISSE_POS',
+      'pos',
+      movement.id,
+      `${type === 'in' ? '+' : '-'}${cleanAmount.toFixed(2)} € (${movement.reason}) — Solde caisse attendu : ${nextExpected.toFixed(2)} €`
+    );
+    return this.zReport;
+  }
+
+  processPOSCheckout(payload: {
+    items: POSCartLineItem[];
+    paymentMethod: PaymentMethodFamily | 'voucher' | 'avoir';
+    paymentMethodId?: string;
+    paymentMethodLabel?: string;
+    amountReceived?: number;
+    clientId?: string;
+    clientName?: string;
+    discountPercent?: number;
+    creditNoteId?: string;
+    creditNoteCode?: string;
+    creditNoteAmountApplied?: number;
+    voucherCode?: string;
+    voucherAmountApplied?: number;
+  }): POSSale {
+    if (this.zReport.status === 'closed') {
+      throw new Error('La session de caisse est clôturée. Veuillez ouvrir une nouvelle session.');
+    }
+
+    let grossHT = 0;
+    let grossTTC = 0;
+    const tvaMap = new Map<number, { baseHT: number; amountTVA: number }>();
+
+    const saleItems = payload.items.map((line) => {
+      const lineHT = line.sellPriceHT * line.quantity;
+      const lineTTC = line.sellPriceTTC * line.quantity;
+      const lineTVA = lineTTC - lineHT;
+      grossHT += lineHT;
+      grossTTC += lineTTC;
+
+      const existingTva = tvaMap.get(line.tvaRate) || { baseHT: 0, amountTVA: 0 };
+      tvaMap.set(line.tvaRate, {
+        baseHT: Number((existingTva.baseHT + lineHT).toFixed(2)),
+        amountTVA: Number((existingTva.amountTVA + lineTVA).toFixed(2)),
       });
 
+      if (line.kind === 'stock') {
+        this.inventory = this.inventory.map((inv) => {
+          if (inv.id === line.id) {
+            return { ...inv, quantity: Math.max(0, inv.quantity - line.quantity) };
+          }
+          return inv;
+        });
+      }
+
+      let generatedVoucherCode: string | undefined;
+      if (line.kind === 'giftcard') {
+        const randPart = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const code = `GC-${new Date().getFullYear()}-${randPart}`;
+        const expiresAt = new Date();
+        expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+        this.createVoucher({
+          code,
+          issuedAt: new Date().toISOString(),
+          expiresAt: expiresAt.toISOString(),
+          clientId: payload.clientId,
+          clientName: line.voucherRecipient || payload.clientName || 'Client Comptoir',
+          initialAmount: Number(lineTTC.toFixed(2)),
+          remainingAmount: Number(lineTTC.toFixed(2)),
+          status: 'valid',
+          reason: `Bon d'achat généré en caisse (${lineTTC.toFixed(2)} €)`,
+          createdBy: this.currentUser?.name || 'Opérateur',
+        });
+        generatedVoucherCode = code;
+      }
+
       return {
-        itemId: item.id,
-        name: item.name,
-        sku: item.sku,
-        quantity,
-        unitPriceHT: item.sellPriceHT,
-        unitPriceTTC: item.sellPriceTTC,
-        tvaRate: item.tvaRate,
-        totalTTC: lineTTC,
+        itemId: line.id,
+        name: line.name,
+        sku: line.sku,
+        quantity: line.quantity,
+        unitPriceHT: Number(line.sellPriceHT.toFixed(2)),
+        unitPriceTTC: Number(line.sellPriceTTC.toFixed(2)),
+        tvaRate: line.tvaRate,
+        totalTTC: Number(lineTTC.toFixed(2)),
+        kind: line.kind,
+        generatedVoucherCode,
       };
     });
 
     this.save(STORAGE_KEYS.INVENTORY, this.inventory);
 
-    const totalTVA = totalTTC - totalHT;
-    const changeGiven = amountReceived && amountReceived > totalTTC ? amountReceived - totalTTC : 0;
+    const discountPercent = payload.discountPercent
+      ? Number(Math.min(100, Math.max(0, Number(payload.discountPercent))).toFixed(2))
+      : 0;
+    const discountFactor = 1 - discountPercent / 100;
+
+    const roundedGrossTTC = Number(grossTTC.toFixed(2));
+    const roundedTotalTTC =
+      discountPercent > 0
+        ? Number((roundedGrossTTC * discountFactor).toFixed(2))
+        : roundedGrossTTC;
+    const discountAmount =
+      discountPercent > 0
+        ? Number((roundedGrossTTC - roundedTotalTTC).toFixed(2))
+        : 0;
+    const roundedTotalHT =
+      discountPercent > 0
+        ? Number((grossHT * discountFactor).toFixed(2))
+        : Number(grossHT.toFixed(2));
+    const totalTVA = Number((roundedTotalTTC - roundedTotalHT).toFixed(2));
+
+    // Scale TVA map proportionally if percentage discount applied
+    if (discountPercent > 0) {
+      tvaMap.forEach((vals, rate) => {
+        tvaMap.set(rate, {
+          baseHT: Number((vals.baseHT * discountFactor).toFixed(2)),
+          amountTVA: Number((vals.amountTVA * discountFactor).toFixed(2)),
+        });
+      });
+    }
+
+    // Apply Credit Note (Avoir)
+    let creditNoteDiscount = 0;
+    let appliedCreditNoteCode: string | undefined;
+    if (payload.creditNoteId || payload.creditNoteCode) {
+      const normalizedCode = (payload.creditNoteCode || '').trim().toUpperCase();
+      const foundCn = this.creditNotes.find(
+        (c) =>
+          c.status === 'active' &&
+          c.remainingAmountTTC > 0 &&
+          ((payload.creditNoteId && c.id === payload.creditNoteId) ||
+            (normalizedCode && c.creditNumber.toUpperCase() === normalizedCode))
+      );
+      if (foundCn) {
+        const requested =
+          payload.creditNoteAmountApplied && payload.creditNoteAmountApplied > 0
+            ? payload.creditNoteAmountApplied
+            : foundCn.remainingAmountTTC;
+        creditNoteDiscount = Number(
+          Math.min(roundedTotalTTC, foundCn.remainingAmountTTC, requested).toFixed(2)
+        );
+        if (creditNoteDiscount > 0) {
+          this.useCreditNote(foundCn.id, creditNoteDiscount);
+          appliedCreditNoteCode = foundCn.creditNumber;
+        }
+      }
+    }
+
+    // Apply Voucher (Bon d'achat)
+    let voucherDiscount = 0;
+    let appliedVoucherCode: string | undefined;
+    const todayDateOnly = new Date().toISOString().slice(0, 10);
+    if (payload.voucherCode) {
+      const foundVoucher = this.vouchers.find(
+        (v) =>
+          v.code.toUpperCase() === payload.voucherCode!.trim().toUpperCase() &&
+          v.status === 'valid' &&
+          v.remainingAmount > 0 &&
+          (!v.expiresAt || v.expiresAt.slice(0, 10) >= todayDateOnly)
+      );
+      if (foundVoucher) {
+        const remainingToCover = Math.max(0, roundedTotalTTC - creditNoteDiscount);
+        const requested =
+          payload.voucherAmountApplied && payload.voucherAmountApplied > 0
+            ? payload.voucherAmountApplied
+            : foundVoucher.remainingAmount;
+        voucherDiscount = Number(
+          Math.min(remainingToCover, foundVoucher.remainingAmount, requested).toFixed(2)
+        );
+        if (voucherDiscount > 0) {
+          this.useVoucher(foundVoucher.id, voucherDiscount);
+          appliedVoucherCode = foundVoucher.code;
+        }
+      }
+    }
+
+    const netToPay = Number(
+      Math.max(0, roundedTotalTTC - creditNoteDiscount - voucherDiscount).toFixed(2)
+    );
+    const effectiveMethod: PaymentMethodFamily | 'voucher' | 'avoir' =
+      netToPay === 0
+        ? creditNoteDiscount > 0 && voucherDiscount === 0
+          ? 'avoir'
+          : voucherDiscount > 0
+          ? 'voucher'
+          : payload.paymentMethod
+        : payload.paymentMethod;
+    const effectiveLabel =
+      netToPay === 0
+        ? creditNoteDiscount > 0 && voucherDiscount > 0
+          ? "Avoir & Bon d'achat"
+          : creditNoteDiscount > 0
+          ? 'Avoir'
+          : voucherDiscount > 0
+          ? "Bon d'achat"
+          : 'Remise 100 %'
+        : payload.paymentMethodLabel ||
+          this.getPaymentMethods().find(
+            (m) => m.id === payload.paymentMethodId || m.family === payload.paymentMethod
+          )?.label ||
+          payload.paymentMethod.toUpperCase();
+
+    const changeGiven =
+      effectiveMethod === 'cash' && payload.amountReceived && payload.amountReceived > netToPay
+        ? Number((payload.amountReceived - netToPay).toFixed(2))
+        : 0;
+
     const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const saleNumber = `VTE-${todayStr}-${Math.floor(100 + Math.random() * 900)}`;
+    const seqNum = String(
+      (this.zReport.sessionSales?.length || this.zReport.salesCount || 0) + 1
+    ).padStart(3, '0');
+    const saleNumber = `VTE-${todayStr}-${seqNum}`;
 
     const sale: POSSale = {
-      id: `sale_${Date.now()}`,
+      id: `sale_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       saleNumber,
       timestamp: new Date().toISOString(),
-      cashierName: this.currentUser.name,
+      cashierName: this.currentUser?.name || 'Opérateur',
+      clientId: payload.clientId,
+      clientName: payload.clientName || 'Client Comptoir',
       items: saleItems,
-      totalHT: Number(totalHT.toFixed(2)),
-      totalTVA: Number(totalTVA.toFixed(2)),
-      totalTTC: Number(totalTTC.toFixed(2)),
-      paymentMethod,
-      amountReceived,
-      changeGiven: Number(changeGiven.toFixed(2)),
+      totalHT: roundedTotalHT,
+      totalTVA,
+      totalTTC: roundedTotalTTC,
+      discountPercent: discountPercent > 0 ? discountPercent : undefined,
+      discountAmount: discountAmount > 0 ? discountAmount : undefined,
+      creditNoteCode: appliedCreditNoteCode,
+      creditNoteDiscount: creditNoteDiscount > 0 ? creditNoteDiscount : undefined,
+      voucherCode: appliedVoucherCode,
+      voucherDiscount: voucherDiscount > 0 ? voucherDiscount : undefined,
+      paymentMethod: effectiveMethod,
+      paymentMethodId: netToPay === 0 ? undefined : payload.paymentMethodId,
+      paymentMethodLabel: effectiveLabel,
+      amountReceived: effectiveMethod === 'cash' ? payload.amountReceived : undefined,
+      changeGiven,
     };
 
-    // Update active Z-Report
+    // Merge TVA breakdown
+    const mergedTva = new Map<number, { baseHT: number; amountTVA: number }>();
+    for (const entry of this.zReport.tvaBreakdown || []) {
+      mergedTva.set(entry.rate, { baseHT: entry.baseHT, amountTVA: entry.amountTVA });
+    }
+    tvaMap.forEach((vals, rate) => {
+      const prev = mergedTva.get(rate) || { baseHT: 0, amountTVA: 0 };
+      mergedTva.set(rate, {
+        baseHT: Number((prev.baseHT + vals.baseHT).toFixed(2)),
+        amountTVA: Number((prev.amountTVA + vals.amountTVA).toFixed(2)),
+      });
+    });
+
+    const prevBreakdown = this.zReport.breakdownByPayment || {
+      card: 0,
+      cash: 0,
+      transfer: 0,
+      cheque: 0,
+      finance: 0,
+      other: 0,
+      voucher: 0,
+      avoir: 0,
+      byLabel: {},
+    };
+    const nextByLabel = { ...(prevBreakdown.byLabel || {}) };
+    const nextBreakdown = {
+      card: prevBreakdown.card || 0,
+      cash: prevBreakdown.cash || 0,
+      transfer: prevBreakdown.transfer || 0,
+      cheque: prevBreakdown.cheque || 0,
+      finance: prevBreakdown.finance || 0,
+      other: prevBreakdown.other || 0,
+      voucher: Number(((prevBreakdown.voucher || 0) + voucherDiscount).toFixed(2)),
+      avoir: Number(((prevBreakdown.avoir || 0) + creditNoteDiscount).toFixed(2)),
+      byLabel: nextByLabel,
+    };
+    if (
+      netToPay > 0 &&
+      sale.paymentMethod !== 'voucher' &&
+      sale.paymentMethod !== 'avoir'
+    ) {
+      nextBreakdown[sale.paymentMethod] = Number(
+        ((nextBreakdown[sale.paymentMethod] || 0) + netToPay).toFixed(2)
+      );
+      nextByLabel[effectiveLabel] = Number(
+        ((nextByLabel[effectiveLabel] || 0) + netToPay).toFixed(2)
+      );
+    }
+
     this.zReport = {
       ...this.zReport,
       salesCount: this.zReport.salesCount + 1,
-      totalHT: Number((this.zReport.totalHT + totalHT).toFixed(2)),
+      totalHT: Number((this.zReport.totalHT + roundedTotalHT).toFixed(2)),
       totalTVA: Number((this.zReport.totalTVA + totalTVA).toFixed(2)),
-      totalTTC: Number((this.zReport.totalTTC + totalTTC).toFixed(2)),
-      breakdownByPayment: {
-        ...this.zReport.breakdownByPayment,
-        [paymentMethod]: Number((this.zReport.breakdownByPayment[paymentMethod] + totalTTC).toFixed(2)),
-      },
+      totalTTC: Number((this.zReport.totalTTC + roundedTotalTTC).toFixed(2)),
+      breakdownByPayment: nextBreakdown,
+      tvaBreakdown: Array.from(mergedTva.entries()).map(([rate, vals]) => ({
+        rate,
+        baseHT: vals.baseHT,
+        amountTVA: vals.amountTVA,
+      })),
       cashClosingExpected:
-        paymentMethod === 'cash'
-          ? Number((this.zReport.cashClosingExpected + totalTTC).toFixed(2))
+        sale.paymentMethod === 'cash'
+          ? Number((this.zReport.cashClosingExpected + netToPay).toFixed(2))
           : this.zReport.cashClosingExpected,
+      sessionSales: [sale, ...(this.zReport.sessionSales || [])].slice(0, 150),
     };
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
 
-    this.logAudit('VENTE_CAISSE_POS', 'pos', sale.id, `Ticket ${sale.saleNumber} (${sale.totalTTC.toFixed(2)} € TTC réglé par ${paymentMethod.toUpperCase()})`);
-    this.dispatchHook('actionPosSaleCompleted', { saleNumber: sale.saleNumber, totalTTC: sale.totalTTC });
+    this.logAudit(
+      'VENTE_CAISSE_POS',
+      'pos',
+      sale.id,
+      `Ticket ${sale.saleNumber} (${sale.totalTTC.toFixed(2)} € TTC - ${sale.clientName} - ${effectiveLabel})`
+    );
+    this.dispatchHook('actionPosSaleCompleted', {
+      saleNumber: sale.saleNumber,
+      totalTTC: sale.totalTTC,
+    });
     return sale;
+  }
+
+  processPOSSale(
+    items: Array<{ item: InventoryItem; quantity: number }>,
+    paymentMethod: 'card' | 'cash' | 'transfer',
+    amountReceived?: number
+  ): POSSale {
+    const mapped: POSCartLineItem[] = items.map(({ item, quantity }) => ({
+      id: item.id,
+      name: item.name,
+      sku: item.sku,
+      sellPriceHT: item.sellPriceHT,
+      sellPriceTTC: item.sellPriceTTC,
+      tvaRate: item.tvaRate,
+      quantity,
+      kind: 'stock',
+      maxStock: item.quantity,
+    }));
+    return this.processPOSCheckout({
+      items: mapped,
+      paymentMethod,
+      amountReceived,
+    });
+  }
+
+  refundPOSSale(payload: {
+    saleId?: string;
+    amountTTC: number;
+    paymentMethod: PaymentMethodFamily;
+    paymentMethodLabel?: string;
+    reason: string;
+  }): { creditNote: CreditNote; zReport: DailyZReport } {
+    const cleanAmount = Number(Math.abs(payload.amountTTC).toFixed(2));
+    if (cleanAmount <= 0) {
+      throw new Error('Le montant du remboursement doit être supérieur à 0 €.');
+    }
+
+    const targetSale = payload.saleId
+      ? (this.zReport.sessionSales || []).find((s) => s.id === payload.saleId)
+      : undefined;
+
+    const creditRefundMethod: 'card' | 'cash' | 'transfer' | 'cheque' =
+      payload.paymentMethod === 'cash' ||
+      payload.paymentMethod === 'card' ||
+      payload.paymentMethod === 'transfer' ||
+      payload.paymentMethod === 'cheque'
+        ? payload.paymentMethod
+        : 'transfer';
+    const label = payload.paymentMethodLabel || payload.paymentMethod.toUpperCase();
+
+    const creditNote = this.createCreditNote({
+      date: new Date().toISOString(),
+      clientId: targetSale?.clientId,
+      clientName: targetSale?.clientName || 'Client Comptoir',
+      originalInvoiceNumber: targetSale?.saleNumber,
+      reason: payload.reason.trim() || 'Remboursement comptoir POS',
+      amountTTC: cleanAmount,
+      remainingAmountTTC: 0,
+      status: 'refunded',
+      refundMethod: creditRefundMethod,
+      notes: targetSale
+        ? `Remboursement ticket ${targetSale.saleNumber} (${label})`
+        : `Remboursement comptoir (${label})`,
+      createdBy: this.currentUser?.name || 'Opérateur',
+    });
+
+    const movement: CashDrawerMovement = {
+      id: `mov_ref_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'refund',
+      amount: cleanAmount,
+      reason: targetSale
+        ? `Remboursement ${targetSale.saleNumber} (${label}) — ${payload.reason}`
+        : `Remboursement caisse (${label}) — ${payload.reason}`,
+      authorName: this.currentUser?.name || 'Opérateur',
+    };
+
+    const updatedSales = (this.zReport.sessionSales || []).map((s) =>
+      s.id === payload.saleId
+        ? { ...s, refundedAmount: Number(((s.refundedAmount || 0) + cleanAmount).toFixed(2)) }
+        : s
+    );
+
+    const nextExpected =
+      payload.paymentMethod === 'cash'
+        ? Number((this.zReport.cashClosingExpected - cleanAmount).toFixed(2))
+        : this.zReport.cashClosingExpected;
+
+    this.zReport = {
+      ...this.zReport,
+      cashClosingExpected: nextExpected,
+      refundsTotal: Number(((this.zReport.refundsTotal || 0) + cleanAmount).toFixed(2)),
+      cashMovements: [movement, ...(this.zReport.cashMovements || [])],
+      sessionSales: updatedSales,
+    };
+    this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.logAudit(
+      'REMBOURSEMENT_CAISSE_POS',
+      'pos',
+      creditNote.id,
+      `Remboursement ${creditNote.creditNumber} : -${cleanAmount.toFixed(2)} € (${label})`
+    );
+    return { creditNote, zReport: this.zReport };
+  }
+
+  getHeldCarts(): POSHeldCart[] {
+    return this.heldCarts;
+  }
+
+  holdCart(payload: Omit<POSHeldCart, 'id' | 'createdAt' | 'cashierName'>): POSHeldCart {
+    const entry: POSHeldCart = {
+      ...payload,
+      id: `hold_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      cashierName: this.currentUser?.name || 'Opérateur',
+    };
+    this.heldCarts = [entry, ...this.heldCarts];
+    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
+    return entry;
+  }
+
+  deleteHeldCart(id: string): void {
+    this.heldCarts = this.heldCarts.filter((h) => h.id !== id);
+    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
   }
 
   getZReport() {
     return this.zReport;
   }
 
-  closeZReport(actualCashCount: number): DailyZReport {
-    const discrepancy = actualCashCount - this.zReport.cashClosingExpected;
+  closeZReport(actualCashCount: number, bankDepositAtClose = 0): DailyZReport {
+    const cleanActual = Number(Math.max(0, actualCashCount).toFixed(2));
+    const cleanBankDeposit = Number(Math.max(0, Math.min(cleanActual, bankDepositAtClose)).toFixed(2));
+    const discrepancy = Number((cleanActual - this.zReport.cashClosingExpected).toFixed(2));
+    const carryoverFloat = Number(Math.max(0, cleanActual - cleanBankDeposit).toFixed(2));
+
+    let nextMovements = [...(this.zReport.cashMovements || [])];
+    let nextBankDeposits = this.zReport.bankDepositsTotal || 0;
+    if (cleanBankDeposit > 0) {
+      nextMovements = [
+        {
+          id: `mov_close_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          type: 'bank_deposit',
+          amount: cleanBankDeposit,
+          reason: 'Dépôt banque lors de la clôture Z',
+          authorName: this.currentUser?.name || 'Opérateur',
+        },
+        ...nextMovements,
+      ];
+      nextBankDeposits = Number((nextBankDeposits + cleanBankDeposit).toFixed(2));
+    }
+
     this.zReport = {
       ...this.zReport,
       closedAt: new Date().toISOString(),
-      cashClosingActual: actualCashCount,
-      discrepancy: Number(discrepancy.toFixed(2)),
+      cashClosingActual: cleanActual,
+      discrepancy,
+      carryoverFloatNextSession: carryoverFloat,
+      bankDepositsTotal: nextBankDeposits,
+      cashMovements: nextMovements,
       status: 'closed',
     };
+    this.lastClosingFloat = carryoverFloat;
+    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, carryoverFloat);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
-    this.logAudit('CLOTURE_CAISSE_Z', 'pos', this.zReport.id, `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC} €, Écart caisse: ${discrepancy.toFixed(2)} €`);
+    this.logAudit(
+      'CLOTURE_CAISSE_Z',
+      'pos',
+      this.zReport.id,
+      `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC.toFixed(2)} €, Écart: ${discrepancy.toFixed(2)} €, Fond conservé pour prochaine ouverture: ${carryoverFloat.toFixed(2)} €`
+    );
     return this.zReport;
   }
 
@@ -3007,12 +3572,26 @@ ${taxSummaryXml}
     this.saveRaw(STORAGE_KEYS.HOOK_LOGS, this.hookLogs);
   }
 
+  private persistModulePatchRemote(moduleId: string, body: { enabled?: boolean; config?: Record<string, any> }) {
+    void httpClient
+      .request(`/api/v1/modules/${encodeURIComponent(moduleId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      })
+      .catch(() => {
+        // Offline / local fallback
+      });
+  }
+
   toggleModule(moduleId: string, forceEnabled?: boolean) {
     this.modules = this.modules.map((m) =>
       m.id === moduleId ? { ...m, enabled: forceEnabled !== undefined ? forceEnabled : !m.enabled } : m
     );
     this.save(STORAGE_KEYS.MODULES, this.modules);
     const mod = this.modules.find((m) => m.id === moduleId);
+    if (mod) {
+      this.persistModulePatchRemote(moduleId, { enabled: mod.enabled });
+    }
     this.logAudit('MODULE_STATUS_CHANGE', 'module', moduleId, `Module ${mod?.name} passé à ${mod?.enabled ? 'ACTIVÉ' : 'DÉSACTIVÉ'}`);
     return this.modules;
   }
@@ -3023,6 +3602,9 @@ ${taxSummaryXml}
     );
     this.save(STORAGE_KEYS.MODULES, this.modules);
     const mod = this.modules.find((m) => m.id === moduleId);
+    if (mod) {
+      this.persistModulePatchRemote(moduleId, { config: mod.config });
+    }
     if (moduleId === 'mod_tiime') {
       this.tiimeConfig = {
         ...this.tiimeConfig,
@@ -3042,26 +3624,87 @@ ${taxSummaryXml}
       const resp = await fetch('/api/v1/modules');
       const data = await resp.json();
       if (resp.ok && data.success && Array.isArray(data.modules)) {
-        const byId = new Map<string, SAVModule>(this.modules.map((m) => [m.id, m]));
+        const localById = new Map<string, SAVModule>(this.modules.map((m) => [m.id, m]));
+        const merged: SAVModule[] = [];
         for (const srvMod of data.modules as SAVModule[]) {
-          const existing = byId.get(srvMod.id);
+          const existing = localById.get(srvMod.id);
           if (!existing) {
-            byId.set(srvMod.id, srvMod);
+            merged.push(srvMod);
           } else {
-            byId.set(srvMod.id, {
+            merged.push({
               ...srvMod,
               enabled: existing.enabled,
               config: { ...(srvMod.config || {}), ...(existing.config || {}) },
             });
           }
         }
-        this.modules = Array.from(byId.values());
+        this.modules = merged;
+        const presentIds = new Set(merged.map((m) => m.id));
+        const newlyMissing = Array.from(localById.keys()).filter((id) => !presentIds.has(id));
+        if (newlyMissing.length > 0) {
+          this.uninstalledModuleIds = Array.from(new Set([...this.uninstalledModuleIds, ...newlyMissing]));
+          this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
+        }
         this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
       }
     } catch {
       // Fallback gracefully to local modules
     }
     return this.modules;
+  }
+
+  async getModuleFiles(
+    moduleId: string,
+    technicalName?: string
+  ): Promise<{ success: boolean; moduleDir?: string; files?: ModuleFileEntry[]; message?: string }> {
+    try {
+      const q = technicalName ? `?technicalName=${encodeURIComponent(technicalName)}` : '';
+      const resp = await httpClient.request(`/api/v1/modules/${encodeURIComponent(moduleId)}/files${q}`);
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        return { success: false, message: data.message || 'Impossible de lire les fichiers du module.' };
+      }
+      return { success: true, moduleDir: data.moduleDir, files: data.files || [] };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la lecture des fichiers du module.' };
+    }
+  }
+
+  async getHookWidgets(hookName: string): Promise<
+    Array<{
+      module: SAVModule;
+      dashboardView: ModuleDashboardSchema | null;
+    }>
+  > {
+    const activeModules = this.modules.filter(
+      (m) => m.enabled && Array.isArray(m.hooks) && m.hooks.includes(hookName)
+    );
+    if (activeModules.length === 0) return [];
+
+    try {
+      const activeIds = activeModules.map((m) => m.id).join(',');
+      const resp = await fetch(`/api/v1/hooks/${encodeURIComponent(hookName)}?activeIds=${encodeURIComponent(activeIds)}`);
+      const data = await resp.json();
+      if (resp.ok && data.success && Array.isArray(data.widgets)) {
+        const widgetById = new Map<string, any>(data.widgets.map((w: any) => [w.moduleId, w]));
+        return activeModules
+          .filter((m) => widgetById.has(m.id))
+          .map((m) => {
+            const w = widgetById.get(m.id);
+            return {
+              module: { ...m, dashboardView: w?.dashboardView || m.dashboardView },
+              dashboardView: (w?.dashboardView || m.dashboardView || null) as ModuleDashboardSchema | null,
+            };
+          });
+      }
+    } catch {
+      // Offline fallback using synced module metadata
+    }
+
+    return activeModules.map((m) => ({
+      module: m,
+      dashboardView: m.dashboardView || null,
+    }));
   }
 
   async inspectModuleZip(file: File): Promise<{ success: boolean; inspection?: ModuleZipInspection; message?: string }> {
@@ -3101,6 +3744,8 @@ ${taxSummaryXml}
         return { success: false, message: data.message || 'Impossible d\'installer le module .zip.' };
       }
       const installedMod: SAVModule = data.module;
+      this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => id !== installedMod.id);
+      this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       const exists = this.modules.some((m) => m.id === installedMod.id);
       this.modules = exists
         ? this.modules.map((m) => (m.id === installedMod.id ? installedMod : m))
@@ -3142,8 +3787,10 @@ ${taxSummaryXml}
         return { success: false, message: data.message || 'Impossible de désinstaller le module.' };
       }
       this.modules = this.modules.filter((m) => m.id !== moduleId);
+      this.uninstalledModuleIds = Array.from(new Set([...this.uninstalledModuleIds, moduleId]));
+      this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       this.save(STORAGE_KEYS.MODULES, this.modules);
-      this.logAudit('MODULE_ZIP_UNINSTALLED', 'module', moduleId, `Module ${target.name} désinstallé.`);
+      this.logAudit('MODULE_ZIP_UNINSTALLED', 'module', moduleId, `Module ${target.name} désinstallé et code supprimé de /modules/.`);
       return { success: true, message: data.message };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Erreur lors de la désinstallation.' };
@@ -3350,6 +3997,10 @@ ${taxSummaryXml}
       }
       if (data?.csrfToken) {
         httpClient.setCsrfToken(String(data.csrfToken));
+      }
+      if (data.authRequired && !data.authenticated) {
+        this.authToken = null;
+        httpClient.setAuthToken(null);
       }
       return {
         authenticated: Boolean(data.authenticated),
@@ -3965,7 +4616,15 @@ ${taxSummaryXml}
         this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
         if (d.shopInfo) this.shopInfo = d.shopInfo;
         if (d.tiimeConfig) this.tiimeConfig = d.tiimeConfig;
-        if (d.zReport) this.zReport = d.zReport;
+        if (d.zReport) {
+          this.zReport = d.zReport;
+          if (d.zReport.status === 'closed') {
+            this.lastClosingFloat =
+              d.zReport.carryoverFloatNextSession ?? d.zReport.cashClosingActual ?? this.lastClosingFloat;
+          } else if (typeof d.zReport.previousClosingFloat === 'number') {
+            this.lastClosingFloat = d.zReport.previousClosingFloat;
+          }
+        }
         if (d.catalogs) {
           if (Array.isArray(d.catalogs.deviceTaxonomy)) {
             this.saveRaw('savio_device_taxonomy', d.catalogs.deviceTaxonomy);
@@ -4095,6 +4754,8 @@ ${taxSummaryXml}
     this.policeRegister = [];
     this.auditLogs = [];
     this.catalogServices = [];
+    this.heldCarts = [];
+    this.lastClosingFloat = 0;
     this.zReport = { ...INITIAL_Z_REPORT };
     this.persistAllLocal();
     window.dispatchEvent(new CustomEvent('savio-db-synced'));

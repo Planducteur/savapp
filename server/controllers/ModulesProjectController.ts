@@ -126,7 +126,24 @@ export function registerModulesAndProjectRoutes(app: Express) {
       for (const m of fsModules) byId.set(m.id, m);
       for (const m of dbModules) {
         const existing = byId.get(m.id);
-        byId.set(m.id, existing ? { ...existing, ...m } : m);
+        if (!existing) continue;
+        const dbConfig = m.config && typeof m.config === 'object' ? m.config : {};
+        const mergedConfig = { ...(existing.config || {}), ...dbConfig };
+        if (
+          existing.category === 'accounting' &&
+          !m.enabled &&
+          !mergedConfig.apiKey &&
+          !mergedConfig.companyId
+        ) {
+          mergedConfig.label = existing.config?.label ?? '';
+          mergedConfig.apiUrl = existing.config?.apiUrl ?? '';
+        }
+        byId.set(m.id, {
+          ...m,
+          ...existing,
+          enabled: m.enabled !== undefined ? Boolean(m.enabled) : existing.enabled,
+          config: mergedConfig,
+        });
       }
       const list = Array.from(byId.values());
       const env = cacheManager.set('modules', 'all_modules', list, 120);
@@ -156,12 +173,22 @@ export function registerModulesAndProjectRoutes(app: Express) {
         config: { pointsPerEuro: 1, bonusOnFirstRepair: 25, webhookUrl: '', notifyOnInvoice: true },
       };
       const hooks = {
-        actionTicketCreated: { type: 'audit', message: 'Carte fidélité vérifiée et rattachée au nouveau dossier SAV.' },
-        actionInvoiceIssued: { type: 'notification', message: "Points fidélité calculés automatiquement suite à l'émission de la facture." },
+        actionTicketCreated: {
+          type: 'audit',
+          handler: 'hookActionTicketCreated',
+          message: 'Carte fidélité vérifiée et rattachée au nouveau dossier SAV.',
+        },
+        actionInvoiceIssued: {
+          type: 'notification',
+          handler: 'hookActionInvoiceIssued',
+          message: "Points fidélité calculés automatiquement suite à l'émission de la facture.",
+        },
       };
-      const readme = `# Module SAV.IO : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de SAV.IO (architecture type PrestaShop).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
+      const jsCode = `/**\n * Module PrestaShop-style : Fidélité Client & Relance Garantie (${techName})\n * @license Apache-2.0\n */\n\nexport class SavioLoyaltyBoosterModule {\n  constructor() {\n    this.name = '${techName}';\n    this.tab = 'notification';\n    this.version = '1.0.0';\n  }\n\n  install(registerHook) {\n    return (\n      registerHook('actionTicketCreated') &&\n      registerHook('actionTicketStatusChanged') &&\n      registerHook('actionInvoiceIssued') &&\n      registerHook('actionPosSaleCompleted')\n    );\n  }\n\n  uninstall() {\n    return true;\n  }\n\n  hookActionTicketCreated({ ticket }) {\n    return { ticketCode: ticket?.code || null, loyaltyReady: true };\n  }\n\n  hookActionInvoiceIssued({ invoice, config }) {\n    const rate = Number(config?.pointsPerEuro ?? 1);\n    const points = Math.floor(Number(invoice?.totalTTC ?? 0) * rate);\n    return { invoiceNumber: invoice?.invoiceNumber, pointsAwarded: points };\n  }\n}\n\nexport default SavioLoyaltyBoosterModule;\n`;
+      const readme = `# Module SAV.IO : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de SAV.IO (architecture type PrestaShop).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/${techName}.js\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
 
       zip.addFile(`${techName}/manifest.json`, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
+      zip.addFile(`${techName}/${techName}.js`, Buffer.from(jsCode, 'utf8'));
       zip.addFile(`${techName}/hooks.json`, Buffer.from(JSON.stringify(hooks, null, 2), 'utf8'));
       zip.addFile(`${techName}/README.md`, Buffer.from(readme, 'utf8'));
 
@@ -172,6 +199,215 @@ export function registerModulesAndProjectRoutes(app: Express) {
       res.send(zipBuf);
     } catch (err: any) {
       res.status(500).json({ success: false, message: err?.message || 'Erreur génération module exemple.' });
+    }
+  });
+
+  const collectModuleFilesRecursive = (
+    baseDir: string,
+    currentDir: string,
+    relPrefix = '',
+    out: Array<{ path: string; size: number; language: string; content: string; isBinary?: boolean }> = []
+  ) => {
+    const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (
+        entry.name === 'node_modules' ||
+        entry.name === '.git' ||
+        (entry.name.startsWith('.env') && entry.name !== '.env.example')
+      ) {
+        continue;
+      }
+      const abs = safeResolveUnder(baseDir, relPrefix ? `${relPrefix}/${entry.name}` : entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        collectModuleFilesRecursive(baseDir, abs, rel, out);
+      } else if (entry.isFile()) {
+        const stat = fs.statSync(abs);
+        const ext = path.extname(entry.name).toLowerCase();
+        const langMap: Record<string, string> = {
+          '.js': 'javascript',
+          '.mjs': 'javascript',
+          '.ts': 'typescript',
+          '.json': 'json',
+          '.php': 'php',
+          '.md': 'markdown',
+          '.html': 'html',
+          '.css': 'css',
+          '.xml': 'xml',
+          '.txt': 'text',
+        };
+        const isKnownText = Boolean(langMap[ext]);
+        if (!isKnownText || stat.size > 200 * 1024) {
+          out.push({
+            path: rel,
+            size: stat.size,
+            language: langMap[ext] || 'binary',
+            content: isKnownText
+              ? `/* Fichier trop volumineux pour l'aperçu (${stat.size} octets) */`
+              : `/* Fichier binaire (${stat.size} octets) */`,
+            isBinary: !isKnownText,
+          });
+        } else {
+          out.push({
+            path: rel,
+            size: stat.size,
+            language: langMap[ext] || 'text',
+            content: fs.readFileSync(abs, 'utf8'),
+            isBinary: false,
+          });
+        }
+      }
+    }
+    return out;
+  };
+
+  app.get(
+    '/api/v1/modules/:id/files',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    (req: Request, res: Response) => {
+      try {
+        const moduleId = String(req.params.id || '').trim();
+        const techQuery = String(req.query.technicalName || '').trim();
+        const fsModules = readFilesystemModules();
+        const matched = fsModules.find(
+          (m) => m.id === moduleId || (techQuery && m.technicalName === techQuery) || m.technicalName === moduleId
+        );
+        const techName = matched?.technicalName || (techQuery ? sanitizeTechnicalName(techQuery) : '');
+        if (!techName) {
+          res.status(404).json({ success: false, message: 'Dossier du module introuvable sur le disque.' });
+          return;
+        }
+        const targetDir = safeResolveUnder(MODULES_DIR, techName);
+        if (!fs.existsSync(targetDir)) {
+          res.status(404).json({ success: false, message: `Le répertoire /modules/${techName}/ n'existe pas (module supprimé ?).` });
+          return;
+        }
+        const files = collectModuleFilesRecursive(targetDir, targetDir);
+        res.json({
+          success: true,
+          moduleId: matched?.id || moduleId,
+          technicalName: techName,
+          moduleDir: `/modules/${techName}`,
+          files,
+        });
+      } catch (err: any) {
+        res.status(400).json({ success: false, message: err?.message || 'Impossible de lire les fichiers du module.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/v1/modules/:id',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const moduleId = String(req.params.id || '').trim();
+      if (!moduleId) {
+        res.status(400).json({ success: false, message: 'ID du module requis.' });
+        return;
+      }
+      let db: DbAdapter | null = null;
+      try {
+        const fsModules = readFilesystemModules();
+        const matched = fsModules.find((m) => m.id === moduleId || m.technicalName === moduleId);
+        if (!matched) {
+          res.status(404).json({ success: false, message: 'Module introuvable sur le disque.' });
+          return;
+        }
+        const techName = sanitizeTechnicalName(matched.technicalName || moduleId);
+        const manifestPath = safeResolveUnder(MODULES_DIR, path.join(techName, 'manifest.json'));
+        const currentManifest = fs.existsSync(manifestPath)
+          ? safeJsonParse<any>(fs.readFileSync(manifestPath, 'utf8'), matched)
+          : matched;
+
+        const nextEnabled =
+          req.body?.enabled !== undefined ? Boolean(req.body.enabled) : Boolean(currentManifest.enabled);
+        const nextConfig =
+          req.body?.config && typeof req.body.config === 'object' && !Array.isArray(req.body.config)
+            ? { ...(currentManifest.config || {}), ...req.body.config }
+            : currentManifest.config || {};
+
+        const updatedManifest = {
+          ...currentManifest,
+          enabled: nextEnabled,
+          config: nextConfig,
+        };
+        fs.writeFileSync(manifestPath, JSON.stringify(updatedManifest, null, 2), 'utf8');
+
+        const updatedModule = {
+          ...matched,
+          ...updatedManifest,
+          technicalName: techName,
+          installPath: `/modules/${techName}`,
+        };
+
+        if (currentDbConfig.connected) {
+          db = await openConnection(currentDbConfig);
+          const p = validatePrefix(currentDbConfig.prefix);
+          await ensureAllTables(db, p);
+          if (db.engine === 'postgresql') {
+            await db.query(
+              `INSERT INTO "${p}modules" ("id_module", "payload_json") VALUES ($1, $2) ON CONFLICT ("id_module") DO UPDATE SET "payload_json" = EXCLUDED."payload_json"`,
+              [updatedModule.id, JSON.stringify(updatedModule)]
+            );
+          } else {
+            await db.query(
+              `INSERT INTO \`${p}modules\` (\`id_module\`, \`payload_json\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`payload_json\` = VALUES(\`payload_json\`)`,
+              [updatedModule.id, JSON.stringify(updatedModule)]
+            );
+          }
+        }
+
+        cacheManager.invalidateNamespace('modules');
+        res.json({ success: true, module: updatedModule });
+      } catch (err: any) {
+        res.status(400).json({ success: false, message: err?.message || 'Impossible de mettre à jour le module.' });
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  );
+
+  app.get('/api/v1/hooks/:hookName', (req: Request, res: Response) => {
+    try {
+      const hookName = String(req.params.hookName || '').trim();
+      const activeIdsParam = String(req.query.activeIds || '').trim();
+      const explicitActiveIds = activeIdsParam
+        ? new Set(activeIdsParam.split(',').map((s) => s.trim()).filter(Boolean))
+        : null;
+
+      const fsModules = readFilesystemModules();
+      const activeForHook = fsModules.filter((m) => {
+        const isAttached = Array.isArray(m.hooks) && m.hooks.includes(hookName);
+        if (!isAttached) return false;
+        if (explicitActiveIds) return explicitActiveIds.has(m.id);
+        return Boolean(m.enabled);
+      });
+
+      const widgets = activeForHook.map((m) => ({
+        moduleId: m.id,
+        technicalName: m.technicalName,
+        name: m.name,
+        version: m.version,
+        description: m.description,
+        installPath: m.installPath,
+        config: m.config || {},
+        dashboardView: m.dashboardView || null,
+        hookAction: m.hookActions?.[hookName] || null,
+      }));
+
+      res.json({ success: true, hookName, widgets });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err?.message || 'Erreur lors de la résolution du hook.' });
     }
   });
 

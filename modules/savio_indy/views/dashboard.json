@@ -1,0 +1,16 @@
+{
+  "hook": "displayDashboardAccounting",
+  "title": "Connecteur Indy (Comptabilité & TVA)",
+  "subtitle": "Export et rapprochement des factures Factur-X vers votre comptabilité Indy.",
+  "fields": [
+    { "key": "label", "label": "Nom affiché", "type": "text", "placeholder": "Nom de la plateforme..." },
+    { "key": "apiUrl", "label": "Endpoint API REST", "type": "text", "mono": true, "placeholder": "https://..." },
+    { "key": "companyId", "label": "Identifiant Dossier Indy", "type": "text", "mono": true, "placeholder": "ID dossier..." },
+    { "key": "apiKey", "label": "Clé API Indy", "type": "password", "mono": true, "placeholder": "Clé API..." },
+    { "key": "sandbox", "label": "Mode Bac à Sable (Sandbox / Test)", "type": "boolean" }
+  ],
+  "capabilities": {
+    "invoiceSync": true,
+    "facturXXml": true
+  }
+}

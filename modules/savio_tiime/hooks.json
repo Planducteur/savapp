@@ -1,0 +1,18 @@
+{
+  "actionInvoiceIssued": {
+    "type": "accounting_sync",
+    "handler": "hookActionInvoiceIssued",
+    "message": "Connecteur Tiime : facture transmise au pipeline comptable."
+  },
+  "actionTicketClosed": {
+    "type": "audit",
+    "handler": "hookActionTicketClosed",
+    "message": "Connecteur Tiime : clôture dossier SAV vérifiée pour export comptable."
+  },
+  "displayDashboardAccounting": {
+    "type": "dashboard_widget",
+    "handler": "hookDisplayDashboardAccounting",
+    "template": "views/dashboard.json",
+    "message": "Panneau Tiime injecté dans le squelette Facturation Électronique."
+  }
+}

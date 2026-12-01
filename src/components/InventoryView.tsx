@@ -483,7 +483,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
           {/* Boutons Actions : Effacer Filtres */}
           <div className="md:col-span-1 flex items-center justify-end pt-4 md:pt-0">
-            {(selectedCategory !== 'all' || selectedBrand !== 'all' || selectedModel !== 'all' || searchQuery) ? (
+            {(selectedCategory !== 'all' || selectedBrand !== 'all' || selectedModel !== 'all' || searchQuery) && (
               <button
                 type="button"
                 onClick={handleResetFilters}
@@ -492,15 +492,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Effacer</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowManageModal(true)}
-                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors"
-                title="Gérer les référentiels"
-              >
-                <Layers className="w-4 h-4" />
               </button>
             )}
           </div>

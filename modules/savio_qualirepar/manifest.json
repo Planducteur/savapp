@@ -7,7 +7,7 @@
   "author": "Eco-Repair France",
   "category": "compliance",
   "enabled": false,
-  "isCore": true,
+  "isCore": false,
   "hooks": ["filterTicketTotal", "displayDevisSummary"],
   "config": {
     "partnerId": "",

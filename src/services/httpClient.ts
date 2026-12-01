@@ -80,19 +80,31 @@ class HttpClientService {
     }
   }
 
-  async ensureCsrfToken(forceRefresh = false): Promise<string | null> {
-    if (!forceRefresh && this.getCsrfToken()) {
-      return this.getCsrfToken();
+  async ensureCsrfToken(forceRefresh = false, skipAuth = false): Promise<string | null> {
+    const existing = this.getCsrfToken();
+    const existingMode = existing ? existing.split('.')[2] : null;
+    const hasBearer = Boolean(!skipAuth && this.getAuthToken());
+
+    if (!forceRefresh && existing) {
+      if (skipAuth && existingMode === 'u') {
+        // Need an anonymous/same-origin CSRF token when Authorization is intentionally skipped
+      } else if (hasBearer && existingMode && existingMode !== 'u') {
+        // Refresh to user-bound CSRF token when authenticated
+      } else {
+        return existing;
+      }
     }
-    if (this.csrfPromise && !forceRefresh) {
+    if (this.csrfPromise && !forceRefresh && !(skipAuth && existingMode === 'u')) {
       return this.csrfPromise;
     }
 
     this.csrfPromise = (async () => {
       try {
         const headers: Record<string, string> = {};
-        const token = this.getAuthToken();
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+        if (!skipAuth) {
+          const token = this.getAuthToken();
+          if (token) headers['Authorization'] = `Bearer ${token}`;
+        }
 
         const res = await fetch('/api/v1/auth/csrf', {
           method: 'GET',
@@ -119,6 +131,7 @@ class HttpClientService {
   async request(url: string, options: HttpClientOptions = {}): Promise<Response> {
     const method = (options.method || 'GET').toUpperCase();
     const headers = new Headers(options.headers || {});
+    const skipAuth = Boolean(options.skipAuth);
 
     const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const isBinary =
@@ -129,7 +142,7 @@ class HttpClientService {
       headers.set('Content-Type', 'application/json');
     }
 
-    if (!options.skipAuth) {
+    if (!skipAuth) {
       const token = this.getAuthToken();
       if (token && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${token}`);
@@ -137,9 +150,9 @@ class HttpClientService {
     }
 
     if (!options.skipCsrf && !SAFE_METHODS.has(method)) {
-      let csrf = this.getCsrfToken();
+      let csrf = await this.ensureCsrfToken(false, skipAuth);
       if (!csrf) {
-        csrf = await this.ensureCsrfToken();
+        csrf = await this.ensureCsrfToken(true, skipAuth);
       }
       if (csrf) {
         headers.set('X-CSRF-Token', csrf);
@@ -163,7 +176,7 @@ class HttpClientService {
         const cloned = res.clone();
         const errPayload = await this.safeParseJson<{ code?: string }>(cloned);
         if (errPayload?.code === 'CSRF_INVALID' || errPayload?.code === 'CSRF_MISSING') {
-          const freshCsrf = await this.ensureCsrfToken(true);
+          const freshCsrf = await this.ensureCsrfToken(true, skipAuth);
           if (freshCsrf) {
             headers.set('X-CSRF-Token', freshCsrf);
             return fetch(url, {

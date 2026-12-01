@@ -7,7 +7,7 @@
   "author": "Telecom Integrations",
   "category": "notification",
   "enabled": false,
-  "isCore": true,
+  "isCore": false,
   "hooks": ["actionTicketStatusChanged"],
   "config": {
     "senderName": "",

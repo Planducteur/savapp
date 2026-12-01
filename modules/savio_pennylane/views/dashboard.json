@@ -1,0 +1,16 @@
+{
+  "hook": "displayDashboardAccounting",
+  "title": "Connecteur Pennylane (API & PDP Agréée)",
+  "subtitle": "Transmission des factures Factur-X EN 16931 vers Pennylane et votre PDP agréée.",
+  "fields": [
+    { "key": "label", "label": "Nom affiché", "type": "text", "placeholder": "Nom de la plateforme..." },
+    { "key": "apiUrl", "label": "Endpoint API / PDP", "type": "text", "mono": true, "placeholder": "https://..." },
+    { "key": "companyId", "label": "Identifiant Société Pennylane", "type": "text", "mono": true, "placeholder": "ID société..." },
+    { "key": "apiKey", "label": "Bearer Token Pennylane", "type": "password", "mono": true, "placeholder": "Token API..." },
+    { "key": "sandbox", "label": "Mode Bac à Sable (Sandbox / Test)", "type": "boolean" }
+  ],
+  "capabilities": {
+    "invoiceSync": true,
+    "facturXXml": true
+  }
+}

@@ -112,10 +112,22 @@ export function readFilesystemModules(): any[] {
       const raw = fs.readFileSync(manifestPath, 'utf8');
       const parsed = JSON.parse(raw);
       if (parsed && parsed.id && parsed.name) {
+        let hookActions = parsed.hookActions;
+        const hooksJsonPath = safeResolveUnder(MODULES_DIR, path.join(d.name, 'hooks.json'));
+        if (!hookActions && fs.existsSync(hooksJsonPath)) {
+          hookActions = safeJsonParse(fs.readFileSync(hooksJsonPath, 'utf8'), undefined);
+        }
+        let dashboardView = parsed.dashboardView;
+        const dashboardJsonPath = safeResolveUnder(MODULES_DIR, path.join(d.name, 'views', 'dashboard.json'));
+        if (!dashboardView && fs.existsSync(dashboardJsonPath)) {
+          dashboardView = safeJsonParse(fs.readFileSync(dashboardJsonPath, 'utf8'), undefined);
+        }
         found.push({
           ...parsed,
           technicalName: parsed.technicalName || d.name,
           installPath: `/modules/${d.name}`,
+          ...(hookActions ? { hookActions } : {}),
+          ...(dashboardView ? { dashboardView } : {}),
         });
       }
     } catch {
@@ -198,6 +210,21 @@ export function parseModuleZipBuffer(buffer: Buffer) {
     }
   }
 
+  let dashboardView =
+    rawManifest.dashboardView && typeof rawManifest.dashboardView === 'object' ? rawManifest.dashboardView : undefined;
+  if (!dashboardView) {
+    const dashJsonEntry = fileEntries.find(
+      (e) => sanitizeZipRelPath(e.entryName) === `${rootPrefix}views/dashboard.json`
+    );
+    if (dashJsonEntry) {
+      try {
+        dashboardView = JSON.parse(dashJsonEntry.getData().toString('utf8'));
+      } catch {
+        // ignore optional malformed views/dashboard.json
+      }
+    }
+  }
+
   const moduleObj = {
     id: moduleId,
     technicalName,
@@ -210,6 +237,7 @@ export function parseModuleZipBuffer(buffer: Buffer) {
     hooks,
     config,
     hookActions,
+    ...(dashboardView ? { dashboardView } : {}),
     source: 'zip' as const,
     isCore: false,
     installedAt: new Date().toISOString(),

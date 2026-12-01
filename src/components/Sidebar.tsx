@@ -54,6 +54,7 @@ interface SidebarProps {
   onTabChange: (tab: DashboardTab) => void;
   currentUser: User;
   onNewTicket: () => void;
+  modulesRevision?: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -62,12 +63,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onTabChange,
   currentUser,
-  onNewTicket,
+  modulesRevision: _modulesRevision,
 }) => {
   if (!isOpen) return null;
 
   const isAdmin = currentUser.role === 'admin';
   const shopInfo = api.getShopInfo();
+  const activeSyncModules = api
+    .getModules()
+    .filter(
+      (m) =>
+        m.enabled &&
+        (m.category === 'accounting' || m.hooks.includes('displayDashboardAccounting'))
+    );
 
   // Group 1: Activités Principales
   const mainItems: Array<{
@@ -174,12 +182,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       adminOnly: true,
       badge: 'Admin',
     },
-    {
-      id: 'accounting',
-      label: 'Synchronisation',
-      description: 'Factures · Tiime, Indy, PDP',
-      icon: FileSpreadsheet,
-    },
+    ...(activeSyncModules.length > 0
+      ? [
+          {
+            id: 'accounting' as DashboardTab,
+            label: 'Synchronisation',
+            description: activeSyncModules
+              .map((m) => m.config?.label || m.name)
+              .join(', '),
+            icon: FileSpreadsheet,
+          },
+        ]
+      : []),
     {
       id: 'settings',
       label: 'Paramètres',

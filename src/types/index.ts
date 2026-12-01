@@ -276,6 +276,21 @@ export interface CatalogServiceItem {
   stockItemId?: string;
 }
 
+export type POSLineKind = 'stock' | 'service' | 'custom' | 'giftcard';
+
+export interface POSCartLineItem {
+  id: string;
+  name: string;
+  sku: string;
+  sellPriceHT: number;
+  sellPriceTTC: number;
+  tvaRate: number;
+  quantity: number;
+  kind: POSLineKind;
+  maxStock?: number;
+  voucherRecipient?: string;
+}
+
 export interface POSCartItem {
   item: InventoryItem;
   quantity: number;
@@ -290,6 +305,8 @@ export interface POSSale {
   saleNumber: string; // VTE-20261022-001
   timestamp: string;
   cashierName: string;
+  clientId?: string;
+  clientName?: string;
   items: Array<{
     itemId: string;
     name: string;
@@ -299,13 +316,43 @@ export interface POSSale {
     unitPriceTTC: number;
     tvaRate: number;
     totalTTC: number;
+    kind?: POSLineKind;
+    generatedVoucherCode?: string;
   }>;
   totalHT: number;
   totalTVA: number;
   totalTTC: number;
-  paymentMethod: 'card' | 'cash' | 'transfer';
+  discountPercent?: number;
+  discountAmount?: number;
+  creditNoteCode?: string;
+  creditNoteDiscount?: number;
+  voucherCode?: string;
+  voucherDiscount?: number;
+  paymentMethod: PaymentMethodFamily | 'voucher' | 'avoir';
+  paymentMethodId?: string;
+  paymentMethodLabel?: string;
   amountReceived?: number;
   changeGiven?: number;
+  refundedAmount?: number;
+}
+
+export interface CashDrawerMovement {
+  id: string;
+  timestamp: string;
+  type: 'in' | 'out' | 'bank_deposit' | 'refund';
+  amount: number;
+  reason: string;
+  authorName: string;
+}
+
+export interface POSHeldCart {
+  id: string;
+  createdAt: string;
+  cashierName: string;
+  clientId?: string;
+  clientName?: string;
+  note?: string;
+  items: POSCartLineItem[];
 }
 
 export interface DailyZReport {
@@ -322,6 +369,12 @@ export interface DailyZReport {
     card: number;
     cash: number;
     transfer: number;
+    cheque?: number;
+    finance?: number;
+    other?: number;
+    voucher?: number;
+    avoir?: number;
+    byLabel?: Record<string, number>;
   };
   tvaBreakdown: Array<{
     rate: number;
@@ -333,6 +386,14 @@ export interface DailyZReport {
   cashClosingActual: number;
   discrepancy: number;
   status: 'open' | 'closed';
+  previousClosingFloat?: number;
+  carryoverFloatNextSession?: number;
+  cashMovements?: CashDrawerMovement[];
+  cashInTotal?: number;
+  cashOutTotal?: number;
+  bankDepositsTotal?: number;
+  refundsTotal?: number;
+  sessionSales?: POSSale[];
 }
 
 export interface HookActionDefinition {
@@ -351,6 +412,33 @@ export interface HookExecutionLog {
   details: string;
 }
 
+export interface ModuleDashboardField {
+  key: string;
+  label: string;
+  type: 'text' | 'password' | 'boolean' | 'number';
+  placeholder?: string;
+  mono?: boolean;
+}
+
+export interface ModuleDashboardSchema {
+  hook: string;
+  title?: string;
+  subtitle?: string;
+  fields: ModuleDashboardField[];
+  capabilities?: {
+    invoiceSync?: boolean;
+    facturXXml?: boolean;
+  };
+}
+
+export interface ModuleFileEntry {
+  path: string;
+  size: number;
+  language: string;
+  content: string;
+  isBinary?: boolean;
+}
+
 export interface SAVModule {
   id: string;
   technicalName?: string;
@@ -367,6 +455,7 @@ export interface SAVModule {
   installedAt?: string;
   installPath?: string;
   hookActions?: Record<string, HookActionDefinition>;
+  dashboardView?: ModuleDashboardSchema;
 }
 
 export interface ModuleZipInspection {

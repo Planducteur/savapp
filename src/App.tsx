@@ -94,6 +94,7 @@ export default function App() {
   const [selectedTicketDevis, setSelectedTicketDevis] = useState<SAVTicket | null>(null);
   const [selectedTicketTiime, setSelectedTicketTiime] = useState<SAVTicket | null>(null);
   const [showWebAuthnModal, setShowWebAuthnModal] = useState(false);
+  const [modulesRevision, setModulesRevision] = useState(0);
 
   // Sync state helper
   const reloadData = () => {
@@ -101,6 +102,7 @@ export default function App() {
     setClients([...api.getClients()]);
     setInventory([...api.getInventory()]);
     setCurrentUser(api.getCurrentUser());
+    setModulesRevision((v) => v + 1);
   };
 
   const handleSwitchUser = (user: User) => {
@@ -167,6 +169,10 @@ export default function App() {
           reloadData();
         }
       }
+    });
+
+    api.syncModulesWithServer().then(() => {
+      setModulesRevision((v) => v + 1);
     });
 
     return () => {
@@ -280,6 +286,7 @@ export default function App() {
           onTabChange={handleTabChange}
           currentUser={currentUser}
           onNewTicket={() => setShowIntakeModal(true)}
+          modulesRevision={modulesRevision}
         />
 
         {/* Main Viewport Container */}

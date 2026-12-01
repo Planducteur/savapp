@@ -496,27 +496,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs"
-              title="Exporter le Journal des Ventes au format CSV (Excel / Pennylane / Cegid)"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-slate-600" />
-              <span>Export CSV Comptable</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => setShowPrintReportModal(true)}
-              className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
-              title="Générer et imprimer le Bilan Fiscal A4 pour l'expert-comptable"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Synthèse A4 Expert-Comptable</span>
-            </button>
-          </div>
         </div>
       </div>
 

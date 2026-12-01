@@ -1,0 +1,13 @@
+{
+  "actionInvoiceIssued": {
+    "type": "accounting_sync",
+    "handler": "hookActionInvoiceIssued",
+    "message": "Connecteur Indy : écriture de vente prête pour synchronisation comptable."
+  },
+  "displayDashboardAccounting": {
+    "type": "dashboard_widget",
+    "handler": "hookDisplayDashboardAccounting",
+    "template": "views/dashboard.json",
+    "message": "Panneau Indy injecté dans le squelette Facturation Électronique."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "actionInvoiceIssued": {
+    "type": "webhook",
+    "handler": "hookActionInvoiceIssued",
+    "message": "Connecteur REST générique : payload Factur-X prêt pour Webhook comptable."
+  },
+  "displayDashboardAccounting": {
+    "type": "dashboard_widget",
+    "handler": "hookDisplayDashboardAccounting",
+    "template": "views/dashboard.json",
+    "message": "Panneau Connecteur REST injecté dans le squelette Facturation Électronique."
+  }
+}

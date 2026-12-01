@@ -1,0 +1,12 @@
+{
+  "filterTicketTotal": {
+    "type": "price_filter",
+    "handler": "hookFilterTicketTotal",
+    "message": "Déduction automatique du bonus QualiRépar appliquée sur le total TTC."
+  },
+  "displayDevisSummary": {
+    "type": "ui_extension",
+    "handler": "hookDisplayDevisSummary",
+    "message": "Mention éco-organisme QualiRépar ajoutée au récapitulatif devis."
+  }
+}

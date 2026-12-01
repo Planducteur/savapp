@@ -1,0 +1,7 @@
+{
+  "actionTicketStatusChanged": {
+    "type": "notification",
+    "handler": "hookActionTicketStatusChanged",
+    "message": "Notification SMS déclenchée lors du changement d'état du dossier SAV."
+  }
+}
