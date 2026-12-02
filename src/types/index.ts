@@ -233,6 +233,20 @@ export interface StockCategoryDef {
   subCategories: string[];
 }
 
+export interface StockMovement {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemSku: string;
+  stockType: StockType;
+  reason: string;
+  quantityChange: number;
+  quantityAfter: number;
+  date: string;
+  author: string;
+  referenceId?: string;
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
@@ -827,6 +841,7 @@ export interface Voucher {
   remainingAmount: number;
   status: 'valid' | 'used' | 'expired';
   reason: string;
+  notes?: string;
   createdBy: string;
 }
 

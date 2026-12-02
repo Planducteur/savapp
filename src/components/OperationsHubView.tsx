@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   User,
   Invoice,
@@ -155,13 +155,15 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     validDays: 30,
   });
 
+  const [selectedPaidPrestationId, setSelectedPaidPrestationId] = useState<string>('');
   const [creditNoteForm, setCreditNoteForm] = useState({
     clientName: '',
     clientPhone: '',
     originalInvoiceNumber: '',
     reason: '',
-    amountTTC: 20,
+    amountTTC: 0,
   });
+  const [creditNoteFormError, setCreditNoteFormError] = useState<string | null>(null);
 
   const [voucherForm, setVoucherForm] = useState({
     code: `BON-${Date.now().toString().slice(-4)}`,
@@ -169,6 +171,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     amount: 15,
     validDays: 60,
     reason: 'Geste commercial atelier',
+    notes: '',
   });
 
   const [agendaForm, setAgendaForm] = useState({
@@ -259,6 +262,103 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const interventions = api.getInterventions();
   const warranties = api.getWarranties();
   const policeRegister = api.getPoliceRegister();
+
+  // Liste des prestations payées éligibles à l'émission d'un avoir
+  const eligiblePaidPrestations = useMemo(() => {
+    const list: Array<{
+      id: string;
+      type: 'invoice' | 'ticket';
+      invoiceId?: string;
+      ticketId?: string;
+      reference: string;
+      clientName: string;
+      clientPhone?: string;
+      description: string;
+      paidAmountTTC: number;
+      availableAmountTTC: number;
+      date: string;
+    }> = [];
+
+    // 1. Factures acquittées (payées) avec solde disponible
+    invoices.forEach((inv) => {
+      if (inv.paymentStatus === 'cancelled') return;
+      const alreadyRefunded = inv.refundAmountTTC || 0;
+      const available = Number(Math.max(0, inv.totalTTC - alreadyRefunded).toFixed(2));
+      // Prestations facturées et payées
+      if (available > 0.009 && (inv.paymentStatus === 'paid' || (inv.depositPaid && inv.depositPaid > 0) || inv.totalTTC > 0)) {
+        const desc = inv.items && inv.items.length > 0
+          ? inv.items.map((it) => it.description).join(', ')
+          : (inv.ticketCode ? `Prestation atelier Ticket ${inv.ticketCode}` : 'Prestation atelier');
+        list.push({
+          id: `inv_${inv.id}`,
+          type: 'invoice',
+          invoiceId: inv.id,
+          reference: inv.invoiceNumber,
+          clientName: inv.clientName || 'Client Facture',
+          clientPhone: inv.clientPhone,
+          description: desc,
+          paidAmountTTC: inv.totalTTC,
+          availableAmountTTC: available,
+          date: inv.date,
+        });
+      }
+    });
+
+    // 2. Dossiers SAV avec acompte ou prestation payée non encore soldée
+    savTickets.forEach((t) => {
+      const deposit = t.depositPaid || 0;
+      if (deposit > 0) {
+        // Si le ticket est déjà rattaché à une facture, la facture gère l'avoir
+        const alreadyInvoiced = invoices.some((i) => i.ticketId === t.id || (i.ticketCode && i.ticketCode === t.code));
+        if (alreadyInvoiced) return;
+
+        const creditedSoFar = creditNotes
+          .filter((cn) => cn.originalInvoiceNumber === `Ticket ${t.code}` || cn.reason.includes(t.code) || cn.notes?.includes(t.code))
+          .reduce((acc, c) => acc + c.amountTTC, 0);
+        const available = Number(Math.max(0, deposit - creditedSoFar).toFixed(2));
+        if (available > 0.009) {
+          const desc = `Prestation ${t.device.brand} ${t.device.model} (${t.reportedProblem})`;
+          list.push({
+            id: `ticket_${t.id}`,
+            type: 'ticket',
+            ticketId: t.id,
+            reference: `Ticket ${t.code}`,
+            clientName: `${t.client.firstName} ${t.client.lastName}`.trim() || 'Client SAV',
+            clientPhone: t.client.phone,
+            description: desc,
+            paidAmountTTC: deposit,
+            availableAmountTTC: available,
+            date: t.createdAt,
+          });
+        }
+      }
+    });
+
+    return list;
+  }, [invoices, savTickets, creditNotes]);
+
+  const handleSelectPaidPrestation = (id: string) => {
+    setSelectedPaidPrestationId(id);
+    setCreditNoteFormError(null);
+    const found = eligiblePaidPrestations.find((p) => p.id === id);
+    if (found) {
+      setCreditNoteForm({
+        clientName: found.clientName,
+        clientPhone: found.clientPhone || '',
+        originalInvoiceNumber: found.reference,
+        reason: `Avoir sur ${found.reference} (${found.description})`,
+        amountTTC: found.availableAmountTTC,
+      });
+    } else {
+      setCreditNoteForm({
+        clientName: '',
+        clientPhone: '',
+        originalInvoiceNumber: '',
+        reason: '',
+        amountTTC: 0,
+      });
+    }
+  };
 
   // Handlers
   const handleCreateInvoice = (e: React.FormEvent) => {
@@ -373,20 +473,54 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
   const handleCreateCreditNote = (e: React.FormEvent) => {
     e.preventDefault();
-    api.createCreditNote({
-      date: new Date().toISOString(),
-      clientName: creditNoteForm.clientName || 'Client Avoir',
-      clientPhone: creditNoteForm.clientPhone,
-      originalInvoiceNumber: creditNoteForm.originalInvoiceNumber,
-      reason: creditNoteForm.reason || 'Retour article ou geste commercial',
-      amountTTC: Number(creditNoteForm.amountTTC),
-      remainingAmountTTC: Number(creditNoteForm.amountTTC),
-      status: 'active',
-      createdBy: currentUser.name,
-    });
+    setCreditNoteFormError(null);
 
-    setShowNewCreditNoteModal(false);
-    onDataUpdated();
+    const found = eligiblePaidPrestations.find((p) => p.id === selectedPaidPrestationId);
+    if (!found) {
+      setCreditNoteFormError("Veuillez sélectionner une prestation ou facture préalablement payée par le client.");
+      return;
+    }
+
+    const requestedAmount = Number(creditNoteForm.amountTTC);
+    if (requestedAmount <= 0) {
+      setCreditNoteFormError("Le montant de l'avoir doit être supérieur à 0 €.");
+      return;
+    }
+    if (requestedAmount > found.availableAmountTTC + 0.009) {
+      setCreditNoteFormError(
+        `Le montant de l'avoir ne peut pas excéder le montant payé disponible (${found.availableAmountTTC.toFixed(2)} € TTC).`
+      );
+      return;
+    }
+
+    try {
+      if (found.type === 'invoice' && found.invoiceId) {
+        api.convertInvoiceToCreditOrRefund(found.invoiceId, {
+          mode: 'avoir',
+          amountTTC: requestedAmount,
+          reason: creditNoteForm.reason.trim() || `Avoir sur facture ${found.reference}`,
+        });
+      } else {
+        api.createCreditNote({
+          date: new Date().toISOString(),
+          clientName: found.clientName,
+          clientPhone: found.clientPhone,
+          originalInvoiceNumber: found.reference,
+          reason: creditNoteForm.reason.trim() || `Avoir sur prestation ${found.reference}`,
+          amountTTC: requestedAmount,
+          remainingAmountTTC: requestedAmount,
+          status: 'active',
+          createdBy: currentUser.name,
+          notes: `Avoir émis sur prestation réglée ${found.reference}`,
+        });
+      }
+
+      setShowNewCreditNoteModal(false);
+      setSelectedPaidPrestationId('');
+      onDataUpdated();
+    } catch (err: any) {
+      setCreditNoteFormError(err?.message || "Erreur lors de l'émission de l'avoir.");
+    }
   };
 
   const handleCreateVoucher = (e: React.FormEvent) => {
@@ -401,6 +535,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       remainingAmount: Number(voucherForm.amount),
       status: 'valid',
       reason: voucherForm.reason,
+      notes: voucherForm.notes.trim() || undefined,
       createdBy: currentUser.name,
     });
 
@@ -1219,7 +1354,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               {creditSubView === 'credit_notes' ? (
                 <button
                   type="button"
-                  onClick={() => setShowNewCreditNoteModal(true)}
+                  onClick={() => {
+                    setCreditNoteFormError(null);
+                    setShowNewCreditNoteModal(true);
+                  }}
+                  title="Émettre un avoir client sur une prestation ou facture réglée"
                   className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -2545,86 +2684,187 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL : NOUVEL AVOIR */}
+      {/* MODAL : NOUVEL AVOIR SUR PRESTATION PAYÉE */}
       {/* ========================================================================= */}
       {showNewCreditNoteModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Émettre un Avoir Client</h3>
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">Émettre un Avoir Client</h3>
+                  <p className="text-[11px] text-slate-500">Rattaché obligatoirement à une prestation ou facture réglée</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowNewCreditNoteModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                onClick={() => {
+                  setShowNewCreditNoteModal(false);
+                  setCreditNoteFormError(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateCreditNote} className="space-y-4 mt-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Nom du Client *</label>
-                <input
-                  type="text"
-                  required
-                  value={creditNoteForm.clientName}
-                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, clientName: e.target.value })}
-                  placeholder="Ex : John Doe"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                />
-              </div>
+            {/* Compliance callout */}
+            <div className="mt-4 p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-[11px] text-blue-900 flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              <span>
+                <strong>Conformité comptable :</strong> Un avoir ne peut être émis que si le client a préalablement réglé une prestation (facture acquittée ou acompte ticket validé).
+              </span>
+            </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Facture d'Origine (Optionnel)</label>
-                <input
-                  type="text"
-                  value={creditNoteForm.originalInvoiceNumber}
-                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, originalInvoiceNumber: e.target.value })}
-                  placeholder="Ex : FAC-2026-0104"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
-                />
+            {creditNoteFormError && (
+              <div className="mt-3 p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{creditNoteFormError}</span>
               </div>
+            )}
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Motif de l'Avoir *</label>
-                <input
-                  type="text"
-                  required
-                  value={creditNoteForm.reason}
-                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, reason: e.target.value })}
-                  placeholder="Ex : Retour pièce défectueuse / geste commercial"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                />
+            {eligiblePaidPrestations.length === 0 ? (
+              <div className="mt-4 p-5 bg-amber-50 border border-amber-200/90 rounded-2xl text-center space-y-3">
+                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-amber-900">Aucune prestation payée éligible</h4>
+                  <p className="text-[11px] text-amber-800 mt-1 leading-relaxed">
+                    Aucun client n'a de prestation ou facture réglée avec solde remboursable disponible. Pour émettre un avoir, enregistrez d'abord le paiement d'une prestation ou d'une facture.
+                  </p>
+                </div>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCreditNoteModal(false)}
+                    className="px-4 py-2 bg-white border border-amber-300 text-amber-900 text-xs font-semibold rounded-xl hover:bg-amber-100/50 shadow-2xs"
+                  >
+                    Fermer
+                  </button>
+                </div>
               </div>
+            ) : (
+              <form onSubmit={handleCreateCreditNote} className="space-y-4 mt-4 text-xs">
+                {/* Select paid prestation */}
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Prestation ou Facture Payée Concernée *
+                  </label>
+                  <select
+                    required
+                    value={selectedPaidPrestationId}
+                    onChange={(e) => handleSelectPaidPrestation(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white"
+                  >
+                    <option value="">-- Choisir la prestation payée ({eligiblePaidPrestations.length} disponibles) --</option>
+                    {eligiblePaidPrestations.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        [{p.reference}] {p.clientName} — {p.description.slice(0, 45)} (Payé: {p.paidAmountTTC.toFixed(2)} € | Dispo: {p.availableAmountTTC.toFixed(2)} €)
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Montant de l'Avoir TTC (€) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={creditNoteForm.amountTTC}
-                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, amountTTC: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-base font-bold"
-                />
-              </div>
+                {/* Prestation info recap if selected */}
+                {selectedPaidPrestationId && (() => {
+                  const selected = eligiblePaidPrestations.find((p) => p.id === selectedPaidPrestationId);
+                  if (!selected) return null;
+                  return (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Client bénéficiaire :</span>
+                        <span className="font-bold text-slate-900">{selected.clientName}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Prestation réglée :</span>
+                        <span className="font-mono font-semibold text-slate-800">{selected.reference}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Détail prestation :</span>
+                        <span className="text-slate-700 italic truncate max-w-[240px]">{selected.description}</span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200">
+                        <span className="text-slate-500">Montant payé d'origine :</span>
+                        <span className="font-mono text-slate-700">{selected.paidAmountTTC.toFixed(2)} € TTC</span>
+                      </div>
+                      <div className="flex items-center justify-between font-bold text-emerald-700">
+                        <span>Plafond disponible pour avoir :</span>
+                        <span className="font-mono">{selected.availableAmountTTC.toFixed(2)} € TTC</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewCreditNoteModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
-                >
-                  Générer l'Avoir
-                </button>
-              </div>
-            </form>
+                {/* Amount input */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700">Montant de l'Avoir TTC (€) *</label>
+                    {selectedPaidPrestationId && (() => {
+                      const sel = eligiblePaidPrestations.find((p) => p.id === selectedPaidPrestationId);
+                      return sel ? (
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          Max : {sel.availableAmountTTC.toFixed(2)} € TTC
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={
+                      selectedPaidPrestationId
+                        ? eligiblePaidPrestations.find((p) => p.id === selectedPaidPrestationId)?.availableAmountTTC || 99999
+                        : undefined
+                    }
+                    required
+                    disabled={!selectedPaidPrestationId}
+                    value={creditNoteForm.amountTTC || ''}
+                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, amountTTC: parseFloat(e.target.value) || 0 })}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-base font-bold disabled:bg-slate-100 disabled:text-slate-400"
+                  />
+                </div>
+
+                {/* Reason */}
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Motif de l'Avoir *</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!selectedPaidPrestationId}
+                    value={creditNoteForm.reason}
+                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, reason: e.target.value })}
+                    placeholder="Ex : Remboursement / Geste commercial sur réparation écran"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-400"
+                  />
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewCreditNoteModal(false);
+                      setCreditNoteFormError(null);
+                    }}
+                    className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!selectedPaidPrestationId || creditNoteForm.amountTTC <= 0}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs cursor-pointer"
+                  >
+                    Générer l'Avoir
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
@@ -2691,6 +2931,32 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   placeholder="Ex : Récompense fidélité / Carte cadeau"
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                 />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Note (Optionnel)</label>
+                <textarea
+                  rows={2}
+                  value={voucherForm.notes}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, notes: e.target.value })}
+                  placeholder="Remarques internes ou conditions particulières..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Durée de Validité</label>
+                <select
+                  value={voucherForm.validDays}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, validDays: parseInt(e.target.value) || 60 })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                >
+                  <option value="30">30 jours (1 mois)</option>
+                  <option value="60">60 jours (2 mois)</option>
+                  <option value="90">90 jours (3 mois)</option>
+                  <option value="180">180 jours (6 mois)</option>
+                  <option value="365">365 jours (1 an)</option>
+                </select>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">

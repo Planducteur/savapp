@@ -37,6 +37,7 @@ import {
   PaymentMethodFamily,
   StockType,
   StockCategoryDef,
+  StockMovement,
   CatalogServiceItem,
   CompanyLookupResult,
   DeviceCategoryNode,
@@ -102,6 +103,7 @@ const STORAGE_KEYS = {
   POS_HELD_CARTS: 'savio_pos_held_carts',
   POS_LAST_CLOSING_FLOAT: 'savio_pos_last_closing_float',
   UNINSTALLED_MODULES: 'savio_uninstalled_modules',
+  STOCK_MOVEMENTS: 'savio_stock_movements',
 };
 
 export const DEFAULT_PAYMENT_METHODS: ShopPaymentMethod[] = [
@@ -448,6 +450,7 @@ class Store {
   hookLogs: HookExecutionLog[];
   heldCarts: POSHeldCart[];
   lastClosingFloat: number;
+  stockMovements: StockMovement[];
   private uninstalledModuleIds: string[] = [];
   private authToken: string | null = null;
   private isHydratingFromDb = false;
@@ -492,6 +495,24 @@ class Store {
     this.catalogServices = this.load(STORAGE_KEYS.CATALOG_SERVICES, INITIAL_CATALOG_SERVICES);
     this.hookLogs = this.load(STORAGE_KEYS.HOOK_LOGS, []);
     this.heldCarts = this.load(STORAGE_KEYS.POS_HELD_CARTS, []);
+    this.stockMovements = this.load(STORAGE_KEYS.STOCK_MOVEMENTS, [] as StockMovement[]);
+    if (this.stockMovements.length === 0 && this.inventory.length > 0) {
+      this.stockMovements = this.inventory
+        .filter((inv) => inv.quantity > 0)
+        .map((inv, idx) => ({
+          id: `mov_init_${inv.id}_${idx}`,
+          itemId: inv.id,
+          itemName: inv.name,
+          itemSku: inv.sku || `${inv.category}/${inv.brand || inv.subCategory || ''}/${inv.model || ''}`,
+          stockType: inv.stockType,
+          reason: 'initial',
+          quantityChange: inv.quantity,
+          quantityAfter: inv.quantity,
+          date: new Date(Date.now() - (idx + 1) * 3600000).toISOString(),
+          author: this.currentUser?.name || 'Administrateur',
+        }));
+      this.save(STORAGE_KEYS.STOCK_MOVEMENTS, this.stockMovements);
+    }
     const storedFloat = this.load<number>(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, 0);
     this.lastClosingFloat =
       storedFloat > 0
@@ -1233,13 +1254,27 @@ class Store {
     if (part.quantity < quantity) throw new Error('Stock atelier insuffisant');
 
     // Deduct from workshop stock
+    let updatedQtyAfter = part.quantity - quantity;
     this.inventory = this.inventory.map((item) => {
       if (item.id === partId) {
-        return { ...item, quantity: item.quantity - quantity };
+        updatedQtyAfter = item.quantity - quantity;
+        return { ...item, quantity: updatedQtyAfter };
       }
       return item;
     });
     this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+
+    this.addStockMovement({
+      itemId: part.id,
+      itemName: part.name,
+      itemSku: part.sku || `${part.category}/${part.brand || part.subCategory || ''}/${part.model || ''}`,
+      stockType: part.stockType,
+      reason: `Ticket ${targetTicket.code}`,
+      quantityChange: -quantity,
+      quantityAfter: updatedQtyAfter,
+      author: this.currentUser?.name || 'Technicien',
+      referenceId: targetTicket.id,
+    });
 
     this.tickets = this.tickets.map((t) => {
       if (t.id === ticketId) {
@@ -2822,9 +2857,24 @@ ${taxSummaryXml}
     return res.ticket || this.tickets.find((t) => t.id === ticketId)!;
   }
 
-  // --- Inventory ---
+  // --- Inventory & Stock Movements ---
   getInventory() {
     return this.inventory;
+  }
+
+  getStockMovements(): StockMovement[] {
+    return [...this.stockMovements].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }
+
+  addStockMovement(data: Omit<StockMovement, 'id' | 'date'> & { date?: string }): StockMovement {
+    const movement: StockMovement = {
+      ...data,
+      id: `mov_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      date: data.date || new Date().toISOString(),
+    };
+    this.stockMovements = [movement, ...this.stockMovements];
+    this.save(STORAGE_KEYS.STOCK_MOVEMENTS, this.stockMovements);
+    return movement;
   }
 
   createInventoryItem(itemData: Omit<InventoryItem, 'id' | 'sellPriceTTC'>) {
@@ -2843,10 +2893,27 @@ ${taxSummaryXml}
     this.inventory = [item, ...this.inventory];
     this.save(STORAGE_KEYS.INVENTORY, this.inventory);
     this.logAudit('CREATION_ARTICLE', 'inventory', item.id, `Nouvel article créé: ${item.name} (${item.sku}) [Stock ${item.stockType.toUpperCase()}]`);
+
+    if (item.quantity > 0) {
+      this.addStockMovement({
+        itemId: item.id,
+        itemName: item.name,
+        itemSku: item.sku || `${item.category}/${item.brand || item.subCategory || ''}/${item.model || ''}`,
+        stockType: item.stockType,
+        reason: 'initial',
+        quantityChange: item.quantity,
+        quantityAfter: item.quantity,
+        author: this.currentUser?.name || 'Administrateur',
+      });
+    }
+
     return item;
   }
 
   updateInventoryItem(id: string, updates: Partial<InventoryItem>) {
+    const oldItem = this.inventory.find((i) => i.id === id);
+    const oldQty = oldItem ? oldItem.quantity : undefined;
+
     this.inventory = this.inventory.map((i) => {
       if (i.id === id) {
         const updated = { ...i, ...updates };
@@ -2867,7 +2934,23 @@ ${taxSummaryXml}
     });
     this.save(STORAGE_KEYS.INVENTORY, this.inventory);
     this.logAudit('MODIFICATION_ARTICLE', 'inventory', id, `Mise à jour stock pour ID ${id}`);
-    return this.inventory.find((i) => i.id === id)!;
+
+    const updatedItem = this.inventory.find((i) => i.id === id)!;
+    if (updatedItem && oldQty !== undefined && updates.quantity !== undefined && updates.quantity !== oldQty) {
+      const diff = updates.quantity - oldQty;
+      this.addStockMovement({
+        itemId: updatedItem.id,
+        itemName: updatedItem.name,
+        itemSku: updatedItem.sku || `${updatedItem.category}/${updatedItem.brand || updatedItem.subCategory || ''}/${updatedItem.model || ''}`,
+        stockType: updatedItem.stockType,
+        reason: diff > 0 ? 'Réapprovisionnement manuel' : 'Ajustement manuel',
+        quantityChange: diff,
+        quantityAfter: updatedItem.quantity,
+        author: this.currentUser?.name || 'Administrateur',
+      });
+    }
+
+    return updatedItem;
   }
 
   // --- Catalog Services & Prestations (Model-Tree view) ---
@@ -3085,12 +3168,27 @@ ${taxSummaryXml}
       });
 
       if (line.kind === 'stock') {
+        let afterQty = 0;
         this.inventory = this.inventory.map((inv) => {
           if (inv.id === line.id) {
-            return { ...inv, quantity: Math.max(0, inv.quantity - line.quantity) };
+            afterQty = Math.max(0, inv.quantity - line.quantity);
+            return { ...inv, quantity: afterQty };
           }
           return inv;
         });
+        const invItem = this.inventory.find((i) => i.id === line.id);
+        if (invItem) {
+          this.addStockMovement({
+            itemId: invItem.id,
+            itemName: invItem.name,
+            itemSku: invItem.sku || `${invItem.category}/${invItem.brand || invItem.subCategory || ''}/${invItem.model || ''}`,
+            stockType: invItem.stockType,
+            reason: 'Vente caisse',
+            quantityChange: -line.quantity,
+            quantityAfter: afterQty,
+            author: this.currentUser?.name || 'Opérateur',
+          });
+        }
       }
 
       let generatedVoucherCode: string | undefined;

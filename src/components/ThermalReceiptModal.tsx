@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { SAVTicket } from '../types';
-import { Printer, X, Code, Check, ShieldCheck } from 'lucide-react';
+import { Printer, X, Code, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { QrCodeSvg } from './QrCodeSvg';
 import { PatternPreviewSvg } from './PatternPreviewSvg';
@@ -364,15 +364,10 @@ Garantie pièces & MO : 90 jours.
               </div>
 
               {/* Receipt Footer & Legal Notice */}
-              <div className="pt-2 text-center text-[10px] text-slate-500 leading-tight border-t border-dashed border-slate-400 space-y-1">
+              <div className="pt-2 text-center text-[10px] text-slate-500 leading-tight border-t border-dashed border-slate-400">
                 <p className="font-semibold text-slate-700">
                   Présentation obligatoire de ce ticket lors du retrait.
                 </p>
-                <p>Matériel non réclamé sous 90 jours considéré comme abandonné (art. L441-6 C. Com).</p>
-                <div className="flex items-center justify-center gap-1 text-[9px] text-slate-400 pt-1">
-                  <ShieldCheck className="w-3 h-3 text-slate-500" />
-                  <span>Conforme Loi TVA Anti-Fraude NF525</span>
-                </div>
               </div>
             </div>
           )}

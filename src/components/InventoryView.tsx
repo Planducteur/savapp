@@ -28,7 +28,11 @@ import {
   ChevronDown,
   Smartphone,
   Cpu,
+  ArrowDownUp,
+  TrendingUp,
 } from 'lucide-react';
+import { StockMovementsModal } from './StockMovementsModal';
+import { StockValuationModal } from './StockValuationModal';
 
 interface InventoryViewProps {
   onStockUpdated: () => void;
@@ -53,6 +57,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
   // Modals & UI States
   const [showAddModal, setShowAddModal] = useState(false);
   const [showManageModal, setShowManageModal] = useState(false);
+  const [showMovementsModal, setShowMovementsModal] = useState(false);
+  const [showValuationModal, setShowValuationModal] = useState(false);
   const [manageTab, setManageTab] = useState<'categories' | 'brandsModels'>('brandsModels');
   const [, setVersion] = useState(0);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
@@ -276,61 +282,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
             <Package className="w-5 h-5 text-indigo-600" />
-            <span>Gestion du Stock </span>
+            <span>Gestion du Stock</span>
           </h1>
         </div>
 
-              {/* Dual Stock Switcher Tabs (Stock Atelier / Stock Boutique) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/60">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveStockType('atelier');
-              handleResetFilters();
-            }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
-              activeStockType === 'atelier'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Stock Atelier</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
-              {inventory.filter((i) => i.stockType === 'atelier').length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveStockType('boutique');
-              handleResetFilters();
-            }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
-              activeStockType === 'boutique'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Stock Boutique</span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
-              {inventory.filter((i) => i.stockType === 'boutique').length}
-            </span>
-          </button>
-        </div>
-
-      </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowManageModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-2xs transition-colors"
+            onClick={() => setShowMovementsModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200/90 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+            title="Consulter l'historique des mouvements de stock"
           >
-            <Layers className="w-4 h-4 text-indigo-600" />
-            <span>Gérer Catégories / Marques / Modèles</span>
+            <ArrowDownUp className="w-4 h-4 text-indigo-600" />
+            <span>Mouvements</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowValuationModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-200/90 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+            title="Consulter la valorisation financière du stock"
+          >
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+            <span>Valorisation</span>
           </button>
 
           <button
@@ -356,28 +330,82 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
         </div>
       </div>
 
-      {/* TOP FILTER BAR: RECHERCHE + 3 LISTES DÉROULANTES CASCADES (Catégorie -> Marque -> Modèle) */}
+      {/* TOP FILTER BAR: SWITCHER + RECHERCHE + GÉRER + 3 LISTES DÉROULANTES CASCADES */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
-        {/* Full-width Search Input */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            placeholder="Rechercher par nom, SKU, code-barres, catégorie, marque, modèle (ex: iPhone 12, Samsung A26, Switch Lite, Écran, Port HDMI...)"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full text-xs pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all placeholder:text-slate-400"
-          />
-          {searchQuery && (
+        {/* Row: [Stock Atelier | Stock Boutique] + [Barre de Recherche] + [Bouton Gérer] */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+          {/* Dual Stock Switcher Tabs (Stock Atelier / Stock Boutique) - avant la barre de recherche */}
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/60 shrink-0">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md"
-              title="Effacer la recherche"
+              onClick={() => {
+                setActiveStockType('atelier');
+                handleResetFilters();
+              }}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                activeStockType === 'atelier'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <X className="w-4 h-4" />
+              <Package className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Stock Atelier</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                {inventory.filter((i) => i.stockType === 'atelier').length}
+              </span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveStockType('boutique');
+                handleResetFilters();
+              }}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                activeStockType === 'boutique'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Stock Boutique</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                {inventory.filter((i) => i.stockType === 'boutique').length}
+              </span>
+            </button>
+          </div>
+
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              placeholder="Rechercher par nom, SKU, code-barres, catégorie, marque, modèle (ex: iPhone 12, Samsung A26, Switch Lite, Écran, Port HDMI...)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full text-xs pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all placeholder:text-slate-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md"
+                title="Effacer la recherche"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Bouton Gérer Catégories / Marques / Modèles - après la barre de recherche */}
+          <button
+            type="button"
+            onClick={() => setShowManageModal(true)}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-2xs transition-colors shrink-0 whitespace-nowrap"
+          >
+            <Layers className="w-4 h-4 text-indigo-600" />
+            <span>Gérer Catégories / Marques / Modèles</span>
+          </button>
         </div>
 
         {/* 3 Cascading Dropdowns: Catégorie -> Marque (Sous-catégorie 1) -> Modèle (Sous-catégorie 2) */}
@@ -1784,6 +1812,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
           </div>
         </div>
       )}
+
+      {/* Modal: Mouvements de stock */}
+      <StockMovementsModal
+        isOpen={showMovementsModal}
+        onClose={() => setShowMovementsModal(false)}
+        inventory={inventory}
+      />
+
+      {/* Modal: Valorisation du stock */}
+      <StockValuationModal
+        isOpen={showValuationModal}
+        onClose={() => setShowValuationModal(false)}
+        inventory={inventory}
+      />
     </div>
   );
 };
