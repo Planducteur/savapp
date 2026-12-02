@@ -1,0 +1,9 @@
+[shell_environment_policy]
+inherit = "core"
+
+[shell_environment_policy.set]
+ANTHROPIC_BASE_URL = "http://localhost:20128"
+ANTHROPIC_AUTH_TOKEN = "sk-23168a82085d432c-5a44ef-0f237a70"
+ANTHROPIC_DEFAULT_OPUS_MODEL = "free"
+ANTHROPIC_DEFAULT_SONNET_MODEL = "free"
+ANTHROPIC_DEFAULT_HAIKU_MODEL = "free"

@@ -1,0 +1,9 @@
+{
+  "enabledPlugins": {
+    "ponytail@ponytail": true,
+    "last30days@last30days-skill": true,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": true,
+    "diagram-design@diagram-design": true,
+    "altimate-code@anthropic-plugin-directory": true
+  }
+}
