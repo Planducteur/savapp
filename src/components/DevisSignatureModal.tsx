@@ -139,7 +139,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
           <div id="printable-devis-content" className="bg-white p-8 rounded-lg border border-slate-200 shadow-sm text-xs space-y-6 printable-doc">
             {/* Top Info Grid */}
             <div className="flex justify-between items-end border-b border-slate-200 pb-4 gap-4">
-              <div className="flex flex-col items-start gap-2.5">
+              <div className="flex flex-col items-start gap-4">
                 {shopInfo.logoUrl && (
                   <img
                     src={shopInfo.logoUrl}

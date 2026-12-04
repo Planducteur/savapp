@@ -108,7 +108,9 @@ function buildPageCss(pageSize: PrintPageSize, margin?: string): string {
       padding: 0;
       background: #ffffff !important;
       color: #000000 !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
+      text-rendering: geometricPrecision;
+      -webkit-font-smoothing: auto;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -197,6 +199,12 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
                 overflow: visible !important;
                 border-radius: 0 !important;
                 background: #ffffff !important;
+              }
+              .printable-doc {
+                font-family: Arial, Helvetica, "Liberation Sans", sans-serif !important;
+                --font-sans: Arial, Helvetica, "Liberation Sans", sans-serif;
+                text-rendering: geometricPrecision;
+                -webkit-font-smoothing: auto;
               }
               .print\\:hidden {
                 display: none !important;
