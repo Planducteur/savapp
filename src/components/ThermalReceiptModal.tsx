@@ -5,13 +5,11 @@
 
 import React, { useState } from 'react';
 import { SAVTicket } from '../types';
-import { Printer, X, Code, Check } from 'lucide-react';
+import { X, Code, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { QrCodeSvg } from './QrCodeSvg';
 import { PatternPreviewSvg } from './PatternPreviewSvg';
-
-const escapeHtmlText = (v: string) =>
-  String(v || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch));
+import { PrintDocumentButton } from './common/PrintDocument';
 
 interface ThermalReceiptModalProps {
   ticket: SAVTicket;
@@ -22,103 +20,11 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({ ticket
   const [paperWidth, setPaperWidth] = useState<'80mm' | '58mm'>('80mm');
   const [showRawEscPos, setShowRawEscPos] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
 
   const trackingUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/?track=${encodeURIComponent(ticket.code)}`
       : `/?track=${encodeURIComponent(ticket.code)}`;
-
-  const handlePrint = () => {
-    setIsPrinting(true);
-    const receiptElement = document.getElementById('printable-receipt-content');
-
-    try {
-      const iframe = document.createElement('iframe');
-      iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      iframe.style.opacity = '0';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document;
-      if (doc && receiptElement) {
-        doc.open();
-        doc.write(`
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="utf-8">
-              <title>Ticket_${escapeHtmlText(ticket.code)}</title>
-              <style>
-                @page {
-                  margin: 0;
-                  size: ${paperWidth === '58mm' ? '58mm auto' : '80mm auto'};
-                }
-                body {
-                  margin: 0;
-                  padding: ${paperWidth === '58mm' ? '3mm' : '5mm'};
-                  font-family: 'JetBrains Mono', Courier, monospace;
-                  font-size: ${paperWidth === '58mm' ? '10px' : '11px'};
-                  color: #000;
-                  background: #fff;
-                  width: ${paperWidth === '58mm' ? '54mm' : '76mm'};
-                }
-                * { box-sizing: border-box; }
-                img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
-                .text-center { text-align: center; }
-                .font-bold { font-weight: bold; }
-                .font-semibold { font-weight: 600; }
-                .flex { display: flex; }
-                .justify-between { justify-content: space-between; }
-                .border-b { border-bottom: 1px dashed #555; }
-                .border-t { border-top: 1px dashed #555; }
-                .pb-3 { padding-bottom: 8px; }
-                .py-2\\.5, .py-2 { padding-top: 6px; padding-bottom: 6px; }
-                .py-3 { padding-top: 8px; padding-bottom: 8px; }
-                .space-y-1 > * + * { margin-top: 4px; }
-                .space-y-0\\.5 > * + * { margin-top: 2px; }
-                .space-y-2 > * + * { margin-top: 8px; }
-                .leading-tight { line-height: 1.25; }
-                .leading-relaxed { line-height: 1.4; }
-                .italic { font-style: italic; }
-                svg { max-width: 100%; height: auto; }
-              </style>
-            </head>
-            <body>
-              ${receiptElement.innerHTML}
-            </body>
-          </html>
-        `);
-        doc.close();
-
-        setTimeout(() => {
-          try {
-            iframe.contentWindow?.focus();
-            iframe.contentWindow?.print();
-          } catch {
-            window.print();
-          } finally {
-            setTimeout(() => {
-              try {
-                document.body.removeChild(iframe);
-              } catch (_) {}
-              setIsPrinting(false);
-            }, 1000);
-          }
-        }, 250);
-        return;
-      }
-    } catch (err) {
-      console.warn('Iframe printing fallback to window.print', err);
-    }
-
-    window.print();
-    setTimeout(() => setIsPrinting(false), 1200);
-  };
 
   const generateRawEscPos = () => {
     const shopName = (api.getShopInfo().name || 'ATELIER SAV').toUpperCase();
@@ -387,15 +293,15 @@ Garantie pièces & MO : 90 jours.
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handlePrint}
-              disabled={isPrinting}
+            <PrintDocumentButton
+              targetId="printable-receipt-content"
+              documentTitle={`Ticket_${ticket.code}`}
+              pageSize={paperWidth}
+              label="Imprimer Ticket Thermique"
+              printingLabel="Impression en cours..."
               className="flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-75 rounded-lg shadow-sm transition-colors cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>{isPrinting ? 'Impression en cours...' : 'Imprimer Ticket Thermique'}</span>
-            </button>
+              iconClassName="w-4 h-4"
+            />
           </div>
         </div>
       </div>

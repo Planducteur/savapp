@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { api } from '../services/api';
 import { CompanySearchBox } from './CompanySearchBox';
+import { PrintDocumentButton } from './common/PrintDocument';
 import {
   ShoppingCart,
   Search,
@@ -2015,8 +2016,8 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
       {/* 2. Receipt Modal (New Sale & Réimprimer) */}
       {receiptSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm my-8 p-6 space-y-4 text-xs font-mono">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div id="pos-print-receipt" className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm my-8 p-6 space-y-4 text-xs font-mono">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
               <div className="flex items-center gap-2 text-emerald-600 font-bold">
                 <CheckCircle2 className="w-5 h-5" />
                 <span className="font-sans">Ticket de Caisse</span>
@@ -2102,15 +2103,15 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               ) : null}
             </div>
 
-            <div className="pt-2 flex gap-2 font-sans">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-medium flex items-center justify-center gap-1.5 text-xs"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Imprimer</span>
-              </button>
+            <div className="pt-2 flex gap-2 font-sans print:hidden">
+              <PrintDocumentButton
+                targetId="pos-print-receipt"
+                documentTitle={`Ticket_Caisse_${receiptSale.saleNumber}`}
+                pageSize="80mm"
+                label="Imprimer"
+                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 text-slate-800 rounded-lg font-medium flex items-center justify-center gap-1.5 text-xs cursor-pointer"
+                iconClassName="w-3.5 h-3.5"
+              />
               <button
                 type="button"
                 onClick={() => setReceiptSale(null)}
@@ -2665,7 +2666,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 space-y-4 text-xs">
+            <div id="pos-print-xreport" className="p-6 space-y-4 text-xs">
               <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 font-mono space-y-1.5 tabular-nums">
                 <div className="flex justify-between font-sans text-slate-600">
                   <span>Ouverture :</span>
@@ -2776,15 +2777,15 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer X</span>
-                </button>
+              <div className="flex justify-end gap-2 pt-2 print:hidden">
+                <PrintDocumentButton
+                  targetId="pos-print-xreport"
+                  documentTitle={`Rapport_X_${new Date().toISOString().slice(0, 10)}`}
+                  pageSize="A4"
+                  label="Imprimer X"
+                  className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-75 text-slate-800 font-semibold flex items-center gap-1.5 cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setShowXReportModal(false)}

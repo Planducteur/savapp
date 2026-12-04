@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   User,
   Invoice,
@@ -16,8 +16,15 @@ import {
   WarrantyItem,
   PoliceRegisterEntry,
   SAVTicket,
+  Client,
 } from '../types';
 import { api } from '../services/api';
+import { PrintDocumentButton } from './common/PrintDocument';
+import {
+  ClientSearchAndQuickCreate,
+  ClientSearchAndQuickCreateHandle,
+  getClientDisplayLabel,
+} from './common/ClientSearchAndQuickCreate';
 import {
   FileText,
   FileSignature,
@@ -47,6 +54,9 @@ import {
   Code,
   Download,
   Ticket as TicketIcon,
+  User as UserIcon,
+  Navigation,
+  Loader2,
 } from 'lucide-react';
 
 interface OperationsHubViewProps {
@@ -187,22 +197,41 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     location: 'Comptoir Atelier',
     notes: '',
   });
+  const [agendaSelectedClient, setAgendaSelectedClient] = useState<Client | null>(null);
+  const agendaClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
 
-  const [interventionForm, setInterventionForm] = useState({
-    clientName: '',
-    clientPhone: '',
-    clientAddress: '',
-    postalCode: '75011',
-    city: 'Paris',
-    equipmentDescription: '',
-    reportedIssue: '',
-    scheduledDate: new Date().toISOString().slice(0, 10),
-    scheduledSlot: '14h00 - 16h00',
-    travelFeeHT: 35,
-    travelFeeTTC: 42,
-    technicianId: currentUser.id,
-    technicianName: currentUser.name,
+  const [interventionForm, setInterventionForm] = useState(() => {
+    const initialTravel = api.calculateTravelFee(0, shopInfo);
+    return {
+      clientName: '',
+      clientPhone: '',
+      clientAddress: '',
+      addressComplement: '',
+      accessInfo: '',
+      postalCode: '75011',
+      city: 'Paris',
+      equipmentDescription: '',
+      reportedIssue: '',
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      scheduledSlot: '14h00 - 16h00',
+      distanceKm: 0,
+      travelFeeHT: initialTravel.totalHT,
+      travelFeeTTC: initialTravel.totalTTC,
+      technicianId: currentUser.id,
+      technicianName: currentUser.name,
+    };
   });
+  const [interventionSelectedClient, setInterventionSelectedClient] = useState<Client | null>(null);
+  const interventionClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
+  const [interventionFormError, setInterventionFormError] = useState<string | null>(null);
+  const [interventionSameAddressAsClient, setInterventionSameAddressAsClient] = useState(true);
+  const [interventionDistanceLoading, setInterventionDistanceLoading] = useState(false);
+  const [interventionDistanceError, setInterventionDistanceError] = useState<string | null>(null);
+  const [interventionDistanceMeta, setInterventionDistanceMeta] = useState<{
+    durationMinutes: number;
+    source: 'route' | 'estimated';
+    destinationLabel: string;
+  } | null>(null);
 
   // State for transforming intervention to SAV Ticket
   const [interventionToConvert, setInterventionToConvert] = useState<OnSiteIntervention | null>(null);
@@ -217,30 +246,32 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const [alsoCreateTicket, setAlsoCreateTicket] = useState(false);
 
   const [policeForm, setPoliceForm] = useState({
-    sellerFullName: '',
+    sellerLastName: '',
+    sellerFirstName: '',
     sellerAddress: '',
-    sellerPostalCode: '75011',
-    sellerCity: 'Paris',
-    sellerBirthDate: '1990-01-01',
-    sellerBirthPlace: 'Paris',
+    sellerPostalCode: '',
+    sellerCity: '',
+    sellerBirthDate: '',
+    sellerBirthPlace: '',
     sellerNationality: 'Française',
     idCardType: 'CNI' as PoliceRegisterEntry['idCardType'],
     idCardNumber: '',
-    idCardDeliveredBy: 'Préfecture de Police',
-    idCardDeliveredDate: '2020-01-01',
+    idCardDeliveredBy: '',
+    idCardDeliveredDate: '',
     category: 'Smartphone',
-    brand: 'Apple',
-    model: 'iPhone 13 128Go',
+    brand: '',
+    model: '',
     serialOrImei: '',
-    color: 'Noir',
+    color: '',
     condition: 'tres_bon_etat' as PoliceRegisterEntry['condition'],
-    accessoriesIncluded: 'Câble et boîte d\'origine',
-    purchasePrice: 200,
+    accessoriesIncluded: '',
+    purchaseDate: new Date().toISOString().slice(0, 10),
+    purchasePrice: 0,
     paymentMethod: 'virement' as PoliceRegisterEntry['paymentMethod'],
-    paymentReference: `VIR-${Date.now().toString().slice(-6)}`,
-    estimatedValue: 320,
+    paymentReference: '',
+    estimatedValue: 0,
     destination: 'reconditionnement_boutique' as PoliceRegisterEntry['destination'],
-    notes: 'Vérifié non volé, réinitialisé.',
+    notes: '',
   });
 
   const [claimForm, setClaimForm] = useState({
@@ -549,6 +580,10 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     const startDate = new Date(startIso);
     const endDate = new Date(startDate.getTime() + agendaForm.durationMinutes * 60 * 1000);
 
+    const resolvedClientName = agendaSelectedClient
+      ? getClientDisplayLabel(agendaSelectedClient)
+      : agendaForm.clientName.trim() || 'Client';
+
     api.createAgendaEvent({
       title: agendaForm.title || 'Rendez-vous Atelier',
       start: startIso,
@@ -556,32 +591,146 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       type: agendaForm.type,
       technicianId: agendaForm.technicianId,
       technicianName: agendaForm.technicianName,
-      clientName: agendaForm.clientName || 'Client',
-      clientPhone: agendaForm.clientPhone,
+      clientId: agendaSelectedClient?.id,
+      clientName: resolvedClientName,
+      clientPhone: agendaSelectedClient?.phone || agendaForm.clientPhone || undefined,
       location: agendaForm.location,
-      notes: agendaForm.notes,
+      notes: agendaForm.notes.trim() || undefined,
       status: 'confirmed',
     });
 
+    setAgendaForm((prev) => ({
+      ...prev,
+      title: '',
+      clientName: '',
+      clientPhone: '',
+      notes: '',
+    }));
+    setAgendaSelectedClient(null);
+    agendaClientPickerRef.current?.reset();
     setShowNewAgendaModal(false);
     onDataUpdated();
   };
 
+  const applyInterventionDistanceKm = (km: number) => {
+    const freshShop = api.getShopInfo();
+    const calc = api.calculateTravelFee(km, freshShop);
+    setInterventionForm((prev) => ({
+      ...prev,
+      distanceKm: calc.distanceKm,
+      travelFeeHT: calc.totalHT,
+      travelFeeTTC: calc.totalTTC,
+    }));
+  };
+
+  const handleCalculateInterventionDistance = async (overrideDest?: {
+    address: string;
+    postalCode?: string;
+    city?: string;
+  }) => {
+    setInterventionDistanceError(null);
+    const dest = overrideDest || {
+      address: interventionForm.clientAddress,
+      postalCode: interventionForm.postalCode,
+      city: interventionForm.city,
+    };
+    if (!dest.address.trim() && !dest.city?.trim()) {
+      setInterventionDistanceError("Renseignez d'abord l'adresse d'intervention.");
+      return;
+    }
+
+    setInterventionDistanceLoading(true);
+    try {
+      const result = await api.calculateDistanceFromShop(dest);
+      applyInterventionDistanceKm(result.distanceKm);
+      setInterventionDistanceMeta({
+        durationMinutes: result.durationMinutes,
+        source: result.source,
+        destinationLabel: result.destinationLabel,
+      });
+    } catch (err: any) {
+      setInterventionDistanceError(err?.message || 'Impossible de calculer la distance.');
+      setInterventionDistanceMeta(null);
+    } finally {
+      setInterventionDistanceLoading(false);
+    }
+  };
+
+  const syncInterventionAddressFromClient = (client: Client) => {
+    setInterventionForm((prev) => ({
+      ...prev,
+      clientAddress: client.address || '',
+      addressComplement: client.addressComplement || '',
+      postalCode: client.postalCode || '',
+      city: client.city || '',
+    }));
+    const freshShop = api.getShopInfo();
+    if (
+      [freshShop.address, freshShop.postalCode, freshShop.city].filter(Boolean).join(' ').trim().length >= 3 &&
+      [client.address, client.postalCode, client.city].filter(Boolean).join(' ').trim().length >= 3
+    ) {
+      void handleCalculateInterventionDistance({
+        address: client.address || '',
+        postalCode: client.postalCode || '',
+        city: client.city || '',
+      });
+    }
+  };
+
+  const handleSelectInterventionClient = (client: Client | null) => {
+    setInterventionSelectedClient(client);
+    setInterventionFormError(null);
+    if (client && interventionSameAddressAsClient) {
+      syncInterventionAddressFromClient(client);
+    }
+  };
+
   const handleCreateIntervention = (e: React.FormEvent) => {
     e.preventDefault();
+    setInterventionFormError(null);
+
+    if (!interventionSelectedClient) {
+      setInterventionFormError('Veuillez sélectionner un client existant ou créer une fiche client.');
+      return;
+    }
+
+    const resolvedClientName = getClientDisplayLabel(interventionSelectedClient);
+
+    const useClientAddress = interventionSameAddressAsClient && Boolean(interventionSelectedClient.address?.trim());
+    const resolvedAddress = useClientAddress
+      ? interventionSelectedClient.address.trim()
+      : interventionForm.clientAddress.trim();
+    const resolvedAddressComplement = useClientAddress
+      ? (interventionSelectedClient.addressComplement || '').trim()
+      : interventionForm.addressComplement.trim();
+    const resolvedPostalCode = useClientAddress
+      ? interventionSelectedClient.postalCode || interventionForm.postalCode.trim()
+      : interventionForm.postalCode.trim();
+    const resolvedCity = useClientAddress
+      ? interventionSelectedClient.city || interventionForm.city.trim()
+      : interventionForm.city.trim();
+
+    if (!resolvedAddress) {
+      setInterventionFormError("Veuillez renseigner l'adresse de l'intervention.");
+      return;
+    }
+
     const created = api.createIntervention({
       scheduledDate: interventionForm.scheduledDate,
       scheduledSlot: interventionForm.scheduledSlot,
-      clientId: `cli_${Date.now()}`,
-      clientName: interventionForm.clientName || 'Client Sur Site',
-      clientPhone: interventionForm.clientPhone,
-      clientAddress: interventionForm.clientAddress,
-      postalCode: interventionForm.postalCode,
-      city: interventionForm.city,
+      clientId: interventionSelectedClient.id,
+      clientName: resolvedClientName || 'Client Sur Site',
+      clientPhone: interventionSelectedClient.phone,
+      clientAddress: resolvedAddress,
+      addressComplement: resolvedAddressComplement || undefined,
+      accessInfo: interventionForm.accessInfo.trim() || undefined,
+      postalCode: resolvedPostalCode,
+      city: resolvedCity,
       technicianId: interventionForm.technicianId,
       technicianName: interventionForm.technicianName,
       equipmentDescription: interventionForm.equipmentDescription,
       reportedIssue: interventionForm.reportedIssue,
+      distanceKm: Number(interventionForm.distanceKm) || 0,
       travelFeeHT: Number(interventionForm.travelFeeHT),
       travelFeeTTC: Number(interventionForm.travelFeeTTC),
       status: 'scheduled',
@@ -596,6 +745,28 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       }
     }
 
+    const resetTravel = api.calculateTravelFee(0, api.getShopInfo());
+    setInterventionForm((prev) => ({
+      ...prev,
+      clientName: '',
+      clientPhone: '',
+      clientAddress: '',
+      addressComplement: '',
+      accessInfo: '',
+      postalCode: '75011',
+      city: 'Paris',
+      equipmentDescription: '',
+      reportedIssue: '',
+      distanceKm: 0,
+      travelFeeHT: resetTravel.totalHT,
+      travelFeeTTC: resetTravel.totalTTC,
+    }));
+    setInterventionSelectedClient(null);
+    interventionClientPickerRef.current?.reset();
+    setInterventionFormError(null);
+    setInterventionDistanceError(null);
+    setInterventionDistanceMeta(null);
+    setInterventionSameAddressAsClient(true);
     setShowNewInterventionModal(false);
     setAlsoCreateTicket(false);
     onDataUpdated();
@@ -657,37 +828,70 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
   const handleCreatePoliceEntry = (e: React.FormEvent) => {
     e.preventDefault();
+    const fullName = `${policeForm.sellerFirstName.trim()} ${policeForm.sellerLastName.trim()}`.trim();
+    const purchaseDateIso = policeForm.purchaseDate
+      ? new Date(`${policeForm.purchaseDate}T12:00:00`).toISOString()
+      : new Date().toISOString();
+
     api.createPoliceRegisterEntry({
-      purchaseDate: new Date().toISOString(),
+      purchaseDate: purchaseDateIso,
       sellerType: 'particulier',
-      sellerFullName: policeForm.sellerFullName,
-      sellerAddress: policeForm.sellerAddress,
-      sellerPostalCode: policeForm.sellerPostalCode,
-      sellerCity: policeForm.sellerCity,
+      sellerFullName: fullName,
+      sellerAddress: policeForm.sellerAddress.trim(),
+      sellerPostalCode: policeForm.sellerPostalCode.trim(),
+      sellerCity: policeForm.sellerCity.trim(),
       sellerBirthDate: policeForm.sellerBirthDate,
-      sellerBirthPlace: policeForm.sellerBirthPlace,
-      sellerNationality: policeForm.sellerNationality,
+      sellerBirthPlace: policeForm.sellerBirthPlace.trim(),
+      sellerNationality: policeForm.sellerNationality.trim(),
       idCardType: policeForm.idCardType,
-      idCardNumber: policeForm.idCardNumber,
-      idCardDeliveredBy: policeForm.idCardDeliveredBy,
+      idCardNumber: policeForm.idCardNumber.trim(),
+      idCardDeliveredBy: policeForm.idCardDeliveredBy.trim(),
       idCardDeliveredDate: policeForm.idCardDeliveredDate,
-      category: policeForm.category,
-      brand: policeForm.brand,
-      model: policeForm.model,
-      serialOrImei: policeForm.serialOrImei,
-      color: policeForm.color,
+      category: policeForm.category.trim(),
+      brand: policeForm.brand.trim(),
+      model: policeForm.model.trim(),
+      serialOrImei: policeForm.serialOrImei.trim(),
+      color: policeForm.color.trim(),
       condition: policeForm.condition,
-      accessoriesIncluded: policeForm.accessoriesIncluded,
+      accessoriesIncluded: policeForm.accessoriesIncluded.trim(),
       purchasePrice: Number(policeForm.purchasePrice),
       paymentMethod: policeForm.paymentMethod,
-      paymentReference: policeForm.paymentReference,
-      estimatedValue: Number(policeForm.estimatedValue),
+      paymentReference: policeForm.paymentReference.trim(),
+      estimatedValue: Number(policeForm.estimatedValue) || 0,
       destination: policeForm.destination,
       status: 'in_stock',
       officerName: currentUser.name,
-      notes: policeForm.notes,
+      notes: policeForm.notes.trim() || undefined,
     });
 
+    setPoliceForm({
+      sellerLastName: '',
+      sellerFirstName: '',
+      sellerAddress: '',
+      sellerPostalCode: '',
+      sellerCity: '',
+      sellerBirthDate: '',
+      sellerBirthPlace: '',
+      sellerNationality: 'Française',
+      idCardType: 'CNI',
+      idCardNumber: '',
+      idCardDeliveredBy: '',
+      idCardDeliveredDate: '',
+      category: 'Smartphone',
+      brand: '',
+      model: '',
+      serialOrImei: '',
+      color: '',
+      condition: 'tres_bon_etat',
+      accessoriesIncluded: '',
+      purchaseDate: new Date().toISOString().slice(0, 10),
+      purchasePrice: 0,
+      paymentMethod: 'virement',
+      paymentReference: '',
+      estimatedValue: 0,
+      destination: 'reconditionnement_boutique',
+      notes: '',
+    });
     setShowNewPoliceEntryModal(false);
     onDataUpdated();
   };
@@ -1681,7 +1885,15 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowNewInterventionModal(true)}
+                onClick={() => {
+                  const freshTravel = api.calculateTravelFee(interventionForm.distanceKm, api.getShopInfo());
+                  setInterventionForm((prev) => ({
+                    ...prev,
+                    travelFeeHT: freshTravel.totalHT,
+                    travelFeeTTC: freshTravel.totalTTC,
+                  }));
+                  setShowNewInterventionModal(true);
+                }}
                 className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1746,7 +1958,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       <div className="flex items-center gap-1">
                         <MapPin className="w-3.5 h-3.5 text-rose-500" />
                         <span>
-                          {item.clientAddress}, {item.postalCode} {item.city}
+                          {item.clientAddress}
+                          {item.addressComplement ? ` (${item.addressComplement})` : ''}, {item.postalCode} {item.city}
                         </span>
                         <a
                           href={`https://maps.google.com/?q=${encodeURIComponent(
@@ -1768,6 +1981,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       </div>
                     </div>
 
+                    {item.accessInfo && (
+                      <div className="text-[11px] text-amber-800 bg-amber-50/80 px-2.5 py-1.5 rounded-lg border border-amber-200/70 inline-block">
+                        <strong>Info accès :</strong> {item.accessInfo}
+                      </div>
+                    )}
+
                     {item.diagnosticReport && (
                       <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                         <strong>Rapport d'intervention :</strong> {item.diagnosticReport}
@@ -1783,7 +2002,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         {item.totalTTC.toFixed(2)} € TTC
                       </span>
                       <span className="text-[10px] text-slate-500 block">
-                        Dont déplacement : {item.travelFeeTTC} € TTC
+                        Dont déplacement : {item.travelFeeTTC.toFixed(2)} € TTC
+                        {typeof item.distanceKm === 'number' && item.distanceKm > 0 ? ` (${item.distanceKm} km)` : ''}
                       </span>
                     </div>
 
@@ -2984,12 +3204,15 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* ========================================================================= */}
       {showNewAgendaModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Planifier un Rendez-vous</h3>
               <button
                 type="button"
-                onClick={() => setShowNewAgendaModal(false)}
+                onClick={() => {
+                  setShowNewAgendaModal(false);
+                  agendaClientPickerRef.current?.reset();
+                }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
@@ -3077,33 +3300,39 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Nom Client</label>
-                  <input
-                    type="text"
-                    value={agendaForm.clientName}
-                    onChange={(e) => setAgendaForm({ ...agendaForm, clientName: e.target.value })}
-                    placeholder="Ex : M. Thomas Bernard"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Téléphone</label>
-                  <input
-                    type="text"
-                    value={agendaForm.clientPhone}
-                    onChange={(e) => setAgendaForm({ ...agendaForm, clientPhone: e.target.value })}
-                    placeholder="06 12 34 56 78"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
+              {/* Client : Recherche ou Ajout Rapide */}
+              <ClientSearchAndQuickCreate
+                ref={agendaClientPickerRef}
+                clients={savClients}
+                selectedClient={agendaSelectedClient}
+                onSelectClient={setAgendaSelectedClient}
+                onClientCreated={() => onDataUpdated()}
+                label="Client"
+                createButtonLabel="Nouveau client (Fiche complète)"
+                backToSearchLabel="Rechercher un client existant"
+                submitMode="inline"
+                showInternalNotes
+              />
+
+              {/* Champ Note */}
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Note</label>
+                <textarea
+                  rows={2}
+                  value={agendaForm.notes}
+                  onChange={(e) => setAgendaForm({ ...agendaForm, notes: e.target.value })}
+                  placeholder="Remarques, code d'accès, pièces à prévoir..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
+                />
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowNewAgendaModal(false)}
+                  onClick={() => {
+                    setShowNewAgendaModal(false);
+                    agendaClientPickerRef.current?.reset();
+                  }}
                   className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
                 >
                   Annuler
@@ -3125,12 +3354,16 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* ========================================================================= */}
       {showNewInterventionModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Planifier une Intervention Sur Site</h3>
               <button
                 type="button"
-                onClick={() => setShowNewInterventionModal(false)}
+                onClick={() => {
+                  setShowNewInterventionModal(false);
+                  interventionClientPickerRef.current?.reset();
+                  setInterventionFormError(null);
+                }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
@@ -3138,62 +3371,134 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             </div>
 
             <form onSubmit={handleCreateIntervention} className="space-y-4 mt-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Client / Société *</label>
-                  <input
-                    type="text"
-                    required
-                    value={interventionForm.clientName}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, clientName: e.target.value })}
-                    placeholder="Ex : Cabinet Notarial"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
+              {interventionFormError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[11px] font-medium">
+                  {interventionFormError}
                 </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Téléphone *</label>
-                  <input
-                    type="text"
-                    required
-                    value={interventionForm.clientPhone}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, clientPhone: e.target.value })}
-                    placeholder="01 42 00 00 00"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-              </div>
+              )}
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Adresse de l'Intervention *</label>
-                <input
-                  type="text"
-                  required
-                  value={interventionForm.clientAddress}
-                  onChange={(e) => setInterventionForm({ ...interventionForm, clientAddress: e.target.value })}
-                  placeholder="Ex : Adresse complète du client"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                />
-              </div>
+              {/* Client : Recherche ou Création Fiche Complète */}
+              <ClientSearchAndQuickCreate
+                ref={interventionClientPickerRef}
+                clients={savClients}
+                selectedClient={interventionSelectedClient}
+                onSelectClient={handleSelectInterventionClient}
+                onClientCreated={() => onDataUpdated()}
+                label="Client *"
+                createButtonLabel="Nouveau client (Fiche complète)"
+                backToSearchLabel="Rechercher un client existant"
+                submitMode="inline"
+                showInternalNotes
+              />
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Code Postal</label>
-                  <input
-                    type="text"
-                    value={interventionForm.postalCode}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, postalCode: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
+              {/* Adresse d'intervention (option même adresse que le client) */}
+              <div className="space-y-2.5 p-3 bg-slate-50/80 border border-slate-200 rounded-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">Adresse de l'Intervention *</span>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={interventionSameAddressAsClient}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setInterventionSameAddressAsClient(checked);
+                        if (checked && interventionSelectedClient) {
+                          syncInterventionAddressFromClient(interventionSelectedClient);
+                        }
+                      }}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-3.5 h-3.5"
+                    />
+                    <span>Même adresse que le client</span>
+                  </label>
                 </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Ville</label>
-                  <input
-                    type="text"
-                    value={interventionForm.city}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, city: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
+
+                {interventionSameAddressAsClient &&
+                  interventionSelectedClient &&
+                  !interventionSelectedClient.address?.trim() && (
+                    <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Aucune adresse postale renseignée sur la fiche de ce client. Veuillez la saisir ci-dessous.
+                    </div>
+                  )}
+
+                {(() => {
+                  const lockedToClientAddress =
+                    interventionSameAddressAsClient &&
+                    Boolean(interventionSelectedClient?.address?.trim());
+                  return (
+                    <>
+                      <div>
+                        <input
+                          type="text"
+                          required
+                          readOnly={lockedToClientAddress}
+                          value={interventionForm.clientAddress}
+                          onChange={(e) => setInterventionForm({ ...interventionForm, clientAddress: e.target.value })}
+                          placeholder="Ex : Adresse complète du lieu d'intervention"
+                          className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
+                            lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
+                          }`}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="font-semibold text-slate-700 block mb-1">Complément d'adresse</label>
+                          <input
+                            type="text"
+                            readOnly={lockedToClientAddress}
+                            value={interventionForm.addressComplement}
+                            onChange={(e) =>
+                              setInterventionForm({ ...interventionForm, addressComplement: e.target.value })
+                            }
+                            placeholder="Ex : Bâtiment B, ZA Nord..."
+                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
+                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <label className="font-semibold text-slate-700 block mb-1">
+                            Info accès (digicode, étage, etc.)
+                          </label>
+                          <input
+                            type="text"
+                            value={interventionForm.accessInfo}
+                            onChange={(e) => setInterventionForm({ ...interventionForm, accessInfo: e.target.value })}
+                            placeholder="Ex : Digicode 4820A, 3e étage..."
+                            className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="font-semibold text-slate-700 block mb-1">Code Postal</label>
+                          <input
+                            type="text"
+                            readOnly={lockedToClientAddress}
+                            value={interventionForm.postalCode}
+                            onChange={(e) => setInterventionForm({ ...interventionForm, postalCode: e.target.value })}
+                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl font-mono ${
+                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <label className="font-semibold text-slate-700 block mb-1">Ville</label>
+                          <input
+                            type="text"
+                            readOnly={lockedToClientAddress}
+                            value={interventionForm.city}
+                            onChange={(e) => setInterventionForm({ ...interventionForm, city: e.target.value })}
+                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
+                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div>
@@ -3242,6 +3547,131 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
 
+              {/* Distance depuis la boutique & Calcul des frais de déplacement */}
+              {(() => {
+                const liveShop = api.getShopInfo();
+                const shopAddrLabel = [liveShop.address, liveShop.postalCode, liveShop.city].filter(Boolean).join(', ');
+                const travelBreakdown = api.calculateTravelFee(interventionForm.distanceKm, liveShop);
+                const tvaRate = liveShop.defaultTvaRate ?? 20;
+                return (
+                  <div className="p-3.5 bg-blue-50/60 border border-blue-200/90 rounded-xl space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                          <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Kilomètres & Frais de déplacement</span>
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                          Départ boutique :{' '}
+                          {shopAddrLabel ? (
+                            <strong className="text-slate-700">{shopAddrLabel}</strong>
+                          ) : (
+                            <span className="text-amber-700 font-medium">
+                              Adresse boutique non configurée (Paramètres &gt; Entreprise)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={interventionDistanceLoading}
+                        onClick={() => void handleCalculateInterventionDistance()}
+                        className="px-2.5 py-1.5 bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        {interventionDistanceLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        )}
+                        <span>Calculer depuis la boutique</span>
+                      </button>
+                    </div>
+
+                    {interventionDistanceError && (
+                      <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px]">
+                        {interventionDistanceError}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Distance (km)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={interventionForm.distanceKm}
+                          onChange={(e) => {
+                            const val = Math.max(0, parseFloat(e.target.value) || 0);
+                            setInterventionDistanceMeta(null);
+                            applyInterventionDistanceKm(val);
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Frais de déplacement (€ TTC)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={interventionForm.travelFeeTTC}
+                          onChange={(e) => {
+                            const ttc = Math.max(0, parseFloat(e.target.value) || 0);
+                            const ht = Math.round((ttc / (1 + tvaRate / 100)) * 100) / 100;
+                            setInterventionForm((prev) => ({
+                              ...prev,
+                              travelFeeTTC: ttc,
+                              travelFeeHT: ht,
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 border border-blue-300 rounded-lg bg-white font-mono font-bold text-blue-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Montant HT (€)
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          value={`${interventionForm.travelFeeHT.toFixed(2)} € HT`}
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-100 font-mono text-slate-600"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <span>
+                        Zone {travelBreakdown.baseZoneKm} km :{' '}
+                        <strong>{travelBreakdown.baseFeeTTC.toFixed(2)} €</strong>
+                        {travelBreakdown.extraKm > 0 ? (
+                          <>
+                            {' '}
+                            + {travelBreakdown.extraKm} km suppl. (
+                            {travelBreakdown.extraFeeTTC.toFixed(2)} € /{' '}
+                            {travelBreakdown.extraStepKm === 1 ? 'km' : `${travelBreakdown.extraStepKm} km`}) ={' '}
+                            <strong>+{travelBreakdown.extraSupplementTTC.toFixed(2)} €</strong>
+                          </>
+                        ) : (
+                          ' (dans la zone incluse)'
+                        )}
+                      </span>
+                      {interventionDistanceMeta && (
+                        <span className="text-[10px] text-blue-700 font-medium">
+                          ~{interventionDistanceMeta.durationMinutes} min de trajet (
+                          {interventionDistanceMeta.source === 'route' ? 'itinéraire routier' : 'estimation'})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-xl flex items-center gap-2.5">
                 <input
                   type="checkbox"
@@ -3258,7 +3688,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowNewInterventionModal(false)}
+                  onClick={() => {
+                    setShowNewInterventionModal(false);
+                    interventionClientPickerRef.current?.reset();
+                    setInterventionFormError(null);
+                    setInterventionDistanceError(null);
+                    setInterventionDistanceMeta(null);
+                  }}
                   className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
                 >
                   Annuler
@@ -3453,38 +3889,71 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 ⚠️ <strong>Rappel légal :</strong> Le vendeur doit présenter un titre d'identité original valide. Le règlement ne peut s'effectuer qu'exclusivement par <strong>virement bancaire ou chèque barré</strong> (les espèces sont strictement interdites par la loi).
               </div>
 
-              {/* Vendeur */}
-              <div className="space-y-2">
+              {/* 1. Identité complète du vendeur */}
+              <div className="space-y-2.5">
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
                   1. Identité Complète du Vendeur Particulier
                 </h4>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Nom et Prénom *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Nom *</label>
                     <input
                       type="text"
                       required
-                      value={policeForm.sellerFullName}
-                      onChange={(e) => setPoliceForm({ ...policeForm, sellerFullName: e.target.value })}
-                      placeholder="Ex : Julien Marchand"
+                      value={policeForm.sellerLastName}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerLastName: e.target.value })}
+                      placeholder="Ex : Marchand"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Date et Lieu de Naissance</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Prénom *</label>
                     <input
                       type="text"
-                      value={policeForm.sellerBirthPlace}
-                      onChange={(e) => setPoliceForm({ ...policeForm, sellerBirthPlace: e.target.value })}
-                      placeholder="Ex : 14/06/1989 à Lyon (69)"
+                      required
+                      value={policeForm.sellerFirstName}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerFirstName: e.target.value })}
+                      placeholder="Ex : Julien"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="col-span-2">
-                    <label className="font-semibold text-slate-700 block mb-1">Adresse Postale *</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Date de naissance</label>
+                    <input
+                      type="date"
+                      value={policeForm.sellerBirthDate}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerBirthDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Lieu de naissance</label>
+                    <input
+                      type="text"
+                      value={policeForm.sellerBirthPlace}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerBirthPlace: e.target.value })}
+                      placeholder="Ex : Lyon (69)"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Nationalité</label>
+                    <input
+                      type="text"
+                      value={policeForm.sellerNationality}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerNationality: e.target.value })}
+                      placeholder="Ex : Française"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="font-semibold text-slate-700 block mb-1">Adresse *</label>
                     <input
                       type="text"
                       required
@@ -3492,6 +3961,16 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       onChange={(e) => setPoliceForm({ ...policeForm, sellerAddress: e.target.value })}
                       placeholder="12 Rue Saint-Maur"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Code postal</label>
+                    <input
+                      type="text"
+                      value={policeForm.sellerPostalCode}
+                      onChange={(e) => setPoliceForm({ ...policeForm, sellerPostalCode: e.target.value })}
+                      placeholder="75011"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
                     />
                   </div>
                   <div>
@@ -3506,13 +3985,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Pièce d'Identité *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Type de pièce *</label>
                     <select
                       value={policeForm.idCardType}
                       onChange={(e) => setPoliceForm({ ...policeForm, idCardType: e.target.value as any })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                     >
                       <option value="CNI">Carte Nationale d'Identité</option>
                       <option value="Passeport">Passeport</option>
@@ -3521,7 +4000,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">N° du Titre d'Identité *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">N° de pièce *</label>
                     <input
                       type="text"
                       required
@@ -3541,21 +4020,31 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Délivrée le</label>
+                    <input
+                      type="date"
+                      value={policeForm.idCardDeliveredDate}
+                      onChange={(e) => setPoliceForm({ ...policeForm, idCardDeliveredDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Appareil */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              {/* 2. Objet acheté */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  2. Description Exacte de l'Objet Racheté
+                  2. Objet acheté
                 </h4>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Catégorie</label>
                     <input
                       type="text"
                       value={policeForm.category}
                       onChange={(e) => setPoliceForm({ ...policeForm, category: e.target.value })}
+                      placeholder="Ex : Smartphone, PC Portable..."
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
@@ -3566,24 +4055,26 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       required
                       value={policeForm.brand}
                       onChange={(e) => setPoliceForm({ ...policeForm, brand: e.target.value })}
+                      placeholder="Ex : Apple"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Modèle Exact *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Modèle *</label>
                     <input
                       type="text"
                       required
                       value={policeForm.model}
                       onChange={(e) => setPoliceForm({ ...policeForm, model: e.target.value })}
+                      placeholder="Ex : iPhone 13 128Go"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Numéro de Série / Code IMEI *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">N° de série / IMEI *</label>
                     <input
                       type="text"
                       required
@@ -3594,11 +4085,21 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">État Fonctionnel</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Couleur</label>
+                    <input
+                      type="text"
+                      value={policeForm.color}
+                      onChange={(e) => setPoliceForm({ ...policeForm, color: e.target.value })}
+                      placeholder="Ex : Noir, Argent..."
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">État</label>
                     <select
                       value={policeForm.condition}
                       onChange={(e) => setPoliceForm({ ...policeForm, condition: e.target.value as any })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                     >
                       <option value="comme_neuf">Comme neuf (A+)</option>
                       <option value="tres_bon_etat">Très bon état (A)</option>
@@ -3608,58 +4109,106 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     </select>
                   </div>
                 </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Accessoires</label>
+                  <input
+                    type="text"
+                    value={policeForm.accessoriesIncluded}
+                    onChange={(e) => setPoliceForm({ ...policeForm, accessoriesIncluded: e.target.value })}
+                    placeholder="Ex : Boîte d'origine, câble USB-C, chargeur..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
               </div>
 
-              {/* Finances */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              {/* 3. Règlement */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                  3. Prix Convenu & Modalité Légale de Règlement
+                  3. Règlement
                 </h4>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Prix de Reprise (€) *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Date d'achat *</label>
+                    <input
+                      type="date"
+                      required
+                      value={policeForm.purchaseDate}
+                      onChange={(e) => setPoliceForm({ ...policeForm, purchaseDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Prix d'achat TTC (€) *</label>
                     <input
                       type="number"
+                      min="0"
                       step="0.01"
                       required
                       value={policeForm.purchasePrice}
                       onChange={(e) => setPoliceForm({ ...policeForm, purchasePrice: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-base font-bold text-amber-700"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-sm font-bold text-amber-700"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Moyen de Paiement *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Paiement *</label>
                     <select
+                      required
                       value={policeForm.paymentMethod}
                       onChange={(e) => setPoliceForm({ ...policeForm, paymentMethod: e.target.value as any })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                     >
                       <option value="virement">Virement Bancaire (Recommandé)</option>
                       <option value="cheque">Chèque Bancaire Barré</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Réf. Virement / N° Chèque</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Référence</label>
                     <input
                       type="text"
                       value={policeForm.paymentReference}
                       onChange={(e) => setPoliceForm({ ...policeForm, paymentReference: e.target.value })}
+                      placeholder="Ex : VIR-123456 / N° chèque"
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
                     />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Valeur estimée (€)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={policeForm.estimatedValue}
+                      onChange={(e) => setPoliceForm({ ...policeForm, estimatedValue: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Destination du Matériel</label>
+                    <select
+                      value={policeForm.destination}
+                      onChange={(e) => setPoliceForm({ ...policeForm, destination: e.target.value as any })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    >
+                      <option value="reconditionnement_boutique">Reconditionnement &amp; Vente en Vitrine Boutique</option>
+                      <option value="pieces_atelier">Démontage &amp; Réserve de Pièces Atelier</option>
+                      <option value="recyclage">Filière Recyclage DEEE</option>
+                    </select>
                   </div>
                 </div>
 
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Destination du Matériel</label>
-                  <select
-                    value={policeForm.destination}
-                    onChange={(e) => setPoliceForm({ ...policeForm, destination: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  >
-                    <option value="reconditionnement_boutique">Reconditionnement & Vente en Vitrine Boutique</option>
-                    <option value="pieces_atelier">Démontage & Réserve de Pièces Atelier</option>
-                    <option value="recyclage">Filière Recyclage DEEE</option>
-                  </select>
+                  <label className="font-semibold text-slate-700 block mb-1">Notes</label>
+                  <textarea
+                    rows={2}
+                    value={policeForm.notes}
+                    onChange={(e) => setPoliceForm({ ...policeForm, notes: e.target.value })}
+                    placeholder="Observations, vérifications IMEI/iCloud, état détaillé..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
+                  />
                 </div>
               </div>
 
@@ -3782,14 +4331,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <Download className="w-3.5 h-3.5" />
                   <span>XML Factur-X</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Facture</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-invoice"
+                  documentTitle={`Facture_${selectedInvoiceForPrint.invoiceNumber}`}
+                  pageSize="A4"
+                  label="Imprimer Facture"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedInvoiceForPrint(null)}
@@ -3801,7 +4350,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             </div>
 
             {/* Document Content */}
-            <div className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
+            <div id="ops-print-invoice" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
               {/* Header */}
               <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                 <div>
@@ -3928,14 +4477,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
               <span className="text-xs font-bold text-slate-500 uppercase">Aperçu Devis Prise en Charge</span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Devis</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-devis"
+                  documentTitle={`Devis_${selectedDevisForPrint.devisNumber}`}
+                  pageSize="A4"
+                  label="Imprimer Devis"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedDevisForPrint(null)}
@@ -3946,7 +4495,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
+            <div id="ops-print-devis" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
               <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                 <div>
                   <h2 className="text-xl font-black text-slate-900">{shopInfo.name}</h2>
@@ -4049,14 +4598,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 Registre des Brocantes & Objets Mobiliers (Livre de Police Officiel)
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Registre</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-police"
+                  documentTitle="Livre_de_Police_Registre"
+                  pageSize="A4-landscape"
+                  label="Imprimer Registre"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setShowPoliceRegisterPrintModal(false)}
@@ -4067,7 +4616,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 sm:p-6 text-slate-900 font-sans space-y-4 printable-doc">
+            <div id="ops-print-police" className="p-4 sm:p-6 text-slate-900 font-sans space-y-4 printable-doc">
               <div className="text-center border-b pb-4">
                 <h2 className="text-lg font-black uppercase tracking-wider text-slate-900">
                   Livre de Police des Objets Mobiliers d'Occasion
@@ -4135,14 +4684,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 Certificat de Cession & Rachat d'Occasion
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Contrat</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-cession"
+                  documentTitle={`Contrat_Cession_${selectedPoliceCessionForPrint.entryNumber}`}
+                  pageSize="A4"
+                  label="Imprimer Contrat"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedPoliceCessionForPrint(null)}
@@ -4153,7 +4702,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 sm:p-6 text-slate-900 font-sans space-y-4 printable-doc text-xs">
+            <div id="ops-print-cession" className="p-4 sm:p-6 text-slate-900 font-sans space-y-4 printable-doc text-xs">
               <div className="text-center border-b pb-3">
                 <h3 className="font-bold text-base uppercase text-slate-900">
                   Certificat de Vente & Cession d'Appareil Électronique
@@ -4222,14 +4771,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Avoir</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-credit-note"
+                  documentTitle={`Avoir_${selectedCreditNoteForPrint.creditNumber}`}
+                  pageSize="A4"
+                  label="Imprimer Avoir"
+                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedCreditNoteForPrint(null)}
@@ -4240,7 +4789,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
             </div>
 
-            <div className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
+            <div id="ops-print-credit-note" className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
               <div className="flex justify-between items-start border-b border-slate-200 pb-6">
                 <div>
                   <h1 className="text-xl font-black text-slate-900">{shopInfo.name}</h1>
@@ -4322,14 +4871,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Bon</span>
-                </button>
+                <PrintDocumentButton
+                  targetId="ops-print-voucher"
+                  documentTitle={`Bon_Achat_${selectedVoucherForPrint.code}`}
+                  pageSize="A4"
+                  label="Imprimer Bon"
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
                 <button
                   type="button"
                   onClick={() => setSelectedVoucherForPrint(null)}
@@ -4340,7 +4889,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
             </div>
 
-            <div className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
+            <div id="ops-print-voucher" className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
               <div className="flex justify-between items-start border-b border-slate-200 pb-6">
                 <div>
                   <h1 className="text-xl font-black text-slate-900">{shopInfo.name}</h1>

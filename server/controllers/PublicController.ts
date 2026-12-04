@@ -218,6 +218,184 @@ export function registerPublicRoutes(app: Express) {
     }
   });
 
+  const geocodeAddress = async (query: string): Promise<{ lat: number; lon: number; label: string } | null> => {
+    const clean = query.trim();
+    if (clean.length < 3) return null;
+
+    const cacheKey = `geo:${clean.toLowerCase()}`;
+    const cached = cacheManager.get<{ lat: number; lon: number; label: string }>('geo_addr', cacheKey);
+    if (cached) return cached.payload;
+
+    // 1. Try official French BAN API (api-adresse.data.gouv.fr)
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const banResp = await fetch(
+          `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(clean)}&limit=1`,
+          {
+            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+            signal: controller.signal,
+          }
+        );
+        if (banResp.ok) {
+          const banData: any = await banResp.json();
+          const feat = Array.isArray(banData?.features) ? banData.features[0] : null;
+          const coords = feat?.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length >= 2) {
+            const result = {
+              lon: Number(coords[0]),
+              lat: Number(coords[1]),
+              label: String(feat?.properties?.label || clean),
+            };
+            cacheManager.set('geo_addr', cacheKey, result, 3600);
+            return result;
+          }
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      // Fall through to Nominatim
+    }
+
+    // 2. Fallback to OpenStreetMap Nominatim
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const nomResp = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(clean)}`,
+          {
+            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+            signal: controller.signal,
+          }
+        );
+        if (nomResp.ok) {
+          const nomData: any = await nomResp.json();
+          const first = Array.isArray(nomData) ? nomData[0] : null;
+          if (first?.lat && first?.lon) {
+            const result = {
+              lat: Number(first.lat),
+              lon: Number(first.lon),
+              label: String(first.display_name || clean),
+            };
+            cacheManager.set('geo_addr', cacheKey, result, 3600);
+            return result;
+          }
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      // ignore
+    }
+
+    return null;
+  };
+
+  const haversineKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  };
+
+  app.get('/api/v1/geo/distance', publicLimiter, async (req: Request, res: Response) => {
+    const origin = String(req.query.origin || '').trim();
+    const destination = String(req.query.destination || '').trim();
+
+    if (origin.length < 3 || destination.length < 3) {
+      res.status(400).json({
+        success: false,
+        message: "L'adresse de la boutique et l'adresse d'intervention sont requises.",
+      });
+      return;
+    }
+
+    const cacheKey = `dist:${origin.toLowerCase()}=>${destination.toLowerCase()}`;
+    const cached = cacheManager.get<any>('geo_distance', cacheKey);
+    if (cached) {
+      res.json({ ...cached.payload, cached: true });
+      return;
+    }
+
+    try {
+      const [originGeo, destGeo] = await Promise.all([geocodeAddress(origin), geocodeAddress(destination)]);
+      if (!originGeo) {
+        res.status(422).json({
+          success: false,
+          message: "Impossible de localiser l'adresse de votre boutique. Vérifiez les Paramètres entreprise.",
+        });
+        return;
+      }
+      if (!destGeo) {
+        res.status(422).json({
+          success: false,
+          message: "Impossible de localiser l'adresse d'intervention. Vérifiez la rue, le code postal et la ville.",
+        });
+        return;
+      }
+
+      let distanceKm = 0;
+      let durationMinutes = 0;
+      let source: 'route' | 'estimated' = 'estimated';
+
+      // Try OSRM road route first
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        try {
+          const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originGeo.lon},${originGeo.lat};${destGeo.lon},${destGeo.lat}?overview=false`;
+          const osrmResp = await fetch(osrmUrl, {
+            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+            signal: controller.signal,
+          });
+          if (osrmResp.ok) {
+            const osrmData: any = await osrmResp.json();
+            const route = Array.isArray(osrmData?.routes) ? osrmData.routes[0] : null;
+            if (route && typeof route.distance === 'number') {
+              distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+              durationMinutes = Math.max(1, Math.round((Number(route.duration) || 0) / 60));
+              source = 'route';
+            }
+          }
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      } catch {
+        // Fallback to Haversine below
+      }
+
+      if (source !== 'route') {
+        const straightKm = haversineKm(originGeo.lat, originGeo.lon, destGeo.lat, destGeo.lon);
+        distanceKm = Math.round(straightKm * 1.25 * 10) / 10;
+        durationMinutes = Math.max(1, Math.round((distanceKm / 45) * 60));
+      }
+
+      const payload = {
+        success: true,
+        distanceKm,
+        durationMinutes,
+        originLabel: originGeo.label,
+        destinationLabel: destGeo.label,
+        source,
+      };
+      cacheManager.set('geo_distance', cacheKey, payload, 600);
+      res.json(payload);
+    } catch (err: any) {
+      res.status(502).json({
+        success: false,
+        message: `Erreur calcul distance : ${err?.message || 'Service indisponible'}`,
+      });
+    }
+  });
+
   app.get('/api/v1/public/track/:code', publicLimiter, async (req: Request, res: Response) => {
     const rawCode = String(req.params.code || '').trim();
     if (!rawCode) {

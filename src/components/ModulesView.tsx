@@ -33,6 +33,7 @@ import {
 
 interface ModulesViewProps {
   onModulesUpdated: () => void;
+  onOpenComptabilite?: () => void;
 }
 
 const CONFIG_KEY_LABELS: Record<string, string> = {
@@ -43,6 +44,10 @@ const CONFIG_KEY_LABELS: Record<string, string> = {
   apiKey: 'Clé API / Token Secret',
   autoSyncOnPayment: 'Synchronisation auto après encaissement',
   sandbox: 'Mode Sandbox (Test)',
+  tvaRegime: 'Régime de TVA déclaré',
+  defaultChargeTva: 'Taux TVA par défaut sur charges (%)',
+  includePosInSalesJournal: 'Inclure les ventes comptoir dans le journal',
+  autoVerifyIntegrityOnZip: 'Contrôle intégrité auto sur export ZIP',
   paperWidth: 'Largeur papier thermique',
   density: 'Densité impression',
   autoCut: 'Coupe automatique',
@@ -63,7 +68,7 @@ const CONFIG_KEY_LABELS: Record<string, string> = {
   notifyOnInvoice: 'Notifier lors de la facturation',
 };
 
-export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated }) => {
+export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOpenComptabilite }) => {
   const [modules, setModules] = useState<SAVModule[]>(api.getModules());
   const [hookLogs, setHookLogs] = useState<HookExecutionLog[]>(api.getHookLogs());
   const [activeTab, setActiveTab] = useState<'installed' | 'hooks'>('installed');
@@ -470,6 +475,21 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated }) =>
                   </div>
 
                   <div className="flex items-center gap-3 flex-wrap">
+                    {mod.enabled &&
+                      onOpenComptabilite &&
+                      (mod.id === 'mod_comptabilite' ||
+                        mod.technicalName === 'savio_comptabilite' ||
+                        mod.hooks.includes('displayComptabiliteModule')) && (
+                        <button
+                          type="button"
+                          onClick={onOpenComptabilite}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
+                        >
+                          <PackagePlus className="w-3 h-3" />
+                          <span>Ouvrir</span>
+                        </button>
+                      )}
+
                     <button
                       type="button"
                       onClick={() => openFilesModal(mod)}

@@ -36,6 +36,7 @@ const PublicTrackingView = lazyNamed(() => import('./components/PublicTrackingVi
 const SettingsView = lazyNamed(() => import('./components/SettingsView'), 'SettingsView');
 const OperationsHubView = lazyNamed(() => import('./components/OperationsHubView'), 'OperationsHubView');
 const FinancialDashboardView = lazyNamed(() => import('./components/FinancialDashboardView'), 'FinancialDashboardView');
+const AccountingModuleView = lazyNamed(() => import('./components/AccountingModuleView'), 'AccountingModuleView');
 
 const PageLoadingSkeleton: React.FC = () => (
   <div className="space-y-4 p-4 sm:p-6">
@@ -340,6 +341,36 @@ export default function App() {
           />
         )}
 
+        {currentTab === 'comptabilite' &&
+          (api
+            .getModules()
+            .some(
+              (m) =>
+                m.enabled &&
+                (m.id === 'mod_comptabilite' ||
+                  m.technicalName === 'savio_comptabilite' ||
+                  m.hooks.includes('displayComptabiliteModule'))
+            ) ? (
+            <AccountingModuleView onDataUpdated={reloadData} />
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 space-y-3">
+              <h2 className="text-base font-bold text-slate-900">Module Comptabilité désactivé</h2>
+              <p className="text-xs text-slate-500">
+                Ce module n'est pas activé ou a été désinstallé. Activez ou installez le module{' '}
+                <span className="font-mono font-semibold">savio_comptabilite</span> dans Modules &amp; Hooks.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentTab(currentUser.role === 'admin' ? 'modules' : 'tickets')
+                }
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold"
+              >
+                {currentUser.role === 'admin' ? 'Ouvrir Modules & Hooks' : "Retour à l'Atelier SAV"}
+              </button>
+            </div>
+          ))}
+
         {currentTab === 'accounting' && (
           <AccountingTiimeView
             tickets={tickets}
@@ -353,7 +384,10 @@ export default function App() {
         )}
 
         {currentTab === 'modules' && currentUser.role === 'admin' && (
-          <ModulesView onModulesUpdated={reloadData} />
+          <ModulesView
+            onModulesUpdated={reloadData}
+            onOpenComptabilite={() => setCurrentTab('comptabilite')}
+          />
         )}
 
         {currentTab === 'settings' && (

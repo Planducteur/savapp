@@ -890,6 +890,8 @@ export async function upsertClientRecord(db: DbAdapter, prefix: string, c: any) 
     customFields: c.customFields,
     documents: c.documents,
     contacts: c.contacts,
+    loyaltyPointsAdjustment: Number(c.loyaltyPointsAdjustment || 0),
+    loyaltyHistory: Array.isArray(c.loyaltyHistory) ? c.loyaltyHistory : undefined,
   };
   const params = [
     String(c.id).slice(0, 64),
