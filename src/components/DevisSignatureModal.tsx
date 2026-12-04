@@ -6,8 +6,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { SAVTicket } from '../types';
 import { api } from '../services/api';
-import { X, Check, RotateCcw, FileText, CheckCircle2, ShieldCheck, Tablet } from 'lucide-react';
+import { X, Check, RotateCcw, CheckCircle2, Tablet, QrCode, AlertCircle } from 'lucide-react';
 import { PrintDocumentButton } from './common/PrintDocument';
+import { QrCodeSvg } from './QrCodeSvg';
 
 interface DevisSignatureModalProps {
   ticket: SAVTicket;
@@ -23,8 +24,9 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
-  const [signerName, setSignerName] = useState(`${ticket.client.firstName} ${ticket.client.lastName}`);
+  const [signerName] = useState(`${ticket.client.firstName} ${ticket.client.lastName}`);
   const [sentToDisplay, setSentToDisplay] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
 
   // Ensure devis exists
   useEffect(() => {
@@ -41,6 +43,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
 
     setIsDrawing(true);
     setHasDrawn(true);
+    if (signError) setSignError(null);
 
     const rect = canvas.getBoundingClientRect();
     const x = 'touches' in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
@@ -91,10 +94,11 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
     }
 
     if (!signatureSvg && !ticket.devis?.clientSignatureSvg) {
-      alert('Veuillez apposer votre signature sur l\'écran avant de valider le devis.');
+      setSignError("Veuillez apposer votre signature sur l'écran avant de valider le devis.");
       return;
     }
 
+    setSignError(null);
     const updated = api.signDevis(ticket.id, signatureSvg || '');
     onDevisSigned(updated);
   };
@@ -102,6 +106,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
   const shopInfo = api.getShopInfo();
   const devisNumber = ticket.devis?.devisNumber || `DEV-${ticket.code.replace('SAV-', '')}`;
   const isApproved = ticket.devis?.status === 'approved';
+  const devisSignUrl = `${window.location.origin}${window.location.pathname}?track=${encodeURIComponent(ticket.code)}&sign=devis`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
@@ -139,7 +144,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                   <img
                     src={shopInfo.logoUrl}
                     alt={shopInfo.name || 'Logo entreprise'}
-                    className="h-20 w-auto max-w-[240px] object-contain rounded-lg border border-slate-200 p-1.5 bg-white shrink-0"
+                    className="h-20 w-auto max-w-[240px] object-contain shrink-0"
                   />
                 )}
                 <div>
@@ -187,22 +192,26 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
             </div>
 
             {/* Client and Device details */}
-            <div className="grid grid-cols-2 gap-6 p-4 bg-slate-50 rounded-lg">
-              <div>
-                <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px] block mb-1">
+            <div className="grid grid-cols-2 gap-6 p-4 bg-slate-50 rounded-lg border border-slate-200/80 break-inside-avoid">
+              <div className="space-y-0.5">
+                <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px] block mb-1.5">
                   Destinataire :
                 </span>
                 <p className="font-semibold text-slate-900">
                   {ticket.client.civility} {ticket.client.firstName} {ticket.client.lastName}
                 </p>
                 {ticket.client.company && <p className="text-slate-700">{ticket.client.company}</p>}
-                <p className="text-slate-600">{ticket.client.address}</p>
-                <p className="text-slate-600">{ticket.client.postalCode} {ticket.client.city}</p>
-                <p className="text-slate-600 font-mono mt-1">Tél : {ticket.client.phone}</p>
+                {ticket.client.address && <p className="text-slate-600">{ticket.client.address}</p>}
+                {(ticket.client.postalCode || ticket.client.city) && (
+                  <p className="text-slate-600">
+                    {ticket.client.postalCode} {ticket.client.city}
+                  </p>
+                )}
+                <p className="text-slate-600 font-mono pt-0.5">Tél : {ticket.client.phone}</p>
               </div>
 
-              <div>
-                <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px] block mb-1">
+              <div className="space-y-0.5">
+                <span className="font-bold text-slate-700 uppercase tracking-wider text-[11px] block mb-1.5">
                   Appareil concerné :
                 </span>
                 <p className="font-semibold text-slate-900">
@@ -212,7 +221,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                 {ticket.device.serialNumber && (
                   <p className="text-slate-600 font-mono">S/N : {ticket.device.serialNumber}</p>
                 )}
-                <p className="text-slate-600 italic mt-1">Panne : "{ticket.reportedProblem}"</p>
+                <p className="text-slate-600 italic pt-0.5">Panne : "{ticket.reportedProblem}"</p>
               </div>
             </div>
 
@@ -268,7 +277,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
             </div>
 
             {/* Totals & Tax Calculation */}
-            <div className="flex justify-end">
+            <div className="flex justify-end pt-1 break-inside-avoid">
               <div className="w-64 space-y-1.5 font-mono text-xs tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Sous-total HT :</span>
@@ -308,7 +317,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
             </div>
 
             {/* Signature Area */}
-            <div className="pt-4 border-t border-slate-200">
+            <div className="pt-4 border-t border-slate-200 break-inside-avoid">
               <div className="flex items-center justify-between mb-2">
                 <span className="font-bold text-slate-900 text-xs">
                   Bon pour accord et exécution des réparations :
@@ -340,46 +349,106 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="border-2 border-dashed border-slate-300 rounded-lg p-2 bg-slate-50 flex flex-col items-center">
-                    <canvas
-                      ref={canvasRef}
-                      width={500}
-                      height={120}
-                      onMouseDown={handleStartDrawing}
-                      onMouseMove={handleDraw}
-                      onMouseUp={handleStopDrawing}
-                      onMouseLeave={handleStopDrawing}
-                      onTouchStart={handleStartDrawing}
-                      onTouchMove={handleDraw}
-                      onTouchEnd={handleStopDrawing}
-                      className="bg-white rounded border border-slate-200 cursor-crosshair touch-none w-full max-w-lg h-28"
-                    />
-                    <div className="text-[11px] text-slate-400 mt-1">
-                      Signez ci-dessus avec la souris, le doigt ou un stylet
+                <>
+                  {/* Interactive On-Screen Signature Canvas (hidden when printing) */}
+                  <div className="space-y-2.5 print:hidden">
+                    {signError && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-medium">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>{signError}</span>
+                      </div>
+                    )}
+
+                    <div className="border-2 border-dashed border-slate-300 rounded-lg p-2 bg-slate-50 flex flex-col items-center">
+                      <canvas
+                        ref={canvasRef}
+                        width={500}
+                        height={120}
+                        onMouseDown={handleStartDrawing}
+                        onMouseMove={handleDraw}
+                        onMouseUp={handleStopDrawing}
+                        onMouseLeave={handleStopDrawing}
+                        onTouchStart={handleStartDrawing}
+                        onTouchMove={handleDraw}
+                        onTouchEnd={handleStopDrawing}
+                        className="bg-white rounded border border-slate-200 cursor-crosshair touch-none w-full max-w-lg h-28"
+                      />
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        Signez ci-dessus avec la souris, le doigt ou un stylet
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between items-center">
+                      <button
+                        type="button"
+                        onClick={handleClearSignature}
+                        className="flex items-center gap-1 px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 bg-slate-200 hover:bg-slate-300 rounded-md transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Effacer</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleValidateDevis}
+                        className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>Confirmer & Signer Électroniquement</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <QrCodeSvg
+                          value={devisSignUrl}
+                          size={44}
+                          className="shrink-0 rounded border border-slate-200 p-0.5 bg-white"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 flex items-center gap-1">
+                            <QrCode className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span>QR Code de signature mobile inclus à l'impression</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            Sur papier ou PDF, le client peut soit signer à la main, soit scanner le QR code pour signer en ligne.
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center">
-                    <button
-                      type="button"
-                      onClick={handleClearSignature}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 bg-slate-200 hover:bg-slate-300 rounded-md transition-colors"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Effacer</span>
-                    </button>
+                  {/* Print / PDF Signature Block: Handwritten Box + Scannable QR Code */}
+                  <div className="hidden print:grid grid-cols-12 gap-4 items-stretch">
+                    <div className="col-span-7 border border-slate-300 rounded-lg p-3.5 bg-white flex flex-col justify-between min-h-[124px]">
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        Signature manuscrite (version papier) :
+                      </div>
+                      <div className="text-[10px] text-slate-400 pt-14 border-t border-dashed border-slate-200 mt-auto">
+                        Date : ____ / ____ / ________ &nbsp;&nbsp; Précédée de « Lu et approuvé »
+                      </div>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={handleValidateDevis}
-                      className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>Confirmer & Signer Électroniquement</span>
-                    </button>
+                    <div className="col-span-5 border border-slate-200 rounded-lg p-3 bg-slate-50 flex items-center gap-3">
+                      <QrCodeSvg
+                        value={devisSignUrl}
+                        size={86}
+                        className="shrink-0 rounded border border-slate-200 p-1 bg-white"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-bold text-slate-900 text-[11px] leading-tight">
+                          Signer en ligne (QR Code)
+                        </div>
+                        <p className="text-[9.5px] text-slate-600 leading-snug">
+                          Scannez ce code avec votre smartphone pour consulter et signer ce devis électroniquement.
+                        </p>
+                        <div className="text-[9px] font-mono text-slate-500 pt-0.5">
+                          {devisNumber}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>

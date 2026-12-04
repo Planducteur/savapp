@@ -195,6 +195,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
                 max-width: none !important;
                 max-height: none !important;
                 overflow: visible !important;
+                border-radius: 0 !important;
                 background: #ffffff !important;
               }
               .print\\:hidden {
@@ -207,7 +208,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
             </style>
           </head>
           <body>
-            <div class="${pageSize === '58mm' || pageSize === '80mm' ? 'printable-receipt' : 'printable-doc'}">
+            <div class="${escapeTitle(clonedNode.className)} ${pageSize === '58mm' || pageSize === '80mm' ? 'printable-receipt' : 'printable-doc'}">
               ${clonedNode.innerHTML}
             </div>
           </body>

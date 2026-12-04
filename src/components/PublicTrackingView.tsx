@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock,
+  FileSignature,
   FileText,
   MapPin,
   Phone,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Smartphone,
@@ -35,10 +38,33 @@ interface PublicTrackingData {
   };
   reportedProblem: string;
   intakeFee: number;
+  totalHT?: number;
+  totalTVA?: number;
   totalTTC: number;
   depositPaid: number;
   balanceDue: number;
+  allocatedParts?: Array<{
+    partName: string;
+    quantity: number;
+    unitPriceHT: number;
+    tvaRate: number;
+    totalHT: number;
+  }>;
+  laborItems?: Array<{
+    description: string;
+    rateHT: number;
+    tvaRate: number;
+    totalHT: number;
+  }>;
   devisStatus: string | null;
+  devis?: {
+    devisNumber: string;
+    issuedAt: string;
+    validUntil?: string;
+    status: string;
+    signedAt?: string | null;
+    clientSignatureSvg?: string | null;
+  } | null;
   publicNotes: Array<{
     id: string;
     timestamp: string;
@@ -129,10 +155,35 @@ function mapLocalTicketToPublic(t: SAVTicket): PublicTrackingData {
     },
     reportedProblem: t.reportedProblem,
     intakeFee: Number(t.intakeFee ?? 20),
+    totalHT: Number(t.totalHT ?? 0),
+    totalTVA: Number(t.totalTVA ?? 0),
     totalTTC: Number(t.totalTTC ?? 0),
     depositPaid: Number(t.depositPaid ?? 0),
     balanceDue: Number(t.balanceDue ?? 0),
+    allocatedParts: (t.allocatedParts || []).map((p) => ({
+      partName: p.partName,
+      quantity: Number(p.quantity || 1),
+      unitPriceHT: Number(p.unitPriceHT || 0),
+      tvaRate: Number(p.tvaRate ?? 20),
+      totalHT: Number(p.totalHT || 0),
+    })),
+    laborItems: (t.laborItems || []).map((l) => ({
+      description: l.description,
+      rateHT: Number(l.rateHT || 0),
+      tvaRate: Number(l.tvaRate ?? 20),
+      totalHT: Number(l.totalHT || 0),
+    })),
     devisStatus: t.devis?.status || null,
+    devis: t.devis
+      ? {
+          devisNumber: t.devis.devisNumber,
+          issuedAt: t.devis.issuedAt,
+          validUntil: t.devis.validUntil,
+          status: t.devis.status,
+          signedAt: t.devis.signedAt || null,
+          clientSignatureSvg: t.devis.clientSignatureSvg || null,
+        }
+      : null,
     publicNotes: (t.diagnosticNotes || [])
       .filter((n) => !n.internalOnly && !n.note.startsWith('[NOTE TECHNIQUE INTERNE]'))
       .map((n) => ({
@@ -163,6 +214,17 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
+
+  // Mobile / QR Code Devis Signature State
+  const signCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [hasDrawn, setHasDrawn] = useState(false);
+  const [isSigningDevis, setIsSigningDevis] = useState(false);
+  const [signDevisError, setSignDevisError] = useState<string | null>(null);
+  const [signDevisSuccess, setSignDevisSuccess] = useState(false);
+  const isSignDevisMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('sign') === 'devis';
 
   const fetchTracking = useCallback(async (codeToFetch: string) => {
     const clean = codeToFetch.trim();
@@ -234,6 +296,119 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
     const url = new URL(window.location.href);
     url.searchParams.set('track', nextCode);
     window.history.replaceState({}, '', url.toString());
+  };
+
+  const getCanvasPoint = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
+    canvas: HTMLCanvasElement
+  ) => {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    return {
+      x: ((clientX - rect.left) * canvas.width) / rect.width,
+      y: ((clientY - rect.top) * canvas.height) / rect.height,
+    };
+  };
+
+  const handleSignStart = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+  ) => {
+    const canvas = signCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = getCanvasPoint(e, canvas);
+    setIsDrawing(true);
+    setHasDrawn(true);
+    setSignDevisError(null);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const handleSignMove = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+  ) => {
+    if (!isDrawing) return;
+    const canvas = signCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = getCanvasPoint(e, canvas);
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  };
+
+  const handleSignEnd = () => {
+    setIsDrawing(false);
+  };
+
+  const handleClearPublicSignature = () => {
+    const canvas = signCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasDrawn(false);
+  };
+
+  const handleSubmitPublicDevisSignature = async () => {
+    if (!ticket) return;
+    const canvas = signCanvasRef.current;
+    if (!canvas || !hasDrawn) {
+      setSignDevisError('Veuillez tracer votre signature dans le cadre ci-dessus.');
+      return;
+    }
+
+    const signatureData = canvas.toDataURL('image/png');
+    setIsSigningDevis(true);
+    setSignDevisError(null);
+
+    let signedRemotely = false;
+    try {
+      const resp = await fetch(`/api/v1/public/track/${encodeURIComponent(ticket.code)}/sign-devis`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ signatureSvg: signatureData }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data?.success) {
+        signedRemotely = true;
+      } else if (resp.status !== 503 && data?.message) {
+        setSignDevisError(data.message);
+        setIsSigningDevis(false);
+        return;
+      }
+    } catch {
+      // Fall back to localStorage below if offline
+    }
+
+    // Also sync local storage if running on same device
+    let signedLocally = false;
+    const localMatch = api
+      .getTickets()
+      .find((t) => t.code.toLowerCase() === ticket.code.toLowerCase());
+    if (localMatch) {
+      if (!localMatch.devis) {
+        api.generateDevis(localMatch.id);
+      }
+      api.signDevis(localMatch.id, signatureData);
+      signedLocally = true;
+    }
+
+    if (!signedRemotely && !signedLocally) {
+      setSignDevisError('Impossible d’enregistrer la signature pour le moment.');
+      setIsSigningDevis(false);
+      return;
+    }
+
+    setSignDevisSuccess(true);
+    setIsSigningDevis(false);
+    await fetchTracking(ticket.code);
   };
 
   const currentStepIndex = (() => {
@@ -476,6 +651,148 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Devis & Signature Électronique (QR Code / Mobile) */}
+            {(ticket.devis || isSignDevisMode) && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <FileSignature className="w-4 h-4 text-blue-600" />
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider">
+                      Devis de Réparation
+                    </h3>
+                  </div>
+                  <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-800 border border-slate-200">
+                    {ticket.devis?.devisNumber || `DEV-${ticket.code.replace('SAV-', '')}`}
+                  </span>
+                </div>
+
+                {/* Devis lines table */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-semibold">
+                      <tr>
+                        <th className="px-3 py-2">Prestation / Pièce</th>
+                        <th className="px-3 py-2 text-right">Qté</th>
+                        <th className="px-3 py-2 text-right">Total HT</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                      <tr>
+                        <td className="px-3 py-2 font-sans text-slate-900">
+                          Prise en charge atelier & diagnostic technique
+                        </td>
+                        <td className="px-3 py-2 text-right">1</td>
+                        <td className="px-3 py-2 text-right">{(ticket.intakeFee / 1.2).toFixed(2)} €</td>
+                      </tr>
+                      {(ticket.allocatedParts || []).map((part, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-sans text-slate-900">{part.partName}</td>
+                          <td className="px-3 py-2 text-right">{part.quantity}</td>
+                          <td className="px-3 py-2 text-right">{part.totalHT.toFixed(2)} €</td>
+                        </tr>
+                      ))}
+                      {(ticket.laborItems || []).map((labor, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-sans text-slate-900">{labor.description}</td>
+                          <td className="px-3 py-2 text-right">1</td>
+                          <td className="px-3 py-2 text-right">{labor.totalHT.toFixed(2)} €</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex justify-end">
+                  <div className="w-full sm:w-64 space-y-1 font-mono text-xs tabular-nums bg-slate-50 p-3 rounded-xl border border-slate-200">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Sous-total HT :</span>
+                      <span>{(ticket.totalHT ?? ticket.totalTTC / 1.2).toFixed(2)} €</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>TVA :</span>
+                      <span>{(ticket.totalTVA ?? ticket.totalTTC - ticket.totalTTC / 1.2).toFixed(2)} €</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
+                      <span>Total TTC :</span>
+                      <span>{ticket.totalTTC.toFixed(2)} €</span>
+                    </div>
+                  </div>
+                </div>
+
+                {ticket.devis?.status === 'approved' || ticket.devisStatus === 'approved' || signDevisSuccess ? (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>Devis validé et signé électroniquement</span>
+                      </div>
+                      {ticket.devis?.signedAt && (
+                        <div className="text-[11px] text-emerald-700 font-mono">
+                          Horodatage : {new Date(ticket.devis.signedAt).toLocaleString('fr-FR')}
+                        </div>
+                      )}
+                    </div>
+                    {ticket.devis?.clientSignatureSvg && (
+                      <img
+                        src={ticket.devis.clientSignatureSvg}
+                        alt="Signature client"
+                        className="h-12 border border-emerald-300 rounded bg-white p-1"
+                      />
+                    )}
+                  </div>
+                ) : ticket.status !== 'closed' ? (
+                  <div className="space-y-3 pt-2 border-t border-slate-100">
+                    <div className="text-xs font-bold text-slate-900">
+                      Bon pour accord — Signer électroniquement ci-dessous :
+                    </div>
+                    {signDevisError && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>{signDevisError}</span>
+                      </div>
+                    )}
+                    <div className="border-2 border-dashed border-slate-300 rounded-xl p-2 bg-slate-50 flex flex-col items-center">
+                      <canvas
+                        ref={signCanvasRef}
+                        width={520}
+                        height={140}
+                        onMouseDown={handleSignStart}
+                        onMouseMove={handleSignMove}
+                        onMouseUp={handleSignEnd}
+                        onMouseLeave={handleSignEnd}
+                        onTouchStart={handleSignStart}
+                        onTouchMove={handleSignMove}
+                        onTouchEnd={handleSignEnd}
+                        className="bg-white rounded-lg border border-slate-200 cursor-crosshair touch-none w-full max-w-lg h-32"
+                      />
+                      <span className="text-[11px] text-slate-400 mt-1.5">
+                        Signez avec votre doigt ou la souris
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handleClearPublicSignature}
+                        className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Effacer</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSigningDevis}
+                        onClick={handleSubmitPublicDevisSignature}
+                        className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg shadow-2xs"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>{isSigningDevis ? 'Enregistrement...' : 'Signer & Accepter le Devis'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             {/* Public Diagnostic Notes */}
             {ticket.publicNotes.length > 0 && (

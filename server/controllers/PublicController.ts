@@ -477,6 +477,21 @@ export function registerPublicRoutes(app: Express) {
             .filter(Boolean)
             .join(' ');
 
+      const allocatedParts = safeJsonParse<any[]>(t.allocated_parts_json, []).map((part) => ({
+        partName: String(part?.partName || 'Pièce'),
+        quantity: Number(part?.quantity || 1),
+        unitPriceHT: Number(part?.unitPriceHT || 0),
+        tvaRate: Number(part?.tvaRate ?? 20),
+        totalHT: Number(part?.totalHT || 0),
+      }));
+
+      const laborItems = safeJsonParse<any[]>(t.labor_items_json, []).map((labor) => ({
+        description: String(labor?.description || 'Main d’œuvre'),
+        rateHT: Number(labor?.rateHT || 0),
+        tvaRate: Number(labor?.tvaRate ?? 20),
+        totalHT: Number(labor?.totalHT || 0),
+      }));
+
       const publicNotes = notes
         .filter((n) => !n?.internalOnly && !String(n?.note || '').startsWith('[NOTE TECHNIQUE INTERNE]'))
         .map((n) => ({
@@ -502,10 +517,24 @@ export function registerPublicRoutes(app: Express) {
           },
           reportedProblem: t.reported_problem || '',
           intakeFee: Number(t.intake_fee || 0),
+          totalHT: Number(t.total_ht || 0),
+          totalTVA: Number(t.total_tva || 0),
           totalTTC: Number(t.total_ttc || 0),
           depositPaid: Number(t.deposit_paid || 0),
           balanceDue: Number(t.balance_due || 0),
+          allocatedParts,
+          laborItems,
           devisStatus: devisData?.status || null,
+          devis: devisData
+            ? {
+                devisNumber: devisData.devisNumber || `DEV-${String(t.code).replace('SAV-', '')}`,
+                issuedAt: devisData.issuedAt || t.created_at || new Date().toISOString(),
+                validUntil: devisData.validUntil || '',
+                status: devisData.status || 'pending_signature',
+                signedAt: devisData.signedAt || null,
+                clientSignatureSvg: devisData.clientSignatureSvg || null,
+              }
+            : null,
           publicNotes,
           history: history.map((h) => ({
             timestamp: h.timestamp,
@@ -531,6 +560,121 @@ export function registerPublicRoutes(app: Express) {
       res.setHeader('ETag', env.etag);
       res.setHeader('X-SAVIO-Cache', 'MISS');
       res.json(payload);
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        message: formatDbDiagnostic(err, currentDbConfig),
+      });
+    } finally {
+      if (db) {
+        try {
+          await db.end();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
+
+  app.post('/api/v1/public/track/:code/sign-devis', publicLimiter, async (req: Request, res: Response) => {
+    const rawCode = String(req.params.code || '').trim();
+    const signatureSvg = typeof req.body?.signatureSvg === 'string' ? req.body.signatureSvg.trim() : '';
+
+    if (!rawCode) {
+      res.status(400).json({ success: false, message: 'Numéro de dossier requis.' });
+      return;
+    }
+
+    if (
+      !signatureSvg ||
+      signatureSvg.length < 30 ||
+      signatureSvg.length > 300000 ||
+      (!signatureSvg.startsWith('data:image/png;base64,') && !signatureSvg.startsWith('data:image/svg+xml'))
+    ) {
+      res.status(400).json({ success: false, message: 'Signature invalide ou manquante.' });
+      return;
+    }
+
+    if (!currentDbConfig.connected) {
+      res.status(503).json({
+        success: false,
+        code: 'NO_DB',
+        message: 'Base de données non connectée sur le serveur.',
+      });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const selectSql =
+        db.engine === 'postgresql'
+          ? `SELECT * FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER("code") = LOWER($1) LIMIT 1`
+          : `SELECT * FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER(\`code\`) = LOWER(?) LIMIT 1`;
+
+      const rows = await db.query(selectSql, [rawCode]);
+      const t = rows[0];
+      if (!t) {
+        res.status(404).json({ success: false, message: `Dossier « ${rawCode} » introuvable.` });
+        return;
+      }
+
+      if (t.status === 'closed') {
+        res.status(400).json({ success: false, message: 'Ce dossier est clôturé et ne peut plus être signé.' });
+        return;
+      }
+
+      const currentDevis = safeJsonParse<any>(t.devis_json, null);
+      if (currentDevis?.status === 'approved') {
+        res.status(400).json({ success: false, message: 'Ce devis est déjà signé et approuvé.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const devisNumber = currentDevis?.devisNumber || `DEV-${String(t.code).replace('SAV-', '')}`;
+      const updatedDevis = {
+        id: currentDevis?.id || `dev_${Date.now()}`,
+        devisNumber,
+        issuedAt: currentDevis?.issuedAt || nowIso,
+        validUntil: currentDevis?.validUntil || new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+        ...currentDevis,
+        clientSignatureSvg: signatureSvg,
+        signedAt: nowIso,
+        status: 'approved',
+      };
+
+      const history = safeJsonParse<any[]>(t.history_json, []);
+      history.push({
+        timestamp: nowIso,
+        action: 'Devis approuvé et signé',
+        author: 'Client (QR Code Mobile)',
+        details: `Signature électronique enregistrée en ligne pour le devis ${devisNumber}`,
+      });
+
+      const nextStatus = t.status === 'received' ? 'diagnosing' : t.status;
+
+      const updateSql =
+        db.engine === 'postgresql'
+          ? `UPDATE ${qId(db.engine, `${p}tickets`)} SET "status" = $1, "devis_json" = $2, "history_json" = $3, "updated_at" = $4 WHERE "id_ticket" = $5`
+          : `UPDATE ${qId(db.engine, `${p}tickets`)} SET \`status\` = ?, \`devis_json\` = ?, \`history_json\` = ?, \`updated_at\` = ? WHERE \`id_ticket\` = ?`;
+
+      await db.query(updateSql, [
+        nextStatus,
+        JSON.stringify(updatedDevis),
+        JSON.stringify(history),
+        nowIso,
+        t.id_ticket,
+      ]);
+
+      cacheManager.invalidateNamespace('tracking');
+      cacheManager.invalidateNamespace('sql_lists');
+
+      res.json({
+        success: true,
+        status: nextStatus,
+        devis: updatedDevis,
+      });
     } catch (err: any) {
       res.status(500).json({
         success: false,
