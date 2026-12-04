@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Scale,
   LayoutDashboard,
+  Calculator,
 } from 'lucide-react';
 
 export type DashboardTab =
@@ -42,6 +43,7 @@ export type DashboardTab =
   | 'warranties'
   | 'police_register'
   | 'clients'
+  | 'comptabilite'
   | 'accounting'
   | 'modules'
   | 'database'
@@ -69,13 +71,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isAdmin = currentUser.role === 'admin';
   const shopInfo = api.getShopInfo();
-  const activeSyncModules = api
-    .getModules()
-    .filter(
-      (m) =>
-        m.enabled &&
-        (m.category === 'accounting' || m.hooks.includes('displayDashboardAccounting'))
-    );
+  const allModules = api.getModules();
+  const activeSyncModules = allModules.filter(
+    (m) =>
+      m.enabled &&
+      m.hooks.includes('displayDashboardAccounting')
+  );
+  const isComptabiliteModuleActive = allModules.some(
+    (m) =>
+      m.enabled &&
+      (m.id === 'mod_comptabilite' ||
+        m.technicalName === 'savio_comptabilite' ||
+        m.hooks.includes('displayComptabiliteModule'))
+  );
 
   // Group 1: Activités Principales
   const mainItems: Array<{
@@ -182,6 +190,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       adminOnly: true,
       badge: 'Admin',
     },
+    ...(isComptabiliteModuleActive
+      ? [
+          {
+            id: 'comptabilite' as DashboardTab,
+            label: 'Comptabilité',
+            description: 'TVA, FEC, charges & dossier comptable',
+            icon: Calculator,
+            badge: 'Module',
+          },
+        ]
+      : []),
     ...(activeSyncModules.length > 0
       ? [
           {

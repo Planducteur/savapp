@@ -131,6 +131,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         const mergedConfig = { ...(existing.config || {}), ...dbConfig };
         if (
           existing.category === 'accounting' &&
+          'apiUrl' in (existing.config || {}) &&
           !m.enabled &&
           !mergedConfig.apiKey &&
           !mergedConfig.companyId

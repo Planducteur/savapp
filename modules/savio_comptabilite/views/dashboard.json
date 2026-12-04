@@ -1,0 +1,15 @@
+{
+  "hook": "displayComptabiliteModule",
+  "title": "Comptabilité & Dossier Expert-Comptable",
+  "subtitle": "Préparation CA3, saisie des charges PCG, contrôle d'intégrité NF525, FEC DGFiP et Dossier ZIP complet.",
+  "fields": [
+    { "key": "tvaRegime", "label": "Régime de TVA déclaré", "type": "text", "placeholder": "Réel Normal (CA3)" },
+    { "key": "defaultChargeTva", "label": "Taux TVA par défaut sur charges (%)", "type": "number", "placeholder": "20" },
+    { "key": "includePosInSalesJournal", "label": "Inclure les ventes comptoir dans le journal des ventes", "type": "boolean" },
+    { "key": "autoVerifyIntegrityOnZip", "label": "Exécuter le contrôle d'intégrité lors de l'export ZIP", "type": "boolean" }
+  ],
+  "capabilities": {
+    "fecDgFiP": true,
+    "zipAccountantBundle": true
+  }
+}

@@ -81,11 +81,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [showDevisModal, setShowDevisModal] = useState(false);
   const [showTicketModal, setShowTicketModal] = useState(false);
   const [importText, setImportText] = useState('');
+  const [loyaltyAdjustDelta, setLoyaltyAdjustDelta] = useState<string>('50');
+  const [loyaltyAdjustReason, setLoyaltyAdjustReason] = useState<string>('');
+  const [loyaltyRedeemPoints, setLoyaltyRedeemPoints] = useState<string>('100');
+  const [loyaltyFeedback, setLoyaltyFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Selected client object
   const selectedClient = useMemo(() => {
     return clients.find((c) => c.id === selectedClientId) || clients[0] || null;
   }, [clients, selectedClientId]);
+
+  const loyaltyBreakdown = useMemo(() => {
+    if (!selectedClient) {
+      return { totalSpent: 0, earnedPoints: 0, adjustmentPoints: 0, availablePoints: 0, euroValue: 0 };
+    }
+    return api.getClientLoyaltyBreakdown(selectedClient.id);
+  }, [selectedClient, clients, tickets]);
 
   // Active / Archived counts
   const activeClients = useMemo(() => clients.filter((c) => !c.archived), [clients]);
@@ -251,6 +262,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     setSelectedClientId(client.id);
     setViewMode('detail');
     setActiveTab('synthese');
+    setLoyaltyFeedback(null);
   };
 
   // Open edit modal
@@ -1461,52 +1473,240 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           {/* TAB 8: FIDÉLITÉ */}
           {activeTab === 'fidelite' && (
             <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Solde & Avantages Fidélité</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    1 € dépensé en atelier = 1 point fidélité. Chaque tranche de 20 points donne droit à 1 € de réduction.
+                    1 € dépensé par ce client (atelier, factures, caisse) = 1 point fidélité. Chaque tranche de 20 points = 1,00 € de remise.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowCardModal(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg flex items-center gap-1.5 transition-colors self-start sm:self-auto"
                 >
                   <CreditCard className="w-3.5 h-3.5" />
                   <span>Gérer la carte</span>
                 </button>
               </div>
 
-              <div className="p-4 bg-gradient-to-r from-rose-50/80 via-white to-amber-50/60 rounded-xl border border-rose-200/80 flex items-center justify-between">
+              {/* Solde principal */}
+              <div className="p-4 bg-gradient-to-r from-rose-50/80 via-white to-amber-50/60 rounded-xl border border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
                     <Gift className="w-4 h-4 text-rose-600" />
                     <span>Solde actuel : {selectedClient.loyaltyPoints} points</span>
                   </div>
                   <div className="text-xs text-slate-600 mt-1">
-                    Valeur de remise applicable en caisse : <strong className="text-slate-900 font-mono">{getPointsEuroValue(selectedClient.loyaltyPoints)} €</strong>
+                    Valeur de remise applicable en caisse :{' '}
+                    <strong className="text-slate-900 font-mono">
+                      {getPointsEuroValue(selectedClient.loyaltyPoints)} €
+                    </strong>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const amount = prompt('Points à ajouter :', '50');
-                      if (amount && !isNaN(Number(amount))) {
-                        api.updateClient(selectedClient.id, {
-                          loyaltyPoints: selectedClient.loyaltyPoints + Number(amount),
-                        });
-                        onClientUpdated();
-                      }
-                    }}
-                    className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md shadow-2xs"
-                  >
-                    + Ajouter points
-                  </button>
+                {/* Détail calcul strict par client */}
+                <div className="grid grid-cols-3 gap-2 text-center bg-white/90 border border-rose-100 rounded-lg px-3 py-2 text-[11px]">
+                  <div>
+                    <div className="text-slate-400 font-medium">Dépenses client</div>
+                    <div className="font-bold font-mono text-slate-800">
+                      {loyaltyBreakdown.totalSpent.toFixed(2).replace('.', ',')} €
+                    </div>
+                  </div>
+                  <div className="border-x border-slate-100 px-2">
+                    <div className="text-slate-400 font-medium">Acquis</div>
+                    <div className="font-bold font-mono text-emerald-700">
+                      +{loyaltyBreakdown.earnedPoints} pts
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-medium">Ajust./Utilisés</div>
+                    <div
+                      className={`font-bold font-mono ${
+                        loyaltyBreakdown.adjustmentPoints >= 0 ? 'text-blue-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {loyaltyBreakdown.adjustmentPoints >= 0
+                        ? `+${loyaltyBreakdown.adjustmentPoints}`
+                        : loyaltyBreakdown.adjustmentPoints}{' '}
+                      pts
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {loyaltyFeedback && (
+                <div
+                  className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
+                    loyaltyFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <span>{loyaltyFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLoyaltyFeedback(null)}
+                    className="text-current opacity-70 hover:opacity-100"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Actions : Ajustement manuel & Conversion en bon d'achat */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                  <div className="text-xs font-bold text-slate-800">Ajuster le solde de points</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                        Nombre de points
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={loyaltyAdjustDelta}
+                        onChange={(e) => setLoyaltyAdjustDelta(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                        Motif (optionnel)
+                      </label>
+                      <input
+                        type="text"
+                        value={loyaltyAdjustReason}
+                        onChange={(e) => setLoyaltyAdjustReason(e.target.value)}
+                        placeholder="Ex : Geste commercial..."
+                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qty = Math.floor(Number(loyaltyAdjustDelta) || 0);
+                        if (qty <= 0) {
+                          setLoyaltyFeedback({ type: 'error', text: 'Saisissez un nombre de points supérieur à 0.' });
+                          return;
+                        }
+                        api.adjustClientLoyaltyPoints(
+                          selectedClient.id,
+                          qty,
+                          loyaltyAdjustReason || 'Crédit manuel de points fidélité'
+                        );
+                        setLoyaltyAdjustReason('');
+                        setLoyaltyFeedback({ type: 'success', text: `+${qty} points crédités sur le compte de ${selectedClient.firstName} ${selectedClient.lastName}.` });
+                        onClientUpdated();
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs transition-colors"
+                    >
+                      + Ajouter points
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const qty = Math.floor(Number(loyaltyAdjustDelta) || 0);
+                        if (qty <= 0) {
+                          setLoyaltyFeedback({ type: 'error', text: 'Saisissez un nombre de points supérieur à 0.' });
+                          return;
+                        }
+                        if (selectedClient.loyaltyPoints <= 0) {
+                          setLoyaltyFeedback({ type: 'error', text: 'Le solde de points est déjà à 0.' });
+                          return;
+                        }
+                        api.adjustClientLoyaltyPoints(
+                          selectedClient.id,
+                          -qty,
+                          loyaltyAdjustReason || 'Déduction manuelle de points fidélité'
+                        );
+                        setLoyaltyAdjustReason('');
+                        setLoyaltyFeedback({ type: 'success', text: `-${Math.min(qty, selectedClient.loyaltyPoints)} points déduits du compte.` });
+                        onClientUpdated();
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg shadow-2xs transition-colors"
+                    >
+                      - Déduire points
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                  <div className="text-xs font-bold text-slate-800">Convertir en bon d'achat caisse / SAV</div>
+                  <p className="text-[11px] text-slate-500">
+                    Transformez des points disponibles en bon d'achat nominatif utilisable immédiatement en caisse ou sur un dossier SAV.
+                  </p>
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1">
+                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                        Points à convertir (min. 20 pts = 1,00 €)
+                      </label>
+                      <input
+                        type="number"
+                        min="20"
+                        step="20"
+                        max={Math.max(20, selectedClient.loyaltyPoints)}
+                        value={loyaltyRedeemPoints}
+                        onChange={(e) => setLoyaltyRedeemPoints(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={selectedClient.loyaltyPoints < 20}
+                      onClick={() => {
+                        try {
+                          const pts = Math.floor(Number(loyaltyRedeemPoints) || 0);
+                          const { voucher } = api.redeemClientLoyaltyPoints(selectedClient.id, pts);
+                          setLoyaltyFeedback({
+                            type: 'success',
+                            text: `Bon d'achat ${voucher.code} de ${voucher.initialAmount.toFixed(2)} € créé (${pts} points utilisés).`,
+                          });
+                          onClientUpdated();
+                        } catch (err: any) {
+                          setLoyaltyFeedback({
+                            type: 'error',
+                            text: err?.message || 'Impossible de convertir les points.',
+                          });
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg shadow-2xs transition-colors whitespace-nowrap"
+                    >
+                      Générer bon ({((Math.floor(Number(loyaltyRedeemPoints) || 0)) * 0.05).toFixed(2).replace('.', ',')} €)
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Historique des mouvements de fidélité */}
+              {selectedClient.loyaltyHistory && selectedClient.loyaltyHistory.length > 0 && (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="text-xs font-bold text-slate-700">Historique des ajustements & utilisations</div>
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg bg-white">
+                    {selectedClient.loyaltyHistory.slice(0, 10).map((entry) => (
+                      <div key={entry.id} className="px-3 py-2 flex items-center justify-between text-xs gap-3">
+                        <div>
+                          <div className="font-medium text-slate-800">{entry.reason}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {new Date(entry.date).toLocaleString('fr-FR')} • par {entry.author}
+                          </div>
+                        </div>
+                        <span
+                          className={`font-mono font-bold whitespace-nowrap ${
+                            entry.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} pts
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

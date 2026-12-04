@@ -3,28 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Client, DeviceCategory, DeviceBrand, SAVTicket } from '../types';
 import { api } from '../services/api';
 import { PatternLock } from './PatternLock';
-import { CompanySearchBox } from './CompanySearchBox';
+import {
+  ClientSearchAndQuickCreate,
+  ClientSearchAndQuickCreateHandle,
+} from './common/ClientSearchAndQuickCreate';
 import {
   X,
-  Plus,
   Check,
-  Lock,
   Grid3X3,
   KeyRound,
-  Tag,
-  PackagePlus,
-  Laptop,
   Tablet,
-  Search,
-  User,
-  Sparkles,
-  RotateCcw,
-  CheckCircle2,
-  Building2,
   AlertCircle,
 } from 'lucide-react';
 
@@ -67,25 +59,9 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
   const [showAddAccessory, setShowAddAccessory] = useState(false);
 
   // Client Selection & Search
-  const [selectedClientId, setSelectedClientId] = useState<string>(clients[0]?.id || '');
-  const [clientSearchQuery, setClientSearchQuery] = useState('');
-  const [isCreatingClient, setIsCreatingClient] = useState(false);
+  const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  const clientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [newClient, setNewClient] = useState({
-    clientType: 'particulier' as 'particulier' | 'professionnel',
-    civility: 'M.' as 'M.' | 'Mme',
-    firstName: '',
-    lastName: '',
-    company: '',
-    siret: '',
-    phone: '',
-    secondaryPhone: '',
-    email: '',
-    address: '',
-    addressComplement: '',
-    postalCode: '',
-    city: '',
-  });
 
   // Device extra states
   const [showAddModel, setShowAddModel] = useState(false);
@@ -226,22 +202,6 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
     }
   };
 
-  const filteredClients = clients.filter((c) => {
-    if (!clientSearchQuery.trim()) return true;
-    const q = clientSearchQuery.toLowerCase();
-    const matchName = `${c.firstName} ${c.lastName}`.toLowerCase().includes(q);
-    const matchPhone =
-      c.phone.replace(/[\s.-]/g, '').includes(q.replace(/[\s.-]/g, '')) ||
-      (c.secondaryPhone || '').replace(/[\s.-]/g, '').includes(q.replace(/[\s.-]/g, ''));
-    const matchEmail = c.email?.toLowerCase().includes(q) || false;
-    const matchCompany = c.company?.toLowerCase().includes(q) || false;
-    const matchCity = c.city?.toLowerCase().includes(q) || false;
-    const matchAddress = c.address?.toLowerCase().includes(q) || false;
-    return matchName || matchPhone || matchEmail || matchCompany || matchCity || matchAddress;
-  });
-
-  const selectedClient = clients.find((c) => c.id === selectedClientId) || null;
-
   const handleAddNewAestheticCondition = () => {
     if (newAestheticConditionName.trim()) {
       const updated = api.addAestheticCondition(newAestheticConditionName.trim());
@@ -256,45 +216,11 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
     e.preventDefault();
     setFormError(null);
 
-    let clientId = selectedClientId;
-    if (isCreatingClient) {
-      if (newClient.clientType === 'professionnel') {
-        if (!newClient.company.trim() || !newClient.phone.trim()) {
-          setFormError('Veuillez renseigner la raison sociale (société) et le téléphone principal du client professionnel.');
-          return;
-        }
-      } else {
-        if (!newClient.firstName.trim() || !newClient.lastName.trim() || !newClient.phone.trim()) {
-          setFormError('Veuillez renseigner au minimum le prénom, nom et téléphone du client.');
-          return;
-        }
-      }
-      const created = api.createClient({
-        clientType: newClient.clientType,
-        civility: newClient.civility,
-        firstName: newClient.firstName.trim(),
-        lastName: newClient.lastName.trim(),
-        company: newClient.clientType === 'professionnel' ? (newClient.company.trim() || undefined) : undefined,
-        siret: newClient.clientType === 'professionnel' ? (newClient.siret.trim() || undefined) : undefined,
-        phone: newClient.phone.trim(),
-        secondaryPhone: newClient.secondaryPhone.trim() || undefined,
-        email: newClient.email.trim(),
-        address: newClient.address.trim(),
-        addressComplement: newClient.addressComplement.trim() || undefined,
-        postalCode: newClient.postalCode.trim(),
-        city: newClient.city.trim(),
-        rgpdConsentDate: new Date().toISOString(),
-      });
-      clientId = created.id;
-    } else {
-      if (!clientId && filteredClients.length > 0) {
-        clientId = filteredClients[0].id;
-      }
-      if (!clientId) {
-        setFormError('Veuillez sélectionner un client ou créer un nouveau client.');
-        return;
-      }
+    const resolvedClient = clientPickerRef.current?.resolveClient();
+    if (!resolvedClient) {
+      return;
     }
+    const clientId = resolvedClient.id;
 
     if (!reportedProblem.trim()) {
       setFormError('Veuillez décrire le problème ou la panne constatée.');
@@ -354,424 +280,34 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
             </div>
           )}
 
-          {/* Section 1: Customer (with full Address in Quick Client creation) */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                1. Identification du Client
-              </label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormError(null);
-                    setIsCreatingClient(!isCreatingClient);
-                  }}
-                  className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
-                >
-                  {isCreatingClient ? '← Choisir un client existant' : '+ Nouveau Client Rapide'}
-                </button>
-                <span className="text-slate-300">·</span>
-                <button
-                  type="button"
-                  onClick={() => window.open(window.location.pathname + '?mode=client', 'SAVIO_CUSTOMER_DISPLAY', 'width=1024,height=768')}
-                  className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1"
-                  title="Ouvrir la saisie sur la tablette client"
-                >
-                  <Tablet className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Saisie sur Écran Client</span>
-                </button>
-              </div>
-            </div>
-
-            {isCreatingClient ? (
-              <div className="space-y-3 p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-                {/* Client Type Adaptive Toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                  <span className="text-slate-600 font-semibold">Type de client</span>
-                  <div className="inline-grid grid-cols-2 p-0.5 bg-slate-200/80 rounded-lg border border-slate-300/70">
-                    <button
-                      type="button"
-                      onClick={() => setNewClient({ ...newClient, clientType: 'particulier' })}
-                      className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
-                        newClient.clientType === 'particulier'
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <User className="w-3.5 h-3.5" />
-                      <span>Particulier</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNewClient({ ...newClient, clientType: 'professionnel' })}
-                      className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
-                        newClient.clientType === 'professionnel'
-                          ? 'bg-white text-blue-700 shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Building2 className="w-3.5 h-3.5" />
-                      <span>Professionnel</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Adaptive Identity Section */}
-                {newClient.clientType === 'professionnel' ? (
-                  <>
-                    <CompanySearchBox
-                      variant="light"
-                      label="Rechercher une entreprise (Nom, SIREN ou SIRET)"
-                      placeholder="Nom de l'entreprise ou n° SIRET..."
-                      onSelect={(company) => {
-                        setNewClient((prev) => ({
-                          ...prev,
-                          company: company.commercialName || company.name || prev.company,
-                          siret: company.siret || prev.siret,
-                          address: company.address || prev.address,
-                          addressComplement: company.addressComplement || prev.addressComplement,
-                          postalCode: company.postalCode || prev.postalCode,
-                          city: company.city || prev.city,
-                          firstName: prev.firstName.trim() ? prev.firstName : company.dirigeantFirstName || '',
-                          lastName: prev.lastName.trim() ? prev.lastName : company.dirigeantLastName || '',
-                        }));
-                      }}
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="sm:col-span-2">
-                        <label className="block text-slate-600 mb-1">Société / Raison sociale *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="ex: SAS Pixelune / Garage Martin"
-                          value={newClient.company}
-                          onChange={(e) => setNewClient({ ...newClient, company: e.target.value })}
-                          className="w-full p-2 rounded-md border border-slate-300 bg-white font-medium"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-600 mb-1">N° SIRET</label>
-                        <input
-                          type="text"
-                          placeholder="ex: 123 456 789 00012"
-                          value={newClient.siret}
-                          onChange={(e) => setNewClient({ ...newClient, siret: e.target.value })}
-                          className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-slate-600 mb-1">Civilité du référent</label>
-                        <select
-                          value={newClient.civility}
-                          onChange={(e) => setNewClient({ ...newClient, civility: e.target.value as 'M.' | 'Mme' })}
-                          className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                        >
-                          <option value="M.">M.</option>
-                          <option value="Mme">Mme</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-slate-600 mb-1">Prénom du contact</label>
-                        <input
-                          type="text"
-                          placeholder="ex: Jean"
-                          value={newClient.firstName}
-                          onChange={(e) => setNewClient({ ...newClient, firstName: e.target.value })}
-                          className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-600 mb-1">Nom du contact</label>
-                        <input
-                          type="text"
-                          placeholder="ex: Dupont"
-                          value={newClient.lastName}
-                          onChange={(e) => setNewClient({ ...newClient, lastName: e.target.value })}
-                          className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                        />
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-slate-600 mb-1">Civilité</label>
-                      <select
-                        value={newClient.civility}
-                        onChange={(e) => setNewClient({ ...newClient, civility: e.target.value as 'M.' | 'Mme' })}
-                        className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                      >
-                        <option value="M.">M.</option>
-                        <option value="Mme">Mme</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-slate-600 mb-1">Prénom *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="ex: Jean"
-                        value={newClient.firstName}
-                        onChange={(e) => setNewClient({ ...newClient, firstName: e.target.value })}
-                        className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-600 mb-1">Nom *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="ex: Dupont"
-                        value={newClient.lastName}
-                        onChange={(e) => setNewClient({ ...newClient, lastName: e.target.value })}
-                        className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Phone 1, Phone 2 & Email */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div>
-                    <label className="block text-slate-600 mb-1">
-                      {newClient.clientType === 'professionnel' ? 'Téléphone principal (Pro) *' : 'Téléphone 1 *'}
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="06 12 34 56 78"
-                      value={newClient.phone}
-                      onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-600 mb-1">
-                      {newClient.clientType === 'professionnel' ? 'Téléphone 2 (Direct / Mobile)' : 'Téléphone 2 (optionnel)'}
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="01 23 45 67 89"
-                      value={newClient.secondaryPhone}
-                      onChange={(e) => setNewClient({ ...newClient, secondaryPhone: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-600 mb-1">
-                      {newClient.clientType === 'professionnel' ? 'Email professionnel / facturation' : 'Email pour le devis'}
-                    </label>
-                    <input
-                      type="email"
-                      placeholder={newClient.clientType === 'professionnel' ? 'ex: contact@entreprise.fr' : 'ex: jean.dupont@email.fr'}
-                      value={newClient.email}
-                      onChange={(e) => setNewClient({ ...newClient, email: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                </div>
-
-                {/* Address & Address Complement */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-slate-600 mb-1">
-                      {newClient.clientType === 'professionnel' ? 'Adresse du siège / établissement' : 'Adresse postale'}
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Numéro et nom de la voie (ex: 15 Rue de la Paix)"
-                      value={newClient.address}
-                      onChange={(e) => setNewClient({ ...newClient, address: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-slate-600 mb-1">Complément d'adresse</label>
-                    <input
-                      type="text"
-                      placeholder={
-                        newClient.clientType === 'professionnel'
-                          ? 'ex: ZA Nord, Bâtiment B, Service IT...'
-                          : 'ex: Bâtiment A, Étage 3, Appt 12, Digicode...'
-                      }
-                      value={newClient.addressComplement}
-                      onChange={(e) => setNewClient({ ...newClient, addressComplement: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                  <div>
-                    <label className="block text-slate-600 mb-1">Code Postal</label>
-                    <input
-                      type="text"
-                      placeholder="ex: 75001"
-                      value={newClient.postalCode}
-                      onChange={(e) => setNewClient({ ...newClient, postalCode: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label className="block text-slate-600 mb-1">Ville</label>
-                    <input
-                      type="text"
-                      placeholder="ex: Paris"
-                      value={newClient.city}
-                      onChange={(e) => setNewClient({ ...newClient, city: e.target.value })}
-                      className="w-full p-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {/* Selected Client Card */}
-                {selectedClient ? (
-                  <div className="p-3.5 bg-blue-50/70 border border-blue-200/90 rounded-xl flex items-start justify-between gap-3 text-xs">
-                    <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 shadow-2xs">
-                        {selectedClient.clientType === 'professionnel' || selectedClient.company ? (
-                          <Building2 className="w-4 h-4" />
-                        ) : (
-                          <User className="w-4 h-4" />
-                        )}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-slate-900 text-sm">
-                            {selectedClient.company
-                              ? selectedClient.company
-                              : `${selectedClient.civility} ${selectedClient.firstName} ${selectedClient.lastName}`}
-                          </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono font-semibold border border-blue-200">
-                            {selectedClient.loyaltyPoints} pts fidélité
-                          </span>
-                          {selectedClient.company && (selectedClient.firstName || selectedClient.lastName) && (
-                            <span className="text-xs text-slate-600 font-medium">
-                              ({selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName})
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 text-xs mt-1 font-mono">
-                          <span className="font-semibold text-slate-800">📞 {selectedClient.phone}</span>
-                          {selectedClient.secondaryPhone && (
-                            <span className="font-semibold text-slate-700">📞 {selectedClient.secondaryPhone}</span>
-                          )}
-                          {selectedClient.email && <span className="font-sans text-slate-500">✉️ {selectedClient.email}</span>}
-                          {(selectedClient.address || selectedClient.addressComplement) && (
-                            <span className="font-sans text-slate-500">
-                              📍 {selectedClient.address}
-                              {selectedClient.addressComplement ? ` (${selectedClient.addressComplement})` : ''}
-                              {selectedClient.city ? `, ${selectedClient.postalCode} ${selectedClient.city}` : ''}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedClientId('');
-                        setClientSearchQuery('');
-                      }}
-                      className="px-2.5 py-1 text-xs text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-100 border border-blue-200 rounded-md font-medium transition-colors shrink-0"
-                    >
-                      Changer
-                    </button>
-                  </div>
-                ) : (
-                  /* Search Client Input & Autocomplete */
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
-                      <input
-                        type="text"
-                        autoFocus
-                        placeholder="Rechercher client par nom, prénom, tél (ex: 06 12...), email, entreprise, ville..."
-                        value={clientSearchQuery}
-                        onChange={(e) => setClientSearchQuery(e.target.value)}
-                        className="w-full text-xs pl-9 pr-8 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
-                      />
-                      {clientSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setClientSearchQuery('')}
-                          className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Filtered Clients Dropdown List */}
-                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-sm">
-                      {filteredClients.length > 0 ? (
-                        filteredClients.slice(0, 8).map((c) => (
-                          <button
-                            type="button"
-                            key={c.id}
-                            onClick={() => {
-                              setSelectedClientId(c.id);
-                              setClientSearchQuery('');
-                            }}
-                            className={`w-full text-left p-2.5 hover:bg-blue-50/70 transition-colors flex items-center justify-between text-xs ${
-                              selectedClientId === c.id ? 'bg-blue-50/90' : ''
-                            }`}
-                          >
-                            <div>
-                              <div className="font-bold text-slate-900">
-                                {c.civility} {c.firstName} {c.lastName}{' '}
-                                {c.company && <span className="text-slate-500 font-normal">({c.company})</span>}
-                              </div>
-                              <div className="text-[11px] text-slate-500 font-mono flex items-center gap-2 mt-0.5">
-                                <span className="font-semibold text-slate-700">{c.phone}</span>
-                                {c.city && <span>· {c.postalCode} {c.city}</span>}
-                              </div>
-                            </div>
-                            <div className="text-right">
-                              <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-100/60 px-2 py-0.5 rounded">
-                                {c.loyaltyPoints} pts
-                              </span>
-                            </div>
-                          </button>
-                        ))
-                      ) : (
-                        <div className="p-4 text-center text-xs text-slate-500 space-y-1">
-                          <p>Aucun client trouvé pour « {clientSearchQuery} »</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsCreatingClient(true);
-                              setNewClient((prev) => ({
-                                ...prev,
-                                lastName: clientSearchQuery.includes(' ')
-                                  ? clientSearchQuery.split(' ').slice(1).join(' ')
-                                  : clientSearchQuery,
-                                firstName: clientSearchQuery.includes(' ')
-                                  ? clientSearchQuery.split(' ')[0]
-                                  : '',
-                                phone: /^\d+$/.test(clientSearchQuery.replace(/\s+/g, '')) ? clientSearchQuery : '',
-                              }));
-                            }}
-                            className="text-xs text-blue-600 hover:text-blue-800 font-bold underline"
-                          >
-                            + Créer la fiche de ce client maintenant
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          {/* Section 1: Customer (Search & Quick Full Client Creation) */}
+          <ClientSearchAndQuickCreate
+            ref={clientPickerRef}
+            clients={clients}
+            selectedClient={selectedClient}
+            onSelectClient={(client) => {
+              setFormError(null);
+              setSelectedClient(client);
+            }}
+            onClientCreated={() => setClients(api.getClients())}
+            label="1. Identification du Client"
+            labelClassName="text-xs font-bold text-slate-800 uppercase tracking-wider"
+            createButtonLabel="+ Nouveau Client Rapide"
+            backToSearchLabel="← Choisir un client existant"
+            submitMode="parent"
+            autoFocusSearch
+            headerExtra={
+              <button
+                type="button"
+                onClick={() => window.open(window.location.pathname + '?mode=client', 'SAVIO_CUSTOMER_DISPLAY', 'width=1024,height=768')}
+                className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1"
+                title="Ouvrir la saisie sur la tablette client"
+              >
+                <Tablet className="w-3.5 h-3.5 text-blue-600" />
+                <span>Saisie sur Écran Client</span>
+              </button>
+            }
+          />
 
           {/* Section 2: Device with Linked Cascading Dropdowns (Catégorie -> Marque -> Modèle) */}
           <div className="space-y-4">

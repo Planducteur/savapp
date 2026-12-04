@@ -51,6 +51,10 @@ import {
   CashDrawerMovement,
   ModuleFileEntry,
   ModuleDashboardSchema,
+  AccountingExpense,
+  ExpensePaymentMethod,
+  AccountingIntegrityReport,
+  AccountingIntegrityCheck,
 } from '../types';
 import {
   INITIAL_CLIENTS,
@@ -104,6 +108,9 @@ const STORAGE_KEYS = {
   POS_LAST_CLOSING_FLOAT: 'savio_pos_last_closing_float',
   UNINSTALLED_MODULES: 'savio_uninstalled_modules',
   STOCK_MOVEMENTS: 'savio_stock_movements',
+  EXPENSES: 'savio_accounting_expenses',
+  POS_SALES_HISTORY: 'savio_pos_sales_history',
+  Z_REPORTS_HISTORY: 'savio_z_reports_history',
 };
 
 export const DEFAULT_PAYMENT_METHODS: ShopPaymentMethod[] = [
@@ -364,6 +371,10 @@ export const DEFAULT_SHOP_INFO: ShopInfo = {
   openingHours: '',
   logoUrl: '',
   paymentMethods: DEFAULT_PAYMENT_METHODS,
+  travelBaseZoneKm: 10,
+  travelBaseFeeTTC: 50,
+  travelExtraFeeTTC: 1,
+  travelExtraStepKm: 1,
 };
 
 export const DEFAULT_DB_CONFIG: DatabaseConfig = {
@@ -451,6 +462,9 @@ class Store {
   heldCarts: POSHeldCart[];
   lastClosingFloat: number;
   stockMovements: StockMovement[];
+  expenses: AccountingExpense[];
+  posSalesHistory: POSSale[];
+  zReportsHistory: DailyZReport[];
   private uninstalledModuleIds: string[] = [];
   private authToken: string | null = null;
   private isHydratingFromDb = false;
@@ -496,6 +510,20 @@ class Store {
     this.hookLogs = this.load(STORAGE_KEYS.HOOK_LOGS, []);
     this.heldCarts = this.load(STORAGE_KEYS.POS_HELD_CARTS, []);
     this.stockMovements = this.load(STORAGE_KEYS.STOCK_MOVEMENTS, [] as StockMovement[]);
+    this.expenses = this.load(STORAGE_KEYS.EXPENSES, [] as AccountingExpense[]);
+    this.posSalesHistory = this.load(STORAGE_KEYS.POS_SALES_HISTORY, [] as POSSale[]);
+    this.zReportsHistory = this.load(STORAGE_KEYS.Z_REPORTS_HISTORY, [] as DailyZReport[]);
+
+    // Hydrate posSalesHistory with any sales present in current zReport
+    if (this.zReport?.sessionSales?.length) {
+      const seenIds = new Set(this.posSalesHistory.map((s) => s.id));
+      const missingSales = this.zReport.sessionSales.filter((s) => !seenIds.has(s.id));
+      if (missingSales.length > 0) {
+        this.posSalesHistory = [...missingSales, ...this.posSalesHistory];
+        this.saveRaw(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
+      }
+    }
+
     if (this.stockMovements.length === 0 && this.inventory.length > 0) {
       this.stockMovements = this.inventory
         .filter((inv) => inv.quantity > 0)
@@ -793,6 +821,9 @@ class Store {
     this.saveRaw(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
     this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
     this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, this.lastClosingFloat);
+    this.saveRaw(STORAGE_KEYS.EXPENSES, this.expenses);
+    this.saveRaw(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
+    this.saveRaw(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
   }
 
   private load<T>(key: string, defaultValue: T): T {
@@ -942,24 +973,100 @@ class Store {
 
   // --- Clients ---
   getClientTotalSpent(clientId: string): number {
-    const clientTickets = this.tickets.filter((t) => t.clientId === clientId && t.status !== 'closed' ? true : true);
-    const total = clientTickets.reduce((sum, t) => sum + (t.totalTTC || 0), 0);
-    return Number(total.toFixed(2));
+    if (!clientId) return 0;
+
+    const invoicesByTicketId = new Map<string, Invoice>();
+    const invoicesById = new Map<string, Invoice>();
+    for (const inv of this.invoices) {
+      invoicesById.set(inv.id, inv);
+      if (inv.ticketId) {
+        invoicesByTicketId.set(inv.ticketId, inv);
+      }
+    }
+
+    // 1. Dossiers SAV appartenant strictement à ce client
+    const clientTickets = this.tickets.filter((t) => t.clientId === clientId);
+    let ticketsTotal = 0;
+    for (const t of clientTickets) {
+      const linkedInvoice =
+        invoicesByTicketId.get(t.id) || (t.invoiceId ? invoicesById.get(t.invoiceId) : undefined);
+      if (linkedInvoice) {
+        if (linkedInvoice.paymentStatus !== 'cancelled') {
+          ticketsTotal += Math.max(
+            0,
+            (linkedInvoice.totalTTC || 0) - (linkedInvoice.refundAmountTTC || 0)
+          );
+        }
+      } else {
+        ticketsTotal += Math.max(0, t.totalTTC || 0);
+      }
+    }
+
+    // 2. Factures directes payées (non liées à un ticket SAV) de ce client
+    const standaloneInvoicesTotal = this.invoices
+      .filter((inv) => inv.clientId === clientId && !inv.ticketId && inv.paymentStatus === 'paid')
+      .reduce(
+        (sum, inv) => sum + Math.max(0, (inv.totalTTC || 0) - (inv.refundAmountTTC || 0)),
+        0
+      );
+
+    // 3. Ventes comptoir (caisse POS) rattachées à ce client
+    const posSalesTotal = this.posSalesHistory
+      .filter((sale) => sale.clientId === clientId)
+      .reduce(
+        (sum, sale) =>
+          sum +
+          Math.max(
+            0,
+            (sale.totalTTC || 0) - (sale.creditNoteDiscount || 0) - (sale.voucherDiscount || 0)
+          ),
+        0
+      );
+
+    return Number((ticketsTotal + standaloneInvoicesTotal + posSalesTotal).toFixed(2));
   }
 
-  getClientLoyaltyPoints(clientId: string): number {
+  getClientEarnedLoyaltyPoints(clientId: string): number {
+    if (!clientId) return 0;
     const totalSpent = this.getClientTotalSpent(clientId);
     return Math.floor(totalSpent);
   }
 
+  getClientLoyaltyPoints(clientId: string, clientRecord?: Client): number {
+    if (!clientId) return 0;
+    const client = clientRecord || this.clients.find((c) => c.id === clientId);
+    const earned = this.getClientEarnedLoyaltyPoints(clientId);
+    const adjustment = Number(client?.loyaltyPointsAdjustment || 0);
+    return Math.max(0, earned + adjustment);
+  }
+
+  getClientLoyaltyBreakdown(clientId: string): {
+    totalSpent: number;
+    earnedPoints: number;
+    adjustmentPoints: number;
+    availablePoints: number;
+    euroValue: number;
+  } {
+    const client = this.clients.find((c) => c.id === clientId);
+    const totalSpent = this.getClientTotalSpent(clientId);
+    const earnedPoints = Math.floor(totalSpent);
+    const adjustmentPoints = Number(client?.loyaltyPointsAdjustment || 0);
+    const availablePoints = Math.max(0, earnedPoints + adjustmentPoints);
+    const euroValue = Number((availablePoints * 0.05).toFixed(2));
+    return {
+      totalSpent,
+      earnedPoints,
+      adjustmentPoints,
+      availablePoints,
+      euroValue,
+    };
+  }
+
   getClients(): Client[] {
-    return this.clients.map((c) => {
-      const calculatedPoints = this.getClientLoyaltyPoints(c.id);
-      return {
-        ...c,
-        loyaltyPoints: calculatedPoints > 0 ? calculatedPoints : (c.loyaltyPoints || 0),
-      };
-    });
+    return this.clients.map((c) => ({
+      ...c,
+      loyaltyPoints: this.getClientLoyaltyPoints(c.id, c),
+    }));
   }
 
   createClient(clientData: Omit<Client, 'id' | 'createdAt' | 'loyaltyPoints' | 'anonymized'>) {
@@ -967,6 +1074,8 @@ class Store {
       ...clientData,
       id: `cli_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       loyaltyPoints: 0,
+      loyaltyPointsAdjustment: 0,
+      loyaltyHistory: [],
       anonymized: false,
       createdAt: new Date().toISOString(),
     };
@@ -984,12 +1093,21 @@ class Store {
     }
 
     const current = this.clients[existingIndex];
+    const earned = this.getClientEarnedLoyaltyPoints(current.id);
+    let nextAdjustment = Number(current.loyaltyPointsAdjustment || 0);
+    if (updates.loyaltyPointsAdjustment !== undefined) {
+      nextAdjustment = Math.round(Number(updates.loyaltyPointsAdjustment) || 0);
+    } else if (updates.loyaltyPoints !== undefined) {
+      nextAdjustment = Math.round(Number(updates.loyaltyPoints) || 0) - earned;
+    }
+
     const updated: Client = {
       ...current,
       ...updates,
       id: current.id, // Never alter ID
       createdAt: current.createdAt, // Preserve creation timestamp
-      loyaltyPoints: this.getClientLoyaltyPoints(current.id),
+      loyaltyPointsAdjustment: nextAdjustment,
+      loyaltyPoints: Math.max(0, earned + nextAdjustment),
     };
 
     this.clients[existingIndex] = updated;
@@ -1036,6 +1154,92 @@ class Store {
     void this.upsertClientRemote(updated);
 
     return updated;
+  }
+
+  adjustClientLoyaltyPoints(clientId: string, delta: number, reason?: string): Client {
+    const existingIndex = this.clients.findIndex((c) => c.id === clientId);
+    if (existingIndex === -1) {
+      throw new Error(`Client ${clientId} introuvable`);
+    }
+    const cleanDelta = Math.round(Number(delta) || 0);
+    if (cleanDelta === 0) {
+      return this.getClients().find((c) => c.id === clientId) || this.clients[existingIndex];
+    }
+
+    const current = this.clients[existingIndex];
+    const earned = this.getClientEarnedLoyaltyPoints(current.id);
+    const currentAvailable = this.getClientLoyaltyPoints(current.id, current);
+    const targetAvailable = Math.max(0, currentAvailable + cleanDelta);
+    const appliedDelta = targetAvailable - currentAvailable;
+    const nextAdjustment = targetAvailable - earned;
+
+    const entry = {
+      id: `loy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: new Date().toISOString(),
+      delta: appliedDelta,
+      reason:
+        reason?.trim() ||
+        (appliedDelta >= 0 ? 'Crédit manuel de points fidélité' : 'Déduction manuelle de points fidélité'),
+      author: this.currentUser?.name || 'Opérateur',
+    };
+
+    const updated: Client = {
+      ...current,
+      loyaltyPointsAdjustment: nextAdjustment,
+      loyaltyPoints: targetAvailable,
+      loyaltyHistory: [entry, ...(current.loyaltyHistory || [])].slice(0, 50),
+    };
+
+    this.clients[existingIndex] = updated;
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    this.logAudit(
+      'AJUSTEMENT_FIDELITE',
+      'rgpd',
+      clientId,
+      `Fidélité ${appliedDelta >= 0 ? `+${appliedDelta}` : appliedDelta} pts (${entry.reason}) — Solde: ${targetAvailable} pts`
+    );
+    void this.upsertClientRemote(updated);
+    return updated;
+  }
+
+  redeemClientLoyaltyPoints(clientId: string, pointsToRedeem: number): { client: Client; voucher: Voucher } {
+    const cleanPoints = Math.floor(Number(pointsToRedeem) || 0);
+    if (cleanPoints < 20) {
+      throw new Error('Minimum 20 points requis pour générer un bon de réduction (1,00 €).');
+    }
+    const breakdown = this.getClientLoyaltyBreakdown(clientId);
+    if (cleanPoints > breakdown.availablePoints) {
+      throw new Error(`Solde insuffisant (${breakdown.availablePoints} points disponibles).`);
+    }
+
+    const clientObj = this.clients.find((c) => c.id === clientId);
+    if (!clientObj) throw new Error(`Client ${clientId} introuvable`);
+
+    const amountEuro = Number((cleanPoints * 0.05).toFixed(2));
+    const code = `BON-FID-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+    const voucher = this.createVoucher({
+      code,
+      issuedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
+      clientId: clientObj.id,
+      clientName: clientObj.company
+        ? clientObj.company
+        : `${clientObj.civility} ${clientObj.firstName} ${clientObj.lastName}`.trim(),
+      initialAmount: amountEuro,
+      remainingAmount: amountEuro,
+      status: 'valid',
+      reason: `Conversion de ${cleanPoints} points fidélité`,
+      notes: `Bon fidélité généré depuis la fiche client (${cleanPoints} pts = ${amountEuro.toFixed(2)} €)`,
+      createdBy: this.currentUser?.name || 'Opérateur',
+    });
+
+    const updatedClient = this.adjustClientLoyaltyPoints(
+      clientId,
+      -cleanPoints,
+      `Conversion en bon d'achat ${voucher.code} (${amountEuro.toFixed(2)} €)`
+    );
+
+    return { client: updatedClient, voucher };
   }
 
   anonymizeClient(clientId: string) {
@@ -3020,6 +3224,16 @@ ${taxSummaryXml}
   }
 
   openCashRegisterSession(openingFloat?: number): DailyZReport {
+    if (this.zReport && (this.zReport.salesCount > 0 || this.zReport.status === 'closed')) {
+      const existingIdx = this.zReportsHistory.findIndex((z) => z.id === this.zReport.id);
+      if (existingIdx >= 0) {
+        this.zReportsHistory[existingIdx] = this.zReport;
+      } else {
+        this.zReportsHistory = [this.zReport, ...this.zReportsHistory];
+      }
+      this.save(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
+    }
+
     const previousFloat = this.getPreviousClosingCashFloat();
     const startFloat = Number(
       Math.max(
@@ -3441,6 +3655,8 @@ ${taxSummaryXml}
           : this.zReport.cashClosingExpected,
       sessionSales: [sale, ...(this.zReport.sessionSales || [])].slice(0, 150),
     };
+    this.posSalesHistory = [sale, ...this.posSalesHistory.filter((s) => s.id !== sale.id)];
+    this.save(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
 
     this.logAudit(
@@ -3549,6 +3765,12 @@ ${taxSummaryXml}
       cashMovements: [movement, ...(this.zReport.cashMovements || [])],
       sessionSales: updatedSales,
     };
+    this.posSalesHistory = this.posSalesHistory.map((s) =>
+      s.id === payload.saleId
+        ? { ...s, refundedAmount: Number(((s.refundedAmount || 0) + cleanAmount).toFixed(2)) }
+        : s
+    );
+    this.save(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
     this.logAudit(
       'REMBOURSEMENT_CAISSE_POS',
@@ -3618,6 +3840,13 @@ ${taxSummaryXml}
       status: 'closed',
     };
     this.lastClosingFloat = carryoverFloat;
+    const zHistoryIdx = this.zReportsHistory.findIndex((z) => z.id === this.zReport.id);
+    if (zHistoryIdx >= 0) {
+      this.zReportsHistory[zHistoryIdx] = this.zReport;
+    } else {
+      this.zReportsHistory = [this.zReport, ...this.zReportsHistory];
+    }
+    this.save(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
     this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, carryoverFloat);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
     this.logAudit(
@@ -3626,6 +3855,7 @@ ${taxSummaryXml}
       this.zReport.id,
       `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC.toFixed(2)} €, Écart: ${discrepancy.toFixed(2)} €, Fond conservé pour prochaine ouverture: ${carryoverFloat.toFixed(2)} €`
     );
+    this.dispatchHook('actionCloseZReport', { zReport: this.zReport });
     return this.zReport;
   }
 
@@ -4391,7 +4621,10 @@ ${taxSummaryXml}
 
   // --- Company / Shop Information CRUD ---
   getShopInfo(): ShopInfo {
-    return this.shopInfo;
+    return {
+      ...DEFAULT_SHOP_INFO,
+      ...this.shopInfo,
+    };
   }
 
   updateShopInfo(updates: Partial<ShopInfo>): ShopInfo {
@@ -4853,6 +5086,9 @@ ${taxSummaryXml}
     this.auditLogs = [];
     this.catalogServices = [];
     this.heldCarts = [];
+    this.expenses = [];
+    this.posSalesHistory = [];
+    this.zReportsHistory = [];
     this.lastClosingFloat = 0;
     this.zReport = { ...INITIAL_Z_REPORT };
     this.persistAllLocal();
@@ -6832,8 +7068,343 @@ SET FOREIGN_KEY_CHECKS = 1;
     }
     return Array.isArray(data.results) ? data.results : [];
   }
+
+  calculateTravelFee(
+    distanceKm: number,
+    customShop?: ShopInfo
+  ): {
+    distanceKm: number;
+    baseZoneKm: number;
+    baseFeeTTC: number;
+    extraKm: number;
+    extraFeeTTC: number;
+    extraStepKm: number;
+    extraSupplementTTC: number;
+    totalTTC: number;
+    totalHT: number;
+  } {
+    const shop = customShop || this.getShopInfo();
+    const baseZoneKm =
+      typeof shop.travelBaseZoneKm === 'number' && Number.isFinite(shop.travelBaseZoneKm) && shop.travelBaseZoneKm >= 0
+        ? shop.travelBaseZoneKm
+        : 10;
+    const baseFeeTTC =
+      typeof shop.travelBaseFeeTTC === 'number' && Number.isFinite(shop.travelBaseFeeTTC) && shop.travelBaseFeeTTC >= 0
+        ? shop.travelBaseFeeTTC
+        : 50;
+    const extraFeeTTC =
+      typeof shop.travelExtraFeeTTC === 'number' && Number.isFinite(shop.travelExtraFeeTTC) && shop.travelExtraFeeTTC >= 0
+        ? shop.travelExtraFeeTTC
+        : 1;
+    const extraStepKm =
+      typeof shop.travelExtraStepKm === 'number' && Number.isFinite(shop.travelExtraStepKm) && shop.travelExtraStepKm > 0
+        ? shop.travelExtraStepKm
+        : 1;
+    const tvaRate =
+      typeof shop.defaultTvaRate === 'number' && Number.isFinite(shop.defaultTvaRate) && shop.defaultTvaRate >= 0
+        ? shop.defaultTvaRate
+        : 20;
+
+    const km = Math.max(0, Number.isFinite(distanceKm) ? distanceKm : 0);
+    const extraKm = Math.max(0, Math.round((km - baseZoneKm) * 10) / 10);
+    let extraSupplementTTC = 0;
+    if (extraKm > 0) {
+      if (extraStepKm === 1) {
+        extraSupplementTTC = Math.round(extraKm * extraFeeTTC * 100) / 100;
+      } else {
+        const steps = Math.ceil(extraKm / extraStepKm);
+        extraSupplementTTC = Math.round(steps * extraFeeTTC * 100) / 100;
+      }
+    }
+
+    const totalTTC = Math.round((baseFeeTTC + extraSupplementTTC) * 100) / 100;
+    const totalHT = Math.round((totalTTC / (1 + tvaRate / 100)) * 100) / 100;
+
+    return {
+      distanceKm: Math.round(km * 10) / 10,
+      baseZoneKm,
+      baseFeeTTC,
+      extraKm,
+      extraFeeTTC,
+      extraStepKm,
+      extraSupplementTTC,
+      totalTTC,
+      totalHT,
+    };
+  }
+
+  async calculateDistanceFromShop(destination: {
+    address: string;
+    postalCode?: string;
+    city?: string;
+  }): Promise<{
+    distanceKm: number;
+    durationMinutes: number;
+    originLabel: string;
+    destinationLabel: string;
+    source: 'route' | 'estimated';
+  }> {
+    const shop = this.getShopInfo();
+    const originStr = [shop.address, shop.postalCode, shop.city].filter(Boolean).join(' ').trim();
+    if (originStr.length < 3) {
+      throw new Error("Adresse de votre boutique non renseignée dans Paramètres > Entreprise.");
+    }
+    const destStr = [destination.address, destination.postalCode, destination.city].filter(Boolean).join(' ').trim();
+    if (destStr.length < 3) {
+      throw new Error("Veuillez renseigner l'adresse d'intervention complète.");
+    }
+
+    const res = await fetch(
+      `/api/v1/geo/distance?origin=${encodeURIComponent(originStr)}&destination=${encodeURIComponent(destStr)}`
+    );
+    const data = await res.json().catch(() => ({ success: false }));
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.message || 'Impossible de calculer la distance.');
+    }
+    return {
+      distanceKm: Number(data.distanceKm) || 0,
+      durationMinutes: Number(data.durationMinutes) || 0,
+      originLabel: String(data.originLabel || originStr),
+      destinationLabel: String(data.destinationLabel || destStr),
+      source: data.source === 'route' ? 'route' : 'estimated',
+    };
+  }
+
+  // --- Comptabilité : Charges, Ventes Comptoir consolidées, Clôtures Z & Contrôle d'Intégrité ---
+
+  getPOSSales(): POSSale[] {
+    const byId = new Map<string, POSSale>();
+    for (const z of this.zReportsHistory) {
+      for (const s of z.sessionSales || []) {
+        byId.set(s.id, s);
+      }
+    }
+    for (const s of this.zReport?.sessionSales || []) {
+      byId.set(s.id, s);
+    }
+    for (const s of this.posSalesHistory) {
+      byId.set(s.id, s);
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }
+
+  getAllZReports(): DailyZReport[] {
+    const byId = new Map<string, DailyZReport>();
+    for (const z of this.zReportsHistory) {
+      byId.set(z.id, z);
+    }
+    if (this.zReport && (this.zReport.salesCount > 0 || this.zReport.status === 'closed' || (this.zReport.cashMovements?.length || 0) > 0)) {
+      byId.set(this.zReport.id, this.zReport);
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.openedAt || b.date).getTime() - new Date(a.openedAt || a.date).getTime()
+    );
+  }
+
+  getExpenses(): AccountingExpense[] {
+    return [...this.expenses].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  createExpense(payload: {
+    date: string;
+    label: string;
+    supplierInvoiceNumber?: string;
+    chargeAccount: string;
+    chargeAccountLabel: string;
+    amountHT: number;
+    tvaRate: number;
+    paymentMethod: ExpensePaymentMethod;
+  }): AccountingExpense {
+    const cleanHT = Number(Math.max(0, payload.amountHT).toFixed(2));
+    const cleanTvaRate = Number(Math.max(0, payload.tvaRate).toFixed(2));
+    const amountTVA = Number((cleanHT * (cleanTvaRate / 100)).toFixed(2));
+    const amountTTC = Number((cleanHT + amountTVA).toFixed(2));
+
+    const entry: AccountingExpense = {
+      id: `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: payload.date,
+      label: payload.label.trim(),
+      supplierInvoiceNumber: payload.supplierInvoiceNumber?.trim() || undefined,
+      chargeAccount: payload.chargeAccount,
+      chargeAccountLabel: payload.chargeAccountLabel,
+      amountHT: cleanHT,
+      tvaRate: cleanTvaRate,
+      amountTVA,
+      amountTTC,
+      paymentMethod: payload.paymentMethod,
+      createdAt: new Date().toISOString(),
+      createdBy: this.currentUser?.name || 'Administrateur',
+    };
+
+    this.expenses = [entry, ...this.expenses];
+    this.save(STORAGE_KEYS.EXPENSES, this.expenses);
+    this.logAudit(
+      'SAISIE_CHARGE_COMPTABLE',
+      'invoice',
+      entry.id,
+      `Dépense ${entry.chargeAccount} (${entry.label}) : ${entry.amountHT.toFixed(2)} € HT / ${entry.amountTTC.toFixed(2)} € TTC (${entry.paymentMethod})`
+    );
+    return entry;
+  }
+
+  deleteExpense(id: string): void {
+    const target = this.expenses.find((e) => e.id === id);
+    this.expenses = this.expenses.filter((e) => e.id !== id);
+    this.save(STORAGE_KEYS.EXPENSES, this.expenses);
+    if (target) {
+      this.logAudit(
+        'SUPPRESSION_CHARGE_COMPTABLE',
+        'invoice',
+        id,
+        `Dépense supprimée : ${target.label} (${target.amountTTC.toFixed(2)} € TTC)`
+      );
+    }
+  }
+
+  verifyAccountingIntegrity(periodStart: string, periodEnd: string): AccountingIntegrityReport {
+    const checks: AccountingIntegrityCheck[] = [];
+    const inRange = (isoDate?: string) => {
+      if (!isoDate) return false;
+      const d = isoDate.slice(0, 10);
+      return d >= periodStart && d <= periodEnd;
+    };
+
+    const periodInvoices = this.invoices.filter((inv) => inRange(inv.date));
+    const periodCreditNotes = this.creditNotes.filter((cn) => inRange(cn.date));
+    const periodSales = this.getPOSSales().filter((s) => inRange(s.timestamp));
+    const periodZReports = this.getAllZReports().filter((z) => inRange(z.date));
+
+    // 1. Continuité séquentielle de la numérotation des factures (FAC-YYYY-XXXX)
+    const invSeqByPrefix = new Map<string, number[]>();
+    for (const inv of periodInvoices) {
+      const m = inv.invoiceNumber.match(/^(FAC-\d{4}-)(\d+)$/);
+      if (m) {
+        const arr = invSeqByPrefix.get(m[1]) || [];
+        arr.push(parseInt(m[2], 10));
+        invSeqByPrefix.set(m[1], arr);
+      }
+    }
+    const invGaps: string[] = [];
+    invSeqByPrefix.forEach((nums, prefix) => {
+      const sorted = Array.from(new Set(nums)).sort((a, b) => a - b);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] !== sorted[i - 1] + 1) {
+          invGaps.push(`${prefix}${String(sorted[i - 1] + 1).padStart(4, '0')}`);
+        }
+      }
+    });
+    checks.push({
+      id: 'invoice_sequence',
+      label: 'Séquence de numérotation des factures',
+      status: invGaps.length === 0 ? 'ok' : 'error',
+      details:
+        periodInvoices.length === 0
+          ? 'Aucune facture émise sur la période.'
+          : invGaps.length === 0
+          ? `${periodInvoices.length} facture(s) contrôlée(s) sans rupture de séquence.`
+          : `Rupture de numérotation détectée : ${invGaps.join(', ')}.`,
+    });
+
+    // 2. Continuité séquentielle des avoirs (AV-YYYY-XXXX)
+    const cnSeqByPrefix = new Map<string, number[]>();
+    for (const cn of periodCreditNotes) {
+      const m = cn.creditNumber.match(/^(AV-\d{4}-)(\d+)$/);
+      if (m) {
+        const arr = cnSeqByPrefix.get(m[1]) || [];
+        arr.push(parseInt(m[2], 10));
+        cnSeqByPrefix.set(m[1], arr);
+      }
+    }
+    const cnGaps: string[] = [];
+    cnSeqByPrefix.forEach((nums, prefix) => {
+      const sorted = Array.from(new Set(nums)).sort((a, b) => a - b);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] !== sorted[i - 1] + 1) {
+          cnGaps.push(`${prefix}${String(sorted[i - 1] + 1).padStart(4, '0')}`);
+        }
+      }
+    });
+    checks.push({
+      id: 'credit_note_sequence',
+      label: 'Séquence de numérotation des avoirs',
+      status: cnGaps.length === 0 ? 'ok' : 'warning',
+      details:
+        periodCreditNotes.length === 0
+          ? 'Aucun avoir émis sur la période.'
+          : cnGaps.length === 0
+          ? `${periodCreditNotes.length} avoir(s) sans saut de numéro.`
+          : `Numéro(s) manquant(s) dans la série : ${cnGaps.join(', ')}.`,
+    });
+
+    // 3. Cohérence arithmétique HT + TVA = TTC sur factures et ventes comptoir
+    const mathAnomalies: string[] = [];
+    for (const inv of periodInvoices) {
+      if (Math.abs((inv.totalHT + inv.totalTVA) - inv.totalTTC) > 0.05) {
+        mathAnomalies.push(inv.invoiceNumber);
+      }
+    }
+    for (const sale of periodSales) {
+      if (Math.abs((sale.totalHT + sale.totalTVA) - sale.totalTTC) > 0.05) {
+        mathAnomalies.push(sale.saleNumber);
+      }
+    }
+    checks.push({
+      id: 'vat_math_consistency',
+      label: 'Cohérence arithmétique HT + TVA = TTC',
+      status: mathAnomalies.length === 0 ? 'ok' : 'error',
+      details:
+        mathAnomalies.length === 0
+          ? `Contrôle réussi sur ${periodInvoices.length} facture(s) et ${periodSales.length} vente(s) comptoir.`
+          : `Écart d'arrondi (> 0,05 €) sur : ${mathAnomalies.join(', ')}.`,
+    });
+
+    // 4. Contrôle des clôtures Z et écarts de tiroir-caisse
+    const openZWithSales = periodZReports.filter((z) => z.status === 'open' && z.salesCount > 0);
+    const zWithDiscrepancy = periodZReports.filter((z) => z.status === 'closed' && Math.abs(z.discrepancy || 0) > 0.05);
+    checks.push({
+      id: 'z_report_cash',
+      label: 'Clôtures de caisse Z & écarts de tiroir',
+      status: zWithDiscrepancy.length > 0 ? 'warning' : openZWithSales.length > 0 ? 'warning' : 'ok',
+      details:
+        periodZReports.length === 0
+          ? 'Aucune session de caisse sur la période.'
+          : zWithDiscrepancy.length > 0
+          ? `${zWithDiscrepancy.length} clôture(s) Z avec écart de caisse signalé (${zWithDiscrepancy.map((z) => `${z.date}: ${z.discrepancy.toFixed(2)} €`).join(', ')}).`
+          : openZWithSales.length > 0
+          ? `${openZWithSales.length} session(s) de caisse encore ouverte(s) — pensez à effectuer la clôture Z avant transmission.`
+          : `${periodZReports.length} clôture(s) Z équilibrée(s) sans écart.`,
+    });
+
+    // 5. Chaînage d'inaltérabilité NF525 (journal d'audit) et identité légale SIRET
+    const missingHashes = this.auditLogs.filter((l) => !l.integrityHash || l.integrityHash.length < 8);
+    const hasSiret = Boolean(this.shopInfo.siret && this.shopInfo.siret.replace(/\s+/g, '').length >= 9);
+    checks.push({
+      id: 'nf525_legal',
+      label: 'Inaltérabilité NF525 & mentions légales SIRET',
+      status: !hasSiret ? 'warning' : missingHashes.length > 0 ? 'error' : 'ok',
+      details: !hasSiret
+        ? 'SIRET manquant ou incomplet dans Paramètres > Fiche entreprise (requis pour le FEC DGFiP).'
+        : missingHashes.length > 0
+        ? `${missingHashes.length} entrée(s) du journal NF525 sans empreinte d'intégrité.`
+        : `Chaîne d'audit NF525 intègre (${this.auditLogs.length} événements) · SIRET ${this.shopInfo.siret}.`,
+    });
+
+    const hasError = checks.some((c) => c.status === 'error');
+    const hasWarning = checks.some((c) => c.status === 'warning');
+
+    return {
+      checkedAt: new Date().toISOString(),
+      periodStart,
+      periodEnd,
+      overallStatus: hasError ? 'error' : hasWarning ? 'warning' : 'valid',
+      checks,
+    };
+  }
 }
 
 export const api = new Store();
+
 
 

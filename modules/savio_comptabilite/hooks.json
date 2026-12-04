@@ -1,0 +1,23 @@
+{
+  "displayComptabiliteModule": {
+    "type": "module_view",
+    "handler": "hookDisplayComptabiliteModule",
+    "template": "views/dashboard.json",
+    "message": "Module Comptabilité & Dossier Expert-Comptable monté dans l'espace de gestion."
+  },
+  "actionInvoiceIssued": {
+    "type": "audit",
+    "handler": "hookActionInvoiceIssued",
+    "message": "Écriture de vente (VE) et TVA préparées pour le FEC comptable."
+  },
+  "actionPosSaleCompleted": {
+    "type": "audit",
+    "handler": "hookActionPosSaleCompleted",
+    "message": "Ticket comptoir indexé dans le journal de caisse (CA) et la ventilation TVA."
+  },
+  "actionCloseZReport": {
+    "type": "audit",
+    "handler": "hookActionCloseZReport",
+    "message": "Clôture Z archivée et disponible pour l'export Dossier ZIP Expert-Comptable."
+  }
+}

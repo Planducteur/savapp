@@ -47,6 +47,10 @@ export interface ShopInfo {
   logoUrl?: string;
   openingHours?: string;
   paymentMethods?: ShopPaymentMethod[];
+  travelBaseZoneKm?: number;
+  travelBaseFeeTTC?: number;
+  travelExtraFeeTTC?: number;
+  travelExtraStepKm?: number;
 }
 
 export interface Client {
@@ -65,6 +69,14 @@ export interface Client {
   city: string;
   siret?: string;
   loyaltyPoints: number;
+  loyaltyPointsAdjustment?: number;
+  loyaltyHistory?: Array<{
+    id: string;
+    date: string;
+    delta: number;
+    reason: string;
+    author: string;
+  }>;
   internalNotes?: string;
   rgpdConsentDate: string;
   anonymized: boolean;
@@ -872,12 +884,15 @@ export interface OnSiteIntervention {
   clientName: string;
   clientPhone: string;
   clientAddress: string;
+  addressComplement?: string;
+  accessInfo?: string;
   postalCode: string;
   city: string;
   technicianId: string;
   technicianName: string;
   equipmentDescription: string;
   reportedIssue: string;
+  distanceKm?: number;
   travelFeeHT: number;
   travelFeeTTC: number;
   status: 'scheduled' | 'en_route' | 'in_progress' | 'completed' | 'cancelled';
@@ -970,6 +985,45 @@ export interface CompanyLookupResult {
   etatAdministratif: string;
   active: boolean;
 }
+
+export type ExpensePaymentMethod = 'Carte' | 'Virement' | 'Prélèvement' | 'Espèces' | 'Chèque';
+
+export interface PCGChargeAccountOption {
+  code: string;
+  label: string;
+}
+
+export interface AccountingExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  label: string;
+  supplierInvoiceNumber?: string;
+  chargeAccount: string; // e.g. '607000'
+  chargeAccountLabel: string;
+  amountHT: number;
+  tvaRate: number; // 20, 10, 5.5, 2.1, 0
+  amountTVA: number;
+  amountTTC: number;
+  paymentMethod: ExpensePaymentMethod;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface AccountingIntegrityCheck {
+  id: string;
+  label: string;
+  status: 'ok' | 'warning' | 'error';
+  details: string;
+}
+
+export interface AccountingIntegrityReport {
+  checkedAt: string;
+  periodStart: string;
+  periodEnd: string;
+  overallStatus: 'valid' | 'warning' | 'error';
+  checks: AccountingIntegrityCheck[];
+}
+
 
 
 

@@ -49,6 +49,7 @@ import {
   Wallet,
   Layers,
   Zap,
+  Truck,
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -887,6 +888,112 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </div>
             </div>
+
+            {/* Tarification des déplacements sur site */}
+            {(() => {
+              const zoneKm = shopForm.travelBaseZoneKm ?? 10;
+              const baseFee = shopForm.travelBaseFeeTTC ?? 50;
+              const extraFee = shopForm.travelExtraFeeTTC ?? 1;
+              const stepKm = shopForm.travelExtraStepKm ?? 1;
+              const sample20 = api.calculateTravelFee(zoneKm + 10, shopForm);
+              return (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-blue-600" />
+                      <h4 className="text-xs font-bold text-slate-800">
+                        Tarification des déplacements sur site (à partir de la boutique)
+                      </h4>
+                    </div>
+                    <span className="text-[11px] font-mono text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md font-semibold">
+                      Ex. {zoneKm + 10} km : {sample20.totalTTC.toFixed(2)} € TTC
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Zone forfaitaire incluse (km)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={zoneKm}
+                        onChange={(e) =>
+                          setShopForm({
+                            ...shopForm,
+                            travelBaseZoneKm: Math.max(0, parseFloat(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Forfait zone de base (€ TTC)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={baseFee}
+                        onChange={(e) =>
+                          setShopForm({
+                            ...shopForm,
+                            travelBaseFeeTTC: Math.max(0, parseFloat(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Supplément au-delà (€ TTC)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={extraFee}
+                        onChange={(e) =>
+                          setShopForm({
+                            ...shopForm,
+                            travelExtraFeeTTC: Math.max(0, parseFloat(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Pour chaque tranche de (km)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={stepKm}
+                        onChange={(e) =>
+                          setShopForm({
+                            ...shopForm,
+                            travelExtraStepKm: Math.max(1, parseFloat(e.target.value) || 1),
+                          })
+                        }
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    De 0 à {zoneKm} km : <strong>{baseFee.toFixed(2)} € TTC</strong>. Au-delà :{' '}
+                    <strong>+{extraFee.toFixed(2)} € TTC</strong> par{' '}
+                    {stepKm === 1 ? 'km supplémentaire' : `tranche de ${stepKm} km supplémentaires`} (soit{' '}
+                    <strong>{sample20.totalTTC.toFixed(2)} € TTC</strong> pour {zoneKm + 10} km).
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="flex justify-end pt-4 border-t border-slate-100">
               <button

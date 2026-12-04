@@ -6,7 +6,8 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { SAVTicket } from '../types';
 import { api } from '../services/api';
-import { X, Check, RotateCcw, FileText, CheckCircle2, ShieldCheck, Printer, Tablet } from 'lucide-react';
+import { X, Check, RotateCcw, FileText, CheckCircle2, ShieldCheck, Tablet } from 'lucide-react';
+import { PrintDocumentButton } from './common/PrintDocument';
 
 interface DevisSignatureModalProps {
   ticket: SAVTicket;
@@ -24,93 +25,6 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
   const [hasDrawn, setHasDrawn] = useState(false);
   const [signerName, setSignerName] = useState(`${ticket.client.firstName} ${ticket.client.lastName}`);
   const [sentToDisplay, setSentToDisplay] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
-
-  const handlePrintDevis = () => {
-    setIsPrinting(true);
-    const contentElement = document.getElementById('printable-devis-content');
-
-    try {
-      const iframe = document.createElement('iframe');
-      iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      iframe.style.opacity = '0';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document;
-      if (doc && contentElement) {
-        doc.open();
-        let stylesHtml = '';
-        document.querySelectorAll('style, link[rel="stylesheet"]').forEach((el) => {
-          stylesHtml += el.outerHTML;
-        });
-
-        doc.write(`
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="utf-8">
-              <title>Devis_${String(ticket.code || '').replace(/[&<>"']/g, '')}</title>
-              ${stylesHtml}
-              <style>
-                @page {
-                  size: A4 portrait;
-                  margin: 12mm 15mm;
-                }
-                body {
-                  margin: 0;
-                  padding: 0;
-                  background: #fff !important;
-                  color: #000 !important;
-                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                  -webkit-print-color-adjust: exact;
-                  print-color-adjust: exact;
-                }
-                .printable-doc {
-                  border: none !important;
-                  box-shadow: none !important;
-                  padding: 0 !important;
-                  width: 100% !important;
-                }
-              </style>
-            </head>
-            <body>
-              <div class="printable-doc">
-                ${contentElement.innerHTML}
-              </div>
-            </body>
-          </html>
-        `);
-        doc.close();
-
-        setTimeout(() => {
-          try {
-            iframe.contentWindow?.focus();
-            iframe.contentWindow?.print();
-          } catch {
-            window.print();
-          } finally {
-            setTimeout(() => {
-              try {
-                document.body.removeChild(iframe);
-              } catch (_) {}
-              setIsPrinting(false);
-            }, 1000);
-          }
-        }, 300);
-        return;
-      }
-    } catch (err) {
-      console.warn('Iframe print error', err);
-    }
-
-    window.print();
-    setTimeout(() => setIsPrinting(false), 1200);
-  };
 
   // Ensure devis exists
   useEffect(() => {
@@ -185,6 +99,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
     onDevisSigned(updated);
   };
 
+  const shopInfo = api.getShopInfo();
   const devisNumber = ticket.devis?.devisNumber || `DEV-${ticket.code.replace('SAV-', '')}`;
   const isApproved = ticket.devis?.status === 'approved';
 
@@ -218,28 +133,49 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
           {/* Printable Devis Paper */}
           <div id="printable-devis-content" className="bg-white p-8 rounded-lg border border-slate-200 shadow-sm text-xs space-y-6 printable-doc">
             {/* Top Info Grid */}
-            <div className="flex justify-between items-start border-b border-slate-200 pb-4">
-              <div>
-                <h1 className="text-base font-bold text-slate-900 tracking-tight">
-                  {api.getShopInfo().name || 'Mon Atelier SAV'}
-                </h1>
-                <p className="text-slate-600 mt-0.5">
-                  {[api.getShopInfo().address, `${api.getShopInfo().postalCode} ${api.getShopInfo().city}`.trim()]
-                    .filter(Boolean)
-                    .join(', ') || 'Adresse à configurer'}
-                </p>
-                <p className="text-slate-500 text-[11px] font-mono">
-                  {[
-                    api.getShopInfo().siret ? `SIRET : ${api.getShopInfo().siret}` : '',
-                    api.getShopInfo().tvaIntracom ? `TVA : ${api.getShopInfo().tvaIntracom}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'SIRET à configurer dans Paramètres'}
-                </p>
-                <p className="text-slate-500 text-[11px]">Atelier Réparation Électronique & Micro-Soudure</p>
+            <div className="flex justify-between items-end border-b border-slate-200 pb-4 gap-4">
+              <div className="flex flex-col items-start gap-2.5">
+                {shopInfo.logoUrl && (
+                  <img
+                    src={shopInfo.logoUrl}
+                    alt={shopInfo.name || 'Logo entreprise'}
+                    className="h-20 w-auto max-w-[240px] object-contain rounded-lg border border-slate-200 p-1.5 bg-white shrink-0"
+                  />
+                )}
+                <div>
+                  <h1 className="text-base font-bold text-slate-900 tracking-tight">
+                    {shopInfo.name || 'Mon Atelier SAV'}
+                  </h1>
+                  <p className="text-slate-600 mt-0.5">
+                    {[shopInfo.address, `${shopInfo.postalCode} ${shopInfo.city}`.trim()]
+                      .filter(Boolean)
+                      .join(', ') || 'Adresse à configurer'}
+                  </p>
+                  <p className="text-slate-600 text-[11px] mt-0.5">
+                    {[
+                      shopInfo.phone ? `Tél : ${shopInfo.phone}` : '',
+                      shopInfo.email ? `Email : ${shopInfo.email}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Téléphone et email à configurer dans Paramètres'}
+                  </p>
+                  {(shopInfo.legalForm || shopInfo.rcsCity) && (
+                    <p className="text-slate-500 text-[11px] mt-0.5">
+                      {[shopInfo.legalForm, shopInfo.rcsCity].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                  <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                    {shopInfo.siret ? `SIRET : ${shopInfo.siret}` : 'SIRET à configurer dans Paramètres'}
+                  </p>
+                  {shopInfo.tvaIntracom && (
+                    <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                      TVA : {shopInfo.tvaIntracom}
+                    </p>
+                  )}
+                </div>
               </div>
 
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <div className="text-sm font-bold text-slate-900 font-mono">{devisNumber}</div>
                 <div className="text-slate-500 mt-1">
                   Date émission : {new Date().toLocaleDateString('fr-FR')}
@@ -452,15 +388,14 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
         {/* Action Footer */}
         <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-white print:hidden">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrintDevis}
-              disabled={isPrinting}
+            <PrintDocumentButton
+              targetId="printable-devis-content"
+              documentTitle={`Devis_${devisNumber}_${ticket.code}`}
+              pageSize="A4"
+              label="Imprimer Devis A4"
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 rounded-lg transition-colors cursor-pointer"
-            >
-              <Printer className="w-4 h-4 text-slate-600" />
-              <span>{isPrinting ? 'Ouverture impression...' : 'Imprimer Devis A4'}</span>
-            </button>
+              iconClassName="w-4 h-4 text-slate-600"
+            />
 
             <button
               type="button"
