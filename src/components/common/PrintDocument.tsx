@@ -108,9 +108,7 @@ function buildPageCss(pageSize: PrintPageSize, margin?: string): string {
       padding: 0;
       background: #ffffff !important;
       color: #000000 !important;
-      font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
-      text-rendering: geometricPrecision;
-      -webkit-font-smoothing: auto;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, "Helvetica Neue", sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -187,6 +185,9 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
             <style>
               ${pageCss}
               * { box-sizing: border-box; }
+              :root {
+                --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, "Helvetica Neue", sans-serif;
+              }
               .printable-doc,
               .printable-receipt {
                 border: none !important;
@@ -201,10 +202,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
                 background: #ffffff !important;
               }
               .printable-doc {
-                font-family: Arial, Helvetica, "Liberation Sans", sans-serif !important;
-                --font-sans: Arial, Helvetica, "Liberation Sans", sans-serif;
-                text-rendering: geometricPrecision;
-                -webkit-font-smoothing: auto;
+                font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, "Helvetica Neue", sans-serif !important;
               }
               .print\\:hidden {
                 display: none !important;
