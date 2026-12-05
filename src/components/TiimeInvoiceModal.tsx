@@ -369,16 +369,16 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
               {/* Printable Invoice Sheet */}
               <div className="space-y-6">
                 <div className="flex justify-between items-end border-b border-slate-200 pb-4 gap-4">
-                  <div className="flex flex-col items-start gap-2.5">
+                  <div className="flex flex-col items-start gap-4">
                     {shopInfo.logoUrl && (
                       <img
                         src={shopInfo.logoUrl}
                         alt={shopInfo.name || 'Logo entreprise'}
-                        className="h-20 w-auto max-w-[240px] object-contain rounded-lg border border-slate-200 p-1.5 bg-white shrink-0"
+                        className="h-20 w-auto max-w-[240px] object-contain shrink-0"
                       />
                     )}
                     <div>
-                      <h1 className="text-base font-bold text-slate-900 tracking-tight">
+                      <h1 className="text-base font-bold text-slate-900 tracking-tight uppercase">
                         {shopInfo.name || 'Mon Atelier SAV'}
                       </h1>
                       <p className="text-slate-600 mt-0.5">

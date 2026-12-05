@@ -148,7 +148,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                   />
                 )}
                 <div>
-                  <h1 className="text-base font-bold text-slate-900 tracking-tight">
+                  <h1 className="text-base font-bold text-slate-900 tracking-tight uppercase">
                     {shopInfo.name || 'Mon Atelier SAV'}
                   </h1>
                   <p className="text-slate-600 mt-0.5">

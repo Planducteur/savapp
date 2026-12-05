@@ -16,6 +16,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.printable-doc {
+  font-family: 'Fira Sans', 'Trebuchet MS', sans-serif;
+  --font-sans: 'Fira Sans', 'Trebuchet MS', sans-serif;
+}
+
 /* Print preview and thermal printer styling */
 @media print {
   html, body {
@@ -83,5 +88,6 @@
     color: #000 !important;
     border: none !important;
     box-shadow: none !important;
+    font-family: 'Fira Sans', 'Trebuchet MS', sans-serif !important;
   }
 }
