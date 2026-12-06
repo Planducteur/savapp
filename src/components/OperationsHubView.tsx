@@ -4354,7 +4354,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               {/* Header */}
               <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900 uppercase">{shopInfo.name}</h2>
+                  <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h2>
                   <div className="text-xs text-slate-600 mt-1 space-y-0.5">
                     <div>{shopInfo.address}</div>
                     <div>{shopInfo.postalCode} {shopInfo.city}</div>
@@ -4498,7 +4498,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             <div id="ops-print-devis" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
               <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900 uppercase">{shopInfo.name}</h2>
+                  <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h2>
                   <div className="text-xs text-slate-600 mt-1 space-y-0.5">
                     <div>{shopInfo.address} • {shopInfo.postalCode} {shopInfo.city}</div>
                     <div>Tél : {shopInfo.phone} • {shopInfo.email}</div>
@@ -4792,7 +4792,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             <div id="ops-print-credit-note" className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
               <div className="flex justify-between items-start border-b border-slate-200 pb-6">
                 <div>
-                  <h1 className="text-xl font-black text-slate-900 uppercase">{shopInfo.name}</h1>
+                  <h1 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h1>
                   <p className="text-xs text-slate-500 mt-0.5">{shopInfo.address}, {shopInfo.postalCode} {shopInfo.city}</p>
                   <p className="text-xs text-slate-500">Tél : {shopInfo.phone} • Email : {shopInfo.email}</p>
                   {shopInfo.siret && <p className="text-xs font-mono text-slate-500">SIRET : {shopInfo.siret}</p>}
@@ -4892,7 +4892,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             <div id="ops-print-voucher" className="p-8 text-slate-900 font-sans space-y-6 printable-doc overflow-y-auto flex-1 bg-white">
               <div className="flex justify-between items-start border-b border-slate-200 pb-6">
                 <div>
-                  <h1 className="text-xl font-black text-slate-900 uppercase">{shopInfo.name}</h1>
+                  <h1 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h1>
                   <p className="text-xs text-slate-500 mt-0.5">{shopInfo.address}, {shopInfo.postalCode} {shopInfo.city}</p>
                   <p className="text-xs text-slate-500">Tél : {shopInfo.phone}</p>
                 </div>
