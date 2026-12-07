@@ -184,7 +184,12 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
             ${stylesHtml}
             <style>
               ${pageCss}
-              * { box-sizing: border-box; }
+              * {
+                box-sizing: border-box;
+                box-shadow: none !important;
+                backdrop-filter: none !important;
+                font-variant-numeric: normal !important;
+              }
               :root {
                 --font-sans: 'Fira Sans', 'Trebuchet MS', sans-serif;
               }
@@ -244,7 +249,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
         } catch {
           window.print();
         } finally {
-          setTimeout(cleanup, 1500);
+          setTimeout(cleanup, 2000);
         }
       };
 

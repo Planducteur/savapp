@@ -456,7 +456,7 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
 
         {/* Action Footer */}
         <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-white print:hidden">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <PrintDocumentButton
               targetId="printable-devis-content"
               documentTitle={`Devis_${devisNumber}_${ticket.code}`}

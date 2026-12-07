@@ -596,10 +596,10 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
           </div>
 
           <div className="flex items-center gap-3 ml-auto">
-            {isIssued && (
+            {isIssued && displayInvoice && (
               <PrintDocumentButton
                 targetId="printable-invoice-content"
-                documentTitle={`Facture_${displayInvoice?.invoiceNumber || ticket.code}`}
+                documentTitle={`Facture_${displayInvoice.invoiceNumber || ticket.code}`}
                 pageSize="A4"
                 label="Imprimer / PDF"
                 className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 rounded-lg transition-colors cursor-pointer"
