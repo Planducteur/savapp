@@ -86,6 +86,14 @@ export function registerPublicRoutes(app: Express) {
     });
   });
 
+  const companySearchInFlight = new Map<
+    string,
+    Promise<{ ok: true; results: any[] } | { ok: false; status: number; message: string }>
+  >();
+  let lastCompanyUpstreamAt = 0;
+
+  const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
   app.get('/api/v1/companies/search', publicLimiter, async (req: Request, res: Response) => {
     const rawQuery = String(req.query.q || '').trim();
     const digitsOnly = rawQuery.replace(/\s+/g, '');
@@ -110,112 +118,156 @@ export function registerPublicRoutes(app: Express) {
       return;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    let pending = companySearchInFlight.get(cacheKey);
+    if (!pending) {
+      const createdPending = (async () => {
+        const url = `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(effectiveQuery)}&per_page=8`;
 
-    try {
-      const url = `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(effectiveQuery)}&per_page=8`;
-      const upstream = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
-        },
-        signal: controller.signal,
-      });
+        const attemptFetch = async (): Promise<globalThis.Response> => {
+          const waitGap = Math.max(0, 180 - (Date.now() - lastCompanyUpstreamAt));
+          if (waitGap > 0) await sleepMs(waitGap);
+          lastCompanyUpstreamAt = Date.now();
 
-      if (!upstream.ok) {
-        res.status(upstream.status).json({
-          success: false,
-          message: `Service data.gouv.fr indisponible (${upstream.status}).`,
-          results: [],
-        });
-        return;
-      }
-
-      const payload: any = await upstream.json();
-      const rawResults = Array.isArray(payload?.results) ? payload.results : [];
-
-      const results = rawResults.map((r: any) => {
-        const matchedEtab =
-          Array.isArray(r.matching_etablissements) && r.matching_etablissements.length > 0
-            ? r.matching_etablissements[0]
-            : null;
-        const etab = matchedEtab || r.siege || {};
-        const siren = String(r.siren || '').trim();
-        const siret = String(etab.siret || r.siege?.siret || '').trim();
-        const postalCode = String(etab.code_postal || '').trim();
-        const city = toProperCaseFr(etab.libelle_commune || '');
-
-        const streetParts = [etab.numero_voie, etab.indice_repetition, etab.type_voie, etab.libelle_voie]
-          .filter(Boolean)
-          .map((v: any) => String(v).trim())
-          .join(' ');
-
-        let streetAddress = toProperCaseFr(streetParts);
-        if (!streetAddress && etab.adresse) {
-          let fallback = String(etab.adresse).trim();
-          if (postalCode) {
-            const cpIdx = fallback.indexOf(postalCode);
-            if (cpIdx > 0) fallback = fallback.slice(0, cpIdx).trim();
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 7000);
+          try {
+            return await fetch(url, {
+              headers: {
+                Accept: 'application/json',
+                'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
+              },
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timeoutId);
           }
-          streetAddress = toProperCaseFr(fallback);
-        }
-
-        const addressComplement = toProperCaseFr(etab.complement_adresse || '');
-        const commercialName = String(
-          etab.nom_commercial || (Array.isArray(etab.liste_enseignes) ? etab.liste_enseignes[0] : '') || ''
-        ).trim();
-        const legalName = String(r.nom_raison_sociale || r.nom_complet || '').trim();
-        const displayName =
-          commercialName && !legalName.toLowerCase().includes(commercialName.toLowerCase())
-            ? `${legalName} (${commercialName})`
-            : legalName || commercialName;
-
-        const natureCode = String(r.nature_juridique || '').trim();
-        const legalForm = LEGAL_FORM_MAP[natureCode] || (natureCode ? `Forme ${natureCode}` : '');
-        const dirigeants = Array.isArray(r.dirigeants) ? r.dirigeants : [];
-        const physicalLeader = dirigeants.find((d: any) => d?.type_dirigeant === 'personne physique') || dirigeants[0];
-        const dirigeantFirstName = physicalLeader?.prenoms
-          ? toProperCaseFr(String(physicalLeader.prenoms).split(/[,\s]+/)[0])
-          : '';
-        const dirigeantLastName = physicalLeader?.nom ? toProperCaseFr(String(physicalLeader.nom)) : '';
-        const etatAdministratif = String(etab.etat_administratif || r.etat_administratif || 'A').trim();
-
-        return {
-          siren,
-          siret,
-          name: displayName,
-          commercialName: commercialName || legalName,
-          legalForm,
-          nafCode: String(r.activite_principale || etab.activite_principale || '').trim(),
-          address: streetAddress,
-          addressComplement,
-          postalCode,
-          city,
-          tvaIntracom: computeFrTvaIntracom(siren),
-          dirigeantFirstName,
-          dirigeantLastName,
-          etatAdministratif,
-          active: etatAdministratif === 'A',
         };
+
+        try {
+          let upstream = await attemptFetch();
+
+          if (upstream.status === 429) {
+            const retryAfterSec = Number(upstream.headers.get('retry-after') || '0');
+            const backoffMs =
+              Number.isFinite(retryAfterSec) && retryAfterSec > 0
+                ? Math.min(1800, Math.max(350, retryAfterSec * 1000))
+                : 850;
+            await sleepMs(backoffMs);
+            upstream = await attemptFetch();
+          }
+
+          if (!upstream.ok) {
+            return {
+              ok: false as const,
+              status: upstream.status,
+              message:
+                upstream.status === 429
+                  ? "L'annuaire data.gouv.fr limite temporairement les requêtes (429). Veuillez patienter quelques secondes."
+                  : `Service data.gouv.fr indisponible (${upstream.status}).`,
+            };
+          }
+
+          const payload: any = await upstream.json();
+          const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+
+          const results = rawResults.map((r: any) => {
+            const matchedEtab =
+              Array.isArray(r.matching_etablissements) && r.matching_etablissements.length > 0
+                ? r.matching_etablissements[0]
+                : null;
+            const etab = matchedEtab || r.siege || {};
+            const siren = String(r.siren || '').trim();
+            const siret = String(etab.siret || r.siege?.siret || '').trim();
+            const postalCode = String(etab.code_postal || '').trim();
+            const city = toProperCaseFr(etab.libelle_commune || '');
+
+            const streetParts = [etab.numero_voie, etab.indice_repetition, etab.type_voie, etab.libelle_voie]
+              .filter(Boolean)
+              .map((v: any) => String(v).trim())
+              .join(' ');
+
+            let streetAddress = toProperCaseFr(streetParts);
+            if (!streetAddress && etab.adresse) {
+              let fallback = String(etab.adresse).trim();
+              if (postalCode) {
+                const cpIdx = fallback.indexOf(postalCode);
+                if (cpIdx > 0) fallback = fallback.slice(0, cpIdx).trim();
+              }
+              streetAddress = toProperCaseFr(fallback);
+            }
+
+            const addressComplement = toProperCaseFr(etab.complement_adresse || '');
+            const commercialName = String(
+              etab.nom_commercial || (Array.isArray(etab.liste_enseignes) ? etab.liste_enseignes[0] : '') || ''
+            ).trim();
+            const legalName = String(r.nom_raison_sociale || r.nom_complet || '').trim();
+            const displayName =
+              commercialName && !legalName.toLowerCase().includes(commercialName.toLowerCase())
+                ? `${legalName} (${commercialName})`
+                : legalName || commercialName;
+
+            const natureCode = String(r.nature_juridique || '').trim();
+            const legalForm = LEGAL_FORM_MAP[natureCode] || (natureCode ? `Forme ${natureCode}` : '');
+            const dirigeants = Array.isArray(r.dirigeants) ? r.dirigeants : [];
+            const physicalLeader = dirigeants.find((d: any) => d?.type_dirigeant === 'personne physique') || dirigeants[0];
+            const dirigeantFirstName = physicalLeader?.prenoms
+              ? toProperCaseFr(String(physicalLeader.prenoms).split(/[,\s]+/)[0])
+              : '';
+            const dirigeantLastName = physicalLeader?.nom ? toProperCaseFr(String(physicalLeader.nom)) : '';
+            const etatAdministratif = String(etab.etat_administratif || r.etat_administratif || 'A').trim();
+
+            return {
+              siren,
+              siret,
+              name: displayName,
+              commercialName: commercialName || legalName,
+              legalForm,
+              nafCode: String(r.activite_principale || etab.activite_principale || '').trim(),
+              address: streetAddress,
+              addressComplement,
+              postalCode,
+              city,
+              tvaIntracom: computeFrTvaIntracom(siren),
+              dirigeantFirstName,
+              dirigeantLastName,
+              etatAdministratif,
+              active: etatAdministratif === 'A',
+            };
+          });
+
+          return { ok: true as const, results };
+        } catch (err: any) {
+          const isAbort = err?.name === 'AbortError';
+          return {
+            ok: false as const,
+            status: 502,
+            message: isAbort
+              ? "Délai dépassé lors de la consultation de l'annuaire data.gouv.fr."
+              : `Erreur lors de la recherche d'entreprise : ${err?.message || 'Erreur réseau'}`,
+          };
+        }
+      })().finally(() => {
+        companySearchInFlight.delete(cacheKey);
       });
 
-      const env = cacheManager.set('companies_api', cacheKey, results, 600);
-      res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
-      res.json({ success: true, results });
-    } catch (err: any) {
-      const isAbort = err?.name === 'AbortError';
-      res.status(502).json({
+      pending = createdPending;
+      companySearchInFlight.set(cacheKey, createdPending);
+    }
+
+    const outcome = await pending;
+    if (!outcome.ok) {
+      res.status(outcome.status).json({
         success: false,
-        message: isAbort
-          ? "Délai dépassé lors de la consultation de l'annuaire data.gouv.fr."
-          : `Erreur lors de la recherche d'entreprise : ${err?.message || 'Erreur réseau'}`,
+        message: outcome.message,
         results: [],
       });
-    } finally {
-      clearTimeout(timeoutId);
+      return;
     }
+
+    const env = cacheManager.set('companies_api', cacheKey, outcome.results, 3600);
+    res.setHeader('ETag', env.etag);
+    res.setHeader('X-SAVIO-Cache', 'MISS');
+    res.json({ success: true, results: outcome.results });
   });
 
   const geocodeAddress = async (query: string): Promise<{ lat: number; lon: number; label: string } | null> => {

@@ -68,6 +68,7 @@ export interface Client {
   postalCode: string;
   city: string;
   siret?: string;
+  tvaIntracom?: string;
   loyaltyPoints: number;
   loyaltyPointsAdjustment?: number;
   loyaltyHistory?: Array<{

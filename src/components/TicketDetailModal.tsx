@@ -280,7 +280,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const [showLaborForm, setShowLaborForm] = useState(false);
 
   // Avoirs, Bons d'achat & Codes de réduction (focused financial card)
-  const [showAdjustmentsPanel, setShowAdjustmentsPanel] = useState(true);
+  const [showAdjustmentsPanel, setShowAdjustmentsPanel] = useState(false);
   const [adjustmentTab, setAdjustmentTab] = useState<'avoir' | 'bon_achat' | 'code_reduction'>('avoir');
   const [selectedCreditNoteId, setSelectedCreditNoteId] = useState('');
   const [creditNoteCodeInput, setCreditNoteCodeInput] = useState('');

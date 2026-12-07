@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { User, ShopInfo, ShopPaymentMethod, PaymentMethodFamily } from '../types';
 import { api, DEFAULT_PAYMENT_METHODS } from '../services/api';
+import { httpClient } from '../services/httpClient';
 import { CompanySearchBox } from './CompanySearchBox';
 import { DeviceCatalogSettings } from './DeviceCatalogSettings';
+import { EMAIL_PROVIDER_PRESETS, EmailTransportMode } from '../utils/emailPresets';
 
 const SystemPerformanceSecurityPanel = lazy(() =>
   import('./SystemPerformanceSecurityPanel').then((m) => ({ default: m.SystemPerformanceSecurityPanel }))
@@ -50,6 +52,9 @@ import {
   Layers,
   Zap,
   Truck,
+  Send,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -155,6 +160,93 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [shopSuccessMsg, setShopSuccessMsg] = useState<string | null>(null);
   const [shopErrorMsg, setShopErrorMsg] = useState<string | null>(null);
 
+  // 2a. Email / SMTP Settings State (Admin only)
+  const [selectedEmailPreset, setSelectedEmailPreset] = useState<string>('brevo');
+  const [smtpForm, setSmtpForm] = useState({
+    mode: 'brevo' as EmailTransportMode,
+    host: '',
+    port: '587',
+    secure: false,
+    user: '',
+    pass: '',
+    apiKey: '',
+    fromEmail: shopForm.email || '',
+    fromName: shopForm.name || 'Mon Atelier SAV',
+    testTo: shopForm.email || '',
+  });
+  const [smtpStatusInfo, setSmtpStatusInfo] = useState<{
+    configured: boolean;
+    mode: EmailTransportMode;
+    hasPassword: boolean;
+    hasApiKey: boolean;
+    sendmailAvailable: boolean;
+    source: string;
+  }>({
+    configured: false,
+    mode: 'smtp',
+    hasPassword: false,
+    hasApiKey: false,
+    sendmailAvailable: false,
+    source: 'none',
+  });
+  const [smtpSaving, setSmtpSaving] = useState(false);
+  const [smtpTesting, setSmtpTesting] = useState(false);
+  const [smtpMsg, setSmtpMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    httpClient
+      .json<any>('/api/v1/email/status')
+      .then((res) => {
+        const mode: EmailTransportMode = res?.mode || 'smtp';
+        setSmtpStatusInfo({
+          configured: Boolean(res?.configured),
+          mode,
+          hasPassword: Boolean(res?.hasPassword),
+          hasApiKey: Boolean(res?.hasApiKey),
+          sendmailAvailable: Boolean(res?.sendmailAvailable),
+          source: res?.source || 'none',
+        });
+        const hostStr = String(res?.host || '');
+        const matchedPreset =
+          mode === 'brevo'
+            ? 'brevo'
+            : mode === 'resend'
+            ? 'resend'
+            : mode === 'sendmail'
+            ? 'sendmail'
+            : hostStr.includes('hostinger')
+            ? 'hostinger'
+            : hostStr.includes('ovh')
+            ? 'ovh'
+            : hostStr.includes('outlook')
+            ? 'outlook'
+            : hostStr.includes('yahoo')
+            ? 'yahoo'
+            : hostStr.includes('gmail')
+            ? 'gmail'
+            : res?.configured
+            ? 'custom'
+            : res?.sendmailAvailable
+            ? 'sendmail'
+            : 'brevo';
+        setSelectedEmailPreset(matchedPreset);
+        setSmtpForm((prev) => ({
+          ...prev,
+          mode: res?.configured ? mode : res?.sendmailAvailable ? 'sendmail' : 'brevo',
+          host: res?.host || prev.host,
+          port: String(res?.port || 587),
+          secure: Boolean(res?.secure),
+          user: res?.user || prev.user,
+          fromEmail: res?.fromEmail || prev.fromEmail,
+          fromName: res?.fromName || prev.fromName,
+        }));
+      })
+      .catch(() => {
+        // ignore if offline
+      });
+  }, [isAdmin]);
+
   // 2b. Payment Methods State (Admin only)
   const [paymentMethods, setPaymentMethods] = useState<ShopPaymentMethod[]>(() => api.getPaymentMethods());
   const [newPaymentLabel, setNewPaymentLabel] = useState('');
@@ -249,6 +341,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       onUserDataUpdated();
     } catch (err: any) {
       setShopErrorMsg(err.message || 'Erreur lors de la mise à jour des informations de l\'entreprise.');
+    }
+  };
+
+  const handleSelectEmailPreset = (presetId: string) => {
+    setSelectedEmailPreset(presetId);
+    setSmtpMsg(null);
+    const preset = EMAIL_PROVIDER_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setSmtpForm((prev) => ({
+      ...prev,
+      mode: preset.mode,
+      host: preset.host !== undefined ? preset.host : prev.host,
+      port: preset.port !== undefined ? preset.port : prev.port,
+      secure: preset.secure !== undefined ? preset.secure : prev.secure,
+    }));
+  };
+
+  const handleSaveSmtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSmtpMsg(null);
+    setSmtpSaving(true);
+    try {
+      const portNum = parseInt(smtpForm.port, 10) || 587;
+      const normalizedSecure = portNum === 465 ? true : portNum === 587 ? false : smtpForm.secure;
+      const res = await httpClient.json<any>('/api/v1/email/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: smtpForm.mode,
+          host: smtpForm.host.trim(),
+          port: portNum,
+          secure: normalizedSecure,
+          user: smtpForm.user.trim(),
+          pass: smtpForm.pass,
+          apiKey: smtpForm.apiKey.trim(),
+          fromEmail: smtpForm.fromEmail.trim() || smtpForm.user.trim(),
+          fromName: smtpForm.fromName.trim() || shopForm.name || 'Mon Atelier SAV',
+          verify: true,
+        }),
+      });
+      setSmtpStatusInfo({
+        configured: Boolean(res?.configured),
+        mode: res?.mode || smtpForm.mode,
+        hasPassword: Boolean(res?.hasPassword),
+        hasApiKey: Boolean(res?.hasApiKey),
+        sendmailAvailable: Boolean(res?.sendmailAvailable),
+        source: res?.source || 'runtime',
+      });
+      setSmtpForm((prev) => ({ ...prev, pass: '', apiKey: '' }));
+      setSmtpMsg({ type: 'success', text: res?.message || 'Messagerie enregistrée et vérifiée.' });
+    } catch (err: any) {
+      setSmtpMsg({ type: 'error', text: err?.message || 'Erreur lors de la configuration messagerie.' });
+    } finally {
+      setSmtpSaving(false);
+    }
+  };
+
+  const handleTestSmtp = async () => {
+    setSmtpMsg(null);
+    setSmtpTesting(true);
+    try {
+      const res = await httpClient.json<any>('/api/v1/email/test', {
+        method: 'POST',
+        body: JSON.stringify({ to: smtpForm.testTo.trim() }),
+      });
+      setSmtpMsg({ type: 'success', text: res?.message || 'Test SMTP réussi.' });
+    } catch (err: any) {
+      setSmtpMsg({ type: 'error', text: err?.message || 'Échec du test SMTP.' });
+    } finally {
+      setSmtpTesting(false);
     }
   };
 
@@ -1004,6 +1165,240 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span>Enregistrer les Informations Entreprise</span>
               </button>
             </div>
+          </div>
+        </form>
+      )}
+
+      {activeTab === 'company' && isAdmin && (
+        <form onSubmit={handleSaveSmtp} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+                <Mail className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Messagerie E-mail (Envoi Devis & Factures)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Choisissez un fournisseur (Hostinger, OVH, Outlook, Yahoo, Gmail, Brevo/Resend API ou Sendmail hébergeur).
+                </p>
+              </div>
+            </div>
+            {smtpStatusInfo.configured && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>
+                  Actif ({smtpStatusInfo.mode === 'sendmail' ? 'Sendmail' : smtpStatusInfo.mode.toUpperCase()})
+                </span>
+              </span>
+            )}
+          </div>
+
+          {smtpMsg && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2 font-medium ${
+                smtpMsg.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {smtpMsg.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <span>{smtpMsg.text}</span>
+            </div>
+          )}
+
+          {/* Presets selector */}
+          <div className="space-y-2 text-xs">
+            <label className="block font-semibold text-slate-700">Fournisseur / Mode d'envoi</label>
+            <div className="flex flex-wrap gap-1.5">
+              {EMAIL_PROVIDER_PRESETS.map((preset) => {
+                const isSelected = selectedEmailPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectEmailPreset(preset.id)}
+                    className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            {(() => {
+              const p = EMAIL_PROVIDER_PRESETS.find((item) => item.id === selectedEmailPreset);
+              return p ? (
+                <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  {p.hint}
+                </p>
+              ) : null;
+            })()}
+          </div>
+
+          {smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+              <strong>Sendmail non détecté sur ce serveur cloud.</strong> Lorsque vous déployez l'application sur Hostinger, OVH ou un VPS Linux équipé de sendmail, il s'active automatiquement comme PrestaShop. Ici, utilisez{' '}
+              <strong>Brevo API</strong>, <strong>Resend API</strong>, <strong>Hostinger/OVH SMTP</strong>, ou le bouton « Ouvrir ma messagerie » dans les devis et factures.
+            </div>
+          )}
+
+          {(smtpForm.mode === 'brevo' || smtpForm.mode === 'resend') && (
+            <div className="text-xs">
+              <label className="block font-semibold text-slate-700 mb-1">
+                Clé API {smtpForm.mode === 'brevo' ? 'Brevo' : 'Resend'}{' '}
+                {smtpStatusInfo.hasApiKey && smtpStatusInfo.mode === smtpForm.mode ? '(laisser vide pour conserver)' : '*'}
+              </label>
+              <input
+                type="password"
+                required={!(smtpStatusInfo.hasApiKey && smtpStatusInfo.mode === smtpForm.mode)}
+                value={smtpForm.apiKey}
+                onChange={(e) => setSmtpForm({ ...smtpForm, apiKey: e.target.value })}
+                placeholder={smtpForm.mode === 'brevo' ? 'xkeysib-...' : 're_...'}
+                className="w-full p-2.5 rounded-lg border border-slate-300 font-mono"
+              />
+            </div>
+          )}
+
+          {smtpForm.mode === 'smtp' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">Serveur SMTP *</label>
+                  <input
+                    type="text"
+                    required
+                    value={smtpForm.host}
+                    onChange={(e) => setSmtpForm({ ...smtpForm, host: e.target.value })}
+                    placeholder="smtp.hostinger.com, ssl0.ovh.net, smtp-mail.outlook.com"
+                    className="w-full p-2.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Port *</label>
+                  <input
+                    type="number"
+                    required
+                    value={smtpForm.port}
+                    onChange={(e) => {
+                      const p = e.target.value;
+                      setSmtpForm({
+                        ...smtpForm,
+                        port: p,
+                        secure: p === '465' ? true : p === '587' ? false : smtpForm.secure,
+                      });
+                    }}
+                    placeholder="465 ou 587"
+                    className="w-full p-2.5 rounded-lg border border-slate-300 font-mono"
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={smtpForm.secure}
+                      disabled={smtpForm.port === '465' || smtpForm.port === '587'}
+                      onChange={(e) => setSmtpForm({ ...smtpForm, secure: e.target.checked })}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>
+                      SSL / TLS ({smtpForm.port === '465' ? 'auto' : smtpForm.port === '587' ? 'STARTTLS auto' : 'Port 465'})
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Identifiant / E-mail SMTP *</label>
+                  <input
+                    type="text"
+                    required
+                    value={smtpForm.user}
+                    onChange={(e) => setSmtpForm({ ...smtpForm, user: e.target.value })}
+                    placeholder="contact@monatelier.fr"
+                    className="w-full p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Mot de passe / Clé d'application {smtpStatusInfo.hasPassword ? '(laisser vide pour conserver)' : '*'}
+                  </label>
+                  <input
+                    type="password"
+                    required={!smtpStatusInfo.hasPassword}
+                    value={smtpForm.pass}
+                    onChange={(e) => setSmtpForm({ ...smtpForm, pass: e.target.value })}
+                    placeholder="••••••••••••"
+                    className="w-full p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">E-mail d'expédition *</label>
+              <input
+                type="email"
+                required={smtpForm.mode !== 'smtp'}
+                value={smtpForm.fromEmail}
+                onChange={(e) => setSmtpForm({ ...smtpForm, fromEmail: e.target.value })}
+                placeholder="facturation@monatelier.fr"
+                className="w-full p-2.5 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nom d'expéditeur</label>
+              <input
+                type="text"
+                value={smtpForm.fromName}
+                onChange={(e) => setSmtpForm({ ...smtpForm, fromName: e.target.value })}
+                placeholder={shopForm.name || 'Mon Atelier SAV'}
+                className="w-full p-2.5 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">E-mail de test (optionnel)</label>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  value={smtpForm.testTo}
+                  onChange={(e) => setSmtpForm({ ...smtpForm, testTo: e.target.value })}
+                  placeholder="test@atelier.fr"
+                  className="flex-1 min-w-0 p-2.5 rounded-lg border border-slate-300"
+                />
+                <button
+                  type="button"
+                  disabled={smtpTesting || !smtpStatusInfo.configured}
+                  onClick={handleTestSmtp}
+                  className="px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 font-semibold text-slate-700 disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+                >
+                  {smtpTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>Tester</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-3 border-t border-slate-100">
+            <button
+              type="submit"
+              disabled={smtpSaving || (smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable)}
+              className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+            >
+              {smtpSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>Vérifier & Enregistrer la Messagerie</span>
+            </button>
           </div>
         </form>
       )}

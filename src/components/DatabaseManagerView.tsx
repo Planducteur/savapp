@@ -85,11 +85,14 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
     return {
       clients: api.getClients().length,
       tickets: api.getTickets().length,
+      invoices: api.getInvoices().length,
+      devis: api.getDevisList().length,
+      expenses: api.getExpenses().length,
       inventory: api.getInventory().length,
       auditLogs: api.getAuditLogs().length,
       users: api.getUsers().length,
       modules: api.getModules().length,
-      salesCount: api.getZReport().salesCount,
+      salesCount: api.getPosSalesHistory().length || api.getZReport().salesCount,
       catalogsCount: api.getCategories().length + api.getBrands().length + api.getAccessories().length,
     };
   }, [syncTick]);
@@ -441,6 +444,17 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadJsonBackup = () => {
+    const jsonContent = api.exportFullJSONBackup();
+    const blob = new Blob([jsonContent], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `savio_backup_complet_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleCopyCustomDump = () => {
     navigator.clipboard.writeText(generatedSqlDump);
     setCopiedCustomSql(true);
@@ -480,7 +494,7 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
     reader.readAsText(file);
   };
 
-  const executeRestore = (rawText: string) => {
+  const executeRestore = async (rawText: string) => {
     const result = api.restoreDatabaseFromDump(rawText);
     if (result.success) {
       const updatedConfig = api.getDatabaseConfig();
@@ -488,6 +502,15 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
       setDbConfig(updatedConfig);
       setTables(updatedTables);
       setSelectedTable(updatedTables[0]);
+      setSyncTick((t) => t + 1);
+      if (updatedConfig.isConnected) {
+        const syncRes = await api.syncToDatabase();
+        setSyncFeedback(
+          syncRes.success
+            ? { type: 'success', message: 'Sauvegarde restaurée et synchronisée vers la base de données distante.' }
+            : { type: 'error', message: syncRes.message || 'Restauration locale OK, mais échec de la synchronisation SQL.' }
+        );
+      }
       setRestoreMessage({
         type: 'success',
         text: result.message,
@@ -621,7 +644,7 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
             className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
           >
             <Upload className="w-4 h-4" />
-            <span>Restaurer (.sql)</span>
+            <span>Restaurer (.sql / .json)</span>
           </button>
         </div>
       </div>
@@ -818,6 +841,16 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={handleDownloadJsonBackup}
+                  className="flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  title="Exporter l'intégralité des données et paramètres en JSON pour migration rapide"
+                >
+                  <FileCheck2 className="w-4 h-4" />
+                  <span>Exporter JSON (.json)</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleCopyCustomDump}
                   className="flex items-center justify-center gap-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-all"
                 >
@@ -828,7 +861,7 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
             </div>
 
             {/* Live Data Badges Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-2 border-t border-slate-800/80">
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 pt-2 border-t border-slate-800/80">
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Clients RGPD</span>
                 <span className="text-base font-bold text-white font-mono">{localStats.clients}</span>
@@ -836,6 +869,14 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Dossiers SAV</span>
                 <span className="text-base font-bold text-blue-400 font-mono">{localStats.tickets}</span>
+              </div>
+              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
+                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Factures</span>
+                <span className="text-base font-bold text-emerald-300 font-mono">{localStats.invoices}</span>
+              </div>
+              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
+                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Devis</span>
+                <span className="text-base font-bold text-sky-300 font-mono">{localStats.devis}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Pièces & Stock</span>

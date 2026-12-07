@@ -5,7 +5,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { Client, SAVTicket, Invoice, StandaloneDevis } from '../types';
-import { api } from '../services/api';
+import { api, computeFrTvaIntracom } from '../services/api';
 import { CompanySearchBox } from './CompanySearchBox';
 import { PaginationBar } from './common/PaginationBar';
 import {
@@ -146,6 +146,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     lastName: '',
     company: '',
     siret: '',
+    tvaIntracom: '',
     email: '',
     phone: '',
     secondaryPhone: '',
@@ -163,6 +164,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     lastName: '',
     company: '',
     siret: '',
+    tvaIntracom: '',
     email: '',
     phone: '',
     secondaryPhone: '',
@@ -274,6 +276,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       lastName: client.lastName || '',
       company: client.company || '',
       siret: client.siret || '',
+      tvaIntracom: client.tvaIntracom || computeFrTvaIntracom(client.siret) || '',
       email: client.email || '',
       phone: client.phone || '',
       secondaryPhone: client.secondaryPhone || '',
@@ -309,6 +312,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         lastName: editClientForm.lastName.trim(),
         company: editClientForm.clientType === 'professionnel' ? (editClientForm.company.trim() || undefined) : undefined,
         siret: editClientForm.clientType === 'professionnel' ? (editClientForm.siret.trim() || undefined) : undefined,
+        tvaIntracom:
+          editClientForm.clientType === 'professionnel'
+            ? editClientForm.tvaIntracom.trim() || computeFrTvaIntracom(editClientForm.siret) || undefined
+            : undefined,
         email: editClientForm.email.trim(),
         phone: editClientForm.phone.trim(),
         secondaryPhone: editClientForm.secondaryPhone.trim() || undefined,
@@ -346,6 +353,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       lastName: newClient.lastName.trim(),
       company: newClient.clientType === 'professionnel' ? (newClient.company.trim() || undefined) : undefined,
       siret: newClient.clientType === 'professionnel' ? (newClient.siret.trim() || undefined) : undefined,
+      tvaIntracom:
+        newClient.clientType === 'professionnel'
+          ? newClient.tvaIntracom.trim() || computeFrTvaIntracom(newClient.siret) || undefined
+          : undefined,
       email: newClient.email.trim(),
       phone: newClient.phone.trim(),
       secondaryPhone: newClient.secondaryPhone.trim() || undefined,
@@ -1148,6 +1159,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         {selectedClient.siret && (
                           <span className="font-mono text-slate-400">(SIRET: {selectedClient.siret})</span>
                         )}
+                        {(selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)) && (
+                          <span className="font-mono text-slate-400">
+                            (TVA: {selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)})
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1305,6 +1321,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                   {selectedClient.siret && (
                     <div className="text-slate-500 font-mono">SIRET : {selectedClient.siret}</div>
+                  )}
+                  {(selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)) && (
+                    <div className="text-slate-500 font-mono">
+                      TVA Intracom : {selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)}
+                    </div>
                   )}
                   <div className="text-slate-500">
                     Adresse : {selectedClient.address} {selectedClient.postalCode} {selectedClient.city}
@@ -1772,6 +1793,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         ...prev,
                         company: company.commercialName || company.name || prev.company,
                         siret: company.siret || prev.siret,
+                        tvaIntracom:
+                          company.tvaIntracom || computeFrTvaIntracom(company.siret || prev.siret) || prev.tvaIntracom,
                         address: company.address || prev.address,
                         addressComplement: company.addressComplement || prev.addressComplement,
                         postalCode: company.postalCode || prev.postalCode,
@@ -1781,8 +1804,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       }));
                     }}
                   />
-                  <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
                     <label className="block text-slate-600 mb-1">Société / Raison sociale *</label>
                     <input
                       type="text"
@@ -1799,7 +1822,28 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       type="text"
                       placeholder="ex: 123 456 789 00012"
                       value={newClient.siret}
-                      onChange={(e) => setNewClient({ ...newClient, siret: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const autoTva = computeFrTvaIntracom(val);
+                        setNewClient((prev) => ({
+                          ...prev,
+                          siret: val,
+                          tvaIntracom:
+                            !prev.tvaIntracom || prev.tvaIntracom === computeFrTvaIntracom(prev.siret)
+                              ? autoTva
+                              : prev.tvaIntracom,
+                        }));
+                      }}
+                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">N° TVA Intracom</label>
+                    <input
+                      type="text"
+                      placeholder="ex: FR12345678901"
+                      value={newClient.tvaIntracom}
+                      onChange={(e) => setNewClient({ ...newClient, tvaIntracom: e.target.value })}
                       className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                     />
                   </div>
@@ -2027,6 +2071,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         ...prev,
                         company: company.commercialName || company.name || prev.company,
                         siret: company.siret || prev.siret,
+                        tvaIntracom:
+                          company.tvaIntracom || computeFrTvaIntracom(company.siret || prev.siret) || prev.tvaIntracom,
                         address: company.address || prev.address,
                         addressComplement: company.addressComplement || prev.addressComplement,
                         postalCode: company.postalCode || prev.postalCode,
@@ -2036,8 +2082,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       }));
                     }}
                   />
-                  <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
                     <label className="block text-slate-600 mb-1">Société / Raison sociale *</label>
                     <input
                       type="text"
@@ -2052,7 +2098,28 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <input
                       type="text"
                       value={editClientForm.siret}
-                      onChange={(e) => setEditClientForm({ ...editClientForm, siret: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const autoTva = computeFrTvaIntracom(val);
+                        setEditClientForm((prev) => ({
+                          ...prev,
+                          siret: val,
+                          tvaIntracom:
+                            !prev.tvaIntracom || prev.tvaIntracom === computeFrTvaIntracom(prev.siret)
+                              ? autoTva
+                              : prev.tvaIntracom,
+                        }));
+                      }}
+                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">N° TVA Intracom</label>
+                    <input
+                      type="text"
+                      placeholder="ex: FR12345678901"
+                      value={editClientForm.tvaIntracom}
+                      onChange={(e) => setEditClientForm({ ...editClientForm, tvaIntracom: e.target.value })}
                       className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                     />
                   </div>

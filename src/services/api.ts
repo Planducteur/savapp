@@ -354,6 +354,16 @@ export const DEFAULT_DEVICE_TAXONOMY: DeviceCategoryNode[] = [
   },
 ];
 
+export const computeFrTvaIntracom = (sirenOrSiret?: string): string => {
+  const digits = String(sirenOrSiret || '').replace(/\D/g, '');
+  if (digits.length < 9) return '';
+  const siren = digits.slice(0, 9);
+  const num = Number(siren);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  const key = (12 + 3 * (num % 97)) % 97;
+  return `FR${String(key).padStart(2, '0')}${siren}`;
+};
+
 export const DEFAULT_SHOP_INFO: ShopInfo = {
   name: 'Mon Atelier SAV',
   legalForm: '',
@@ -471,6 +481,7 @@ class Store {
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private syncInFlight: Promise<{ success: boolean; message?: string }> | null = null;
   private syncQueued = false;
+  private companyLookupCache = new Map<string, { ts: number; results: CompanyLookupResult[] }>();
 
   constructor() {
     this.clients = this.load(STORAGE_KEYS.CLIENTS, INITIAL_CLIENTS);
@@ -2679,7 +2690,11 @@ class Store {
       clientPhone: ticket.client.phone,
       clientAddress: billingAddress || undefined,
       buyerSiret: options.buyerSiret || ticket.client.siret || undefined,
-      buyerTvaIntracom: options.buyerTvaIntracom || undefined,
+      buyerTvaIntracom:
+        options.buyerTvaIntracom ||
+        ticket.client.tvaIntracom ||
+        computeFrTvaIntracom(options.buyerSiret || ticket.client.siret) ||
+        undefined,
       deliveryAddress: options.deliveryAddress?.trim() || undefined,
       operationCategory: inferredCategory,
       vatOnDebits: Boolean(options.vatOnDebits),
@@ -3280,7 +3295,7 @@ ${taxSummaryXml}
       sessionSales: [],
     };
     this.lastClosingFloat = startFloat;
-    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, startFloat);
+    this.save(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, startFloat);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
     this.logAudit(
       'OUVERTURE_CAISSE_POS',
@@ -3793,13 +3808,13 @@ ${taxSummaryXml}
       cashierName: this.currentUser?.name || 'Opérateur',
     };
     this.heldCarts = [entry, ...this.heldCarts];
-    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
+    this.save(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
     return entry;
   }
 
   deleteHeldCart(id: string): void {
     this.heldCarts = this.heldCarts.filter((h) => h.id !== id);
-    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
+    this.save(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
   }
 
   getZReport() {
@@ -3847,7 +3862,7 @@ ${taxSummaryXml}
       this.zReportsHistory = [this.zReport, ...this.zReportsHistory];
     }
     this.save(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
-    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, carryoverFloat);
+    this.save(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, carryoverFloat);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
     this.logAudit(
       'CLOTURE_CAISSE_Z',
@@ -3971,7 +3986,7 @@ ${taxSummaryXml}
         const newlyMissing = Array.from(localById.keys()).filter((id) => !presentIds.has(id));
         if (newlyMissing.length > 0) {
           this.uninstalledModuleIds = Array.from(new Set([...this.uninstalledModuleIds, ...newlyMissing]));
-          this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
+          this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
         }
         this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
       }
@@ -4073,7 +4088,7 @@ ${taxSummaryXml}
       }
       const installedMod: SAVModule = data.module;
       this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => id !== installedMod.id);
-      this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
+      this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       const exists = this.modules.some((m) => m.id === installedMod.id);
       this.modules = exists
         ? this.modules.map((m) => (m.id === installedMod.id ? installedMod : m))
@@ -4116,7 +4131,7 @@ ${taxSummaryXml}
       }
       this.modules = this.modules.filter((m) => m.id !== moduleId);
       this.uninstalledModuleIds = Array.from(new Set([...this.uninstalledModuleIds, moduleId]));
-      this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
+      this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       this.save(STORAGE_KEYS.MODULES, this.modules);
       this.logAudit('MODULE_ZIP_UNINSTALLED', 'module', moduleId, `Module ${target.name} désinstallé et code supprimé de /modules/.`);
       return { success: true, message: data.message };
@@ -4939,14 +4954,33 @@ ${taxSummaryXml}
         if (Array.isArray(d.policeRegister)) {
           this.policeRegister = shouldMerge ? this.mergeById(d.policeRegister, this.policeRegister) : d.policeRegister;
         }
+        if (Array.isArray(d.posSalesHistory)) {
+          this.posSalesHistory = shouldMerge ? this.mergeById(d.posSalesHistory, this.posSalesHistory) : d.posSalesHistory;
+        }
+        if (Array.isArray(d.expenses)) {
+          this.expenses = shouldMerge ? this.mergeById(d.expenses, this.expenses) : d.expenses;
+        }
+        if (Array.isArray(d.stockMovements)) {
+          this.stockMovements = shouldMerge ? this.mergeById(d.stockMovements, this.stockMovements) : d.stockMovements;
+        }
         if (Array.isArray(d.auditLogs)) {
           this.auditLogs = shouldMerge ? this.mergeById(d.auditLogs, this.auditLogs) : d.auditLogs;
+        }
+        if (Array.isArray(d.uninstalledModuleIds)) {
+          this.uninstalledModuleIds = d.uninstalledModuleIds;
+          this.saveRaw(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
         }
         if (Array.isArray(d.modules) && d.modules.length > 0) this.modules = d.modules;
         this.ensureDefaultModules();
         this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
         if (d.shopInfo) this.shopInfo = d.shopInfo;
         if (d.tiimeConfig) this.tiimeConfig = d.tiimeConfig;
+        if (Array.isArray(d.zReportsHistory)) this.zReportsHistory = d.zReportsHistory;
+        if (Array.isArray(d.heldCarts)) this.heldCarts = d.heldCarts;
+        if (typeof d.lastClosingFloat === 'number' && !Number.isNaN(d.lastClosingFloat)) {
+          this.lastClosingFloat = d.lastClosingFloat;
+        }
+        if (Array.isArray(d.hookLogs)) this.hookLogs = d.hookLogs;
         if (d.zReport) {
           this.zReport = d.zReport;
           if (d.zReport.status === 'closed') {
@@ -4964,6 +4998,15 @@ ${taxSummaryXml}
           if (Array.isArray(d.catalogs.brands)) this.saveRaw('savio_catalog_brands', d.catalogs.brands);
           if (Array.isArray(d.catalogs.accessories)) this.saveRaw('savio_catalog_accessories', d.catalogs.accessories);
           if (d.catalogs.modelsByBrand) this.saveRaw('savio_catalog_models_by_brand', d.catalogs.modelsByBrand);
+          if (Array.isArray(d.catalogs.aestheticConditions)) {
+            this.saveRaw('savio_catalog_aesthetic_conditions', d.catalogs.aestheticConditions);
+          }
+          if (Array.isArray(d.catalogs.stockCategoriesAtelier)) {
+            this.saveRaw('savio_stock_categories_hierarchy_atelier', d.catalogs.stockCategoriesAtelier);
+          }
+          if (Array.isArray(d.catalogs.stockCategoriesBoutique)) {
+            this.saveRaw('savio_stock_categories_hierarchy_boutique', d.catalogs.stockCategoriesBoutique);
+          }
         }
 
         if (this.users.length > 0 && (!this.currentUser?.id || !this.users.some((u) => u.id === this.currentUser.id))) {
@@ -5017,17 +5060,28 @@ ${taxSummaryXml}
             interventions: this.interventions,
             warranties: this.warranties,
             policeRegister: this.policeRegister,
+            posSalesHistory: this.posSalesHistory,
+            expenses: this.expenses,
+            stockMovements: this.stockMovements,
             auditLogs: this.auditLogs,
             modules: this.modules,
+            uninstalledModuleIds: this.uninstalledModuleIds,
+            hookLogs: this.hookLogs,
             shopInfo: this.shopInfo,
             tiimeConfig: this.tiimeConfig,
             zReport: this.zReport,
+            zReportsHistory: this.zReportsHistory,
+            heldCarts: this.heldCarts,
+            lastClosingFloat: this.lastClosingFloat,
             catalogs: {
               deviceTaxonomy: this.getDeviceTaxonomy(),
               categories: this.getCategories(),
               brands: this.getBrands(),
               accessories: this.getAccessories(),
               modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
+              aestheticConditions: this.getAestheticConditions(),
+              stockCategoriesAtelier: this.getStockCategoryHierarchy('atelier'),
+              stockCategoriesBoutique: this.getStockCategoryHierarchy('boutique'),
             },
           }),
         });
@@ -5373,16 +5427,133 @@ ${taxSummaryXml}
         ],
       },
       {
+        name: `${prefix}invoices`,
+        description: 'Factures clients, paiements, profils Factur-X et synchronisations comptables',
+        rowCount: this.invoices.length,
+        size: `${(this.invoices.length * 2.4 + 8).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_invoice', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'invoice_number', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}devis`,
+        description: 'Devis autonomes et chiffrages clients hors/avec dossier SAV',
+        rowCount: this.devisList.length,
+        size: `${(this.devisList.length * 2.1 + 6).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_devis', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'devis_number', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}credit_notes`,
+        description: 'Avoirs et notes de crédit comptables',
+        rowCount: this.creditNotes.length,
+        size: `${(this.creditNotes.length * 1.4 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_credit', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'credit_number', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}vouchers`,
+        description: 'Bons d\'achat et remises fidélité clients',
+        rowCount: this.vouchers.length,
+        size: `${(this.vouchers.length * 0.9 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_voucher', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'code', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}catalog_services`,
+        description: 'Catalogue des forfaits de réparation, diagnostics et main d\'œuvre',
+        rowCount: this.catalogServices.length,
+        size: `${(this.catalogServices.length * 1.1 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_service', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}agenda_events`,
+        description: 'Rendez-vous clients, planning techniciens et interventions planifiées',
+        rowCount: this.agendaEvents.length,
+        size: `${(this.agendaEvents.length * 0.9 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_event', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}interventions`,
+        description: 'Fiches d\'intervention à domicile ou sur site',
+        rowCount: this.interventions.length,
+        size: `${(this.interventions.length * 1.6 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_intervention', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'intervention_number', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}warranties`,
+        description: 'Suivi des garanties atelier, pièces et réparations',
+        rowCount: this.warranties.length,
+        size: `${(this.warranties.length * 1.0 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_warranty', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}police_register`,
+        description: 'Livre de police légal (rachats, reprises et dépôts-vente)',
+        rowCount: this.policeRegister.length,
+        size: `${(this.policeRegister.length * 1.5 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_entry', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'entry_number', type: 'INT(11)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
         name: `${prefix}pos_sales`,
         description: 'Journal des encaissements caisse boutique et clôtures Z journalières',
-        rowCount: this.zReport.salesCount,
-        size: '12.0 KB',
+        rowCount: this.posSalesHistory.length || this.zReport.salesCount,
+        size: `${(this.posSalesHistory.length * 1.3 + 8).toFixed(1)} KB`,
         columns: [
-          { name: 'id_sale', type: 'VARCHAR(32)', primaryKey: true },
-          { name: 'sale_number', type: 'VARCHAR(32)', nullable: false },
-          { name: 'date_add', type: 'DATETIME', nullable: false },
-          { name: 'payment_method', type: "ENUM('card','cash','transfer')", nullable: false },
+          { name: 'id_sale', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'sale_number', type: 'VARCHAR(64)', nullable: false },
+          { name: 'timestamp', type: 'VARCHAR(64)', nullable: false },
+          { name: 'payment_method', type: 'VARCHAR(32)', nullable: false },
           { name: 'total_ttc', type: 'DECIMAL(10,2)', nullable: false },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: true },
+        ],
+      },
+      {
+        name: `${prefix}expenses`,
+        description: 'Dépenses, achats fournisseurs et justificatifs comptables',
+        rowCount: this.expenses.length,
+        size: `${(this.expenses.length * 1.1 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_expense', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
+        ],
+      },
+      {
+        name: `${prefix}stock_movements`,
+        description: 'Historique des entrées, sorties et transferts de stock',
+        rowCount: this.stockMovements.length,
+        size: `${(this.stockMovements.length * 0.8 + 4).toFixed(1)} KB`,
+        columns: [
+          { name: 'id_movement', type: 'VARCHAR(64)', primaryKey: true },
+          { name: 'payload_json', type: 'LONGTEXT', nullable: false },
         ],
       },
       {
@@ -5427,6 +5598,59 @@ ${taxSummaryXml}
     ];
   }
 
+  private buildFullBackupSnapshot(extra: Record<string, any> = {}) {
+    const categories = this.getCategories();
+    const brands = this.getBrands();
+    const accessories = this.getAccessories();
+    const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
+
+    return {
+      version: '3.0.0-full-backup',
+      exportedAt: new Date().toISOString(),
+      shopInfo: this.shopInfo,
+      dbConfig: { ...this.dbConfig, password: '', connectionString: '' },
+      users: this.users.map(({ password: _pw, ...safeUser }) => safeUser),
+      clients: this.clients,
+      inventory: this.inventory,
+      catalogServices: this.catalogServices,
+      tickets: this.tickets,
+      invoices: this.invoices,
+      devisList: this.devisList,
+      creditNotes: this.creditNotes,
+      vouchers: this.vouchers,
+      agendaEvents: this.agendaEvents,
+      interventions: this.interventions,
+      warranties: this.warranties,
+      policeRegister: this.policeRegister,
+      posSalesHistory: this.posSalesHistory,
+      zReport: this.zReport,
+      zReportsHistory: this.zReportsHistory,
+      expenses: this.expenses,
+      stockMovements: this.stockMovements,
+      heldCarts: this.heldCarts,
+      lastClosingFloat: this.lastClosingFloat,
+      modules: this.modules,
+      uninstalledModuleIds: this.uninstalledModuleIds,
+      auditLogs: this.auditLogs,
+      tiimeConfig: this.tiimeConfig,
+      catalogs: {
+        deviceTaxonomy: this.getDeviceTaxonomy(),
+        categories,
+        brands,
+        accessories,
+        modelsByBrand,
+        aestheticConditions: this.getAestheticConditions(),
+        stockCategoriesAtelier: this.getStockCategoryHierarchy('atelier'),
+        stockCategoriesBoutique: this.getStockCategoryHierarchy('boutique'),
+      },
+      ...extra,
+    };
+  }
+
+  getPosSalesHistory(): POSSale[] {
+    return this.posSalesHistory;
+  }
+
   // --- Complete Disaster Recovery SQL & JSON Generator ---
   generateSqlDump(): string {
     const prefix = this.dbConfig.prefix || 'sav_';
@@ -5440,29 +5664,13 @@ ${taxSummaryXml}
     const categories = this.getCategories();
     const brands = this.getBrands();
     const accessories = this.getAccessories();
-    const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
 
-    // Create system snapshot package
-    const snapshotPayload = {
-      version: '2.5.0-full-backup',
+    // Create full system snapshot package (100% of data + settings)
+    const snapshotPayload = this.buildFullBackupSnapshot({
       generatedAt: dateStr,
       shop: this.shopInfo.name || 'Mon Atelier SAV',
-      dbConfig: this.dbConfig,
-      currentUser: this.currentUser,
-      clients: this.clients,
-      inventory: this.inventory,
-      tickets: this.tickets,
-      modules: this.modules,
-      zReport: this.zReport,
-      auditLogs: this.auditLogs,
-      tiimeConfig: this.tiimeConfig,
-      catalogs: {
-        categories,
-        brands,
-        accessories,
-        modelsByBrand,
-      },
-    };
+    });
+    const modelsByBrand = snapshotPayload.catalogs.modelsByBrand;
 
     // Safe base64 encoding with utf8 support
     let encodedSnapshot = '';
@@ -5814,28 +6022,12 @@ SET FOREIGN_KEY_CHECKS = 1;
       return batches.join('\n\n');
     };
 
-    // Snapshot payload for backup interoperability
-    const snapshotPayload = {
-      version: '2.5.0-savio-export',
+    // Snapshot payload for backup interoperability (100% of data + settings)
+    const snapshotPayload = this.buildFullBackupSnapshot({
       generatedAt: dateStr,
       targetHost: opts.targetHost,
-      dbConfig: { ...this.dbConfig, database: opts.databaseName, prefix },
-      currentUser: this.currentUser,
-      clients: this.clients,
-      inventory: this.inventory,
-      tickets: this.tickets,
-      modules: this.modules,
-      zReport: this.zReport,
-      auditLogs: this.auditLogs,
-      tiimeConfig: this.tiimeConfig,
-      catalogs: {
-        deviceTaxonomy: this.getDeviceTaxonomy(),
-        categories: this.getCategories(),
-        brands: this.getBrands(),
-        accessories: this.getAccessories(),
-        modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
-      },
-    };
+      dbConfig: { ...this.dbConfig, password: '', connectionString: '', database: opts.databaseName, prefix },
+    });
 
     let encodedSnapshot = '';
     try {
@@ -5893,18 +6085,22 @@ USE \`${opts.databaseName}\`;`);
 ) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
 
       const configRows: string[][] = [
-        [sqlVal('SAV_SHOP_NAME'), sqlVal('SAV.IO Atelier Électronique'), sqlVal(dateStr)],
-        [sqlVal('SAV_DEFAULT_TVA'), sqlVal('20.00'), sqlVal(dateStr)],
-        [sqlVal('SAV_INTAKE_FEE_DEFAULT'), sqlVal('20.00'), sqlVal(dateStr)],
-        [sqlVal('SAV_DEPOSIT_PAID_DEFAULT'), sqlVal('0.00'), sqlVal(dateStr)],
-        [sqlVal('SAV_TIIME_ENABLED'), sqlVal('1'), sqlVal(dateStr)],
-        [sqlVal('SAV_TIIME_AUTO_SYNC'), sqlVal('1'), sqlVal(dateStr)],
+        [sqlVal('SAV_SHOP_NAME'), sqlVal(this.shopInfo.name || 'SAV.IO Atelier Électronique'), sqlVal(dateStr)],
+        [sqlVal('SAV_SHOP_INFO_JSON'), sqlVal(JSON.stringify(this.shopInfo)), sqlVal(dateStr)],
+        [sqlVal('SAV_TIIME_CONFIG_JSON'), sqlVal(JSON.stringify(this.tiimeConfig)), sqlVal(dateStr)],
+        [sqlVal('SAV_Z_REPORT_JSON'), sqlVal(JSON.stringify(this.zReport)), sqlVal(dateStr)],
+        [sqlVal('SAV_Z_REPORTS_HISTORY_JSON'), sqlVal(JSON.stringify(this.zReportsHistory)), sqlVal(dateStr)],
+        [sqlVal('SAV_CATALOGS_JSON'), sqlVal(JSON.stringify(snapshotPayload.catalogs)), sqlVal(dateStr)],
+        [sqlVal('SAV_POS_HELD_CARTS_JSON'), sqlVal(JSON.stringify(this.heldCarts)), sqlVal(dateStr)],
+        [sqlVal('SAV_POS_LAST_CLOSING_FLOAT'), sqlVal(String(this.lastClosingFloat ?? 0)), sqlVal(dateStr)],
+        [sqlVal('SAV_UNINSTALLED_MODULES_JSON'), sqlVal(JSON.stringify(this.uninstalledModuleIds)), sqlVal(dateStr)],
+        [sqlVal('SAV_DEFAULT_TVA'), sqlVal(String(this.shopInfo.defaultTvaRate ?? 20)), sqlVal(dateStr)],
         [sqlVal('SAV_NF525_STRICT'), sqlVal('1'), sqlVal(dateStr)],
         [sqlVal('SAV_TARGET_HOST'), sqlVal(opts.targetHost), sqlVal(dateStr)],
         [sqlVal('SAV_EXPORT_DATE'), sqlVal(dateStr), sqlVal(dateStr)],
       ];
       const inserts = formatBatch(`${prefix}configuration`, ['name', 'value', 'date_upd'], configRows);
-      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}configuration\`\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}configuration\`\n-- --------------------------------------------------------\n${dropSql}${createSql.replace('`value` TEXT DEFAULT NULL', '`value` LONGTEXT DEFAULT NULL').replace('`name` VARCHAR(64) NOT NULL', '`name` VARCHAR(128) NOT NULL')}\n\n${inserts}`);
     }
 
     // 2. Users
@@ -6224,6 +6420,51 @@ USE \`${opts.databaseName}\`;`);
       sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}modules\` (${this.modules.length} extensions)\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
     }
 
+    // 10. Commercial & Accounting Tables (Invoices, Devis, Credit Notes, Vouchers, Services, Agenda, Interventions, Warranties, Police, POS Sales, Expenses, Stock Movements)
+    const addPayloadTableDump = (tableShort: string, pkCol: string, list: any[], extra?: { col: string; getter: (x: any) => any }) => {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}${tableShort}\`;\n` : '';
+      const extraDef = extra ? `  \`${extra.col}\` VARCHAR(64) NOT NULL,\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}${tableShort}\` (\n  \`${pkCol}\` VARCHAR(64) NOT NULL,\n${extraDef}  \`payload_json\` LONGTEXT NOT NULL,\n  PRIMARY KEY (\`${pkCol}\`)\n) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+      const cols = extra ? [pkCol, extra.col, 'payload_json'] : [pkCol, 'payload_json'];
+      const rows = list.filter((x) => x?.id).map((x) =>
+        extra ? [sqlVal(x.id), sqlVal(String(extra.getter(x) || x.id)), sqlVal(JSON.stringify(x))] : [sqlVal(x.id), sqlVal(JSON.stringify(x))]
+      );
+      const inserts = formatBatch(`${prefix}${tableShort}`, cols, rows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}${tableShort}\` (${rows.length} enregistrements)\n-- --------------------------------------------------------\n${dropSql}${createSql}${inserts ? `\n\n${inserts}` : ''}`);
+    };
+
+    addPayloadTableDump('invoices', 'id_invoice', this.invoices, { col: 'invoice_number', getter: (i) => i.invoiceNumber });
+    addPayloadTableDump('devis', 'id_devis', this.devisList, { col: 'devis_number', getter: (d) => d.devisNumber });
+    addPayloadTableDump('credit_notes', 'id_credit', this.creditNotes, { col: 'credit_number', getter: (c) => c.creditNumber });
+    addPayloadTableDump('vouchers', 'id_voucher', this.vouchers, { col: 'code', getter: (v) => v.code });
+    addPayloadTableDump('catalog_services', 'id_service', this.catalogServices);
+    addPayloadTableDump('agenda_events', 'id_event', this.agendaEvents);
+    addPayloadTableDump('interventions', 'id_intervention', this.interventions, { col: 'intervention_number', getter: (i) => i.interventionNumber });
+    addPayloadTableDump('warranties', 'id_warranty', this.warranties);
+    addPayloadTableDump('police_register', 'id_entry', this.policeRegister, { col: 'entry_number', getter: (e) => String(e.entryNumber || 0) });
+    addPayloadTableDump('expenses', 'id_expense', this.expenses);
+    addPayloadTableDump('stock_movements', 'id_movement', this.stockMovements);
+
+    // POS Sales
+    {
+      const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}pos_sales\`;\n` : '';
+      const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}pos_sales\` (\n  \`id_sale\` VARCHAR(64) NOT NULL,\n  \`sale_number\` VARCHAR(64) NOT NULL,\n  \`timestamp\` VARCHAR(64) NOT NULL,\n  \`cashier_name\` VARCHAR(128) NOT NULL,\n  \`items_json\` LONGTEXT NOT NULL,\n  \`total_ht\` DECIMAL(10,2) NOT NULL,\n  \`total_tva\` DECIMAL(10,2) NOT NULL,\n  \`total_ttc\` DECIMAL(10,2) NOT NULL,\n  \`payment_method\` VARCHAR(32) NOT NULL,\n  \`payload_json\` LONGTEXT DEFAULT NULL,\n  PRIMARY KEY (\`id_sale\`)\n) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
+      const posRows = this.posSalesHistory.filter((s) => s?.id).map((s) => [
+        sqlVal(s.id),
+        sqlVal(s.saleNumber),
+        sqlVal(s.timestamp),
+        sqlVal(s.cashierName),
+        sqlVal(JSON.stringify(s.items || [])),
+        sqlVal(s.totalHT),
+        sqlVal(s.totalTVA),
+        sqlVal(s.totalTTC),
+        sqlVal(s.paymentMethod),
+        sqlVal(JSON.stringify(s)),
+      ]);
+      const inserts = formatBatch(`${prefix}pos_sales`, ['id_sale', 'sale_number', 'timestamp', 'cashier_name', 'items_json', 'total_ht', 'total_tva', 'total_ttc', 'payment_method', 'payload_json'], posRows);
+      sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}pos_sales\` (${posRows.length} ventes caisse)\n-- --------------------------------------------------------\n${dropSql}${createSql}${inserts ? `\n\n${inserts}` : ''}`);
+    }
+
     // Final Commit & Foreign Key Checks restoration
     sections.push(`COMMIT;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -6234,31 +6475,9 @@ SET FOREIGN_KEY_CHECKS = 1;
 
     return sections.join('\n\n');
   }
+
   exportFullJSONBackup(): string {
-    return JSON.stringify(
-      {
-        version: '2.5.0-savio-backup',
-        exportedAt: new Date().toISOString(),
-        dbConfig: this.dbConfig,
-        currentUser: this.currentUser,
-        clients: this.clients,
-        inventory: this.inventory,
-        tickets: this.tickets,
-        modules: this.modules,
-        zReport: this.zReport,
-        auditLogs: this.auditLogs,
-        tiimeConfig: this.tiimeConfig,
-        catalogs: {
-          deviceTaxonomy: this.getDeviceTaxonomy(),
-          categories: this.getCategories(),
-          brands: this.getBrands(),
-          accessories: this.getAccessories(),
-          modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
-        },
-      },
-      null,
-      2
-    );
+    return JSON.stringify(this.buildFullBackupSnapshot(), null, 2);
   }
 
   // Universal Restore Engine: accepts .sql dump or .json backup file
@@ -6300,76 +6519,90 @@ SET FOREIGN_KEY_CHECKS = 1;
         }
       }
 
-      // 3. If payload found, apply full state
+      // 3. If payload found, apply full state (100% of entities & settings)
       if (payload) {
-        if (Array.isArray(payload.clients)) {
-          this.clients = payload.clients;
-          this.save(STORAGE_KEYS.CLIENTS, this.clients);
+        if (payload.shopInfo) {
+          this.shopInfo = { ...this.shopInfo, ...payload.shopInfo };
         }
-        if (Array.isArray(payload.inventory)) {
-          this.inventory = payload.inventory;
-          this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+        if (Array.isArray(payload.users) && payload.users.length > 0) {
+          this.users = payload.users;
         }
-        if (Array.isArray(payload.tickets)) {
-          this.tickets = payload.tickets;
-          this.save(STORAGE_KEYS.TICKETS, this.tickets);
-        }
-        if (Array.isArray(payload.invoices)) {
-          this.invoices = payload.invoices;
-          this.save(STORAGE_KEYS.INVOICES, this.invoices);
-        }
-        this.migrateLegacyTicketInvoices();
-        if (Array.isArray(payload.modules)) {
-          this.modules = payload.modules;
-          this.save(STORAGE_KEYS.MODULES, this.modules);
-        }
-        if (payload.zReport) {
-          this.zReport = payload.zReport;
-          this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
-        }
-        if (Array.isArray(payload.auditLogs)) {
-          this.auditLogs = payload.auditLogs;
-          this.save(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
-        }
-        if (payload.tiimeConfig) {
-          this.tiimeConfig = payload.tiimeConfig;
-          this.save(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
-        }
+        if (Array.isArray(payload.clients)) this.clients = payload.clients;
+        if (Array.isArray(payload.inventory)) this.inventory = payload.inventory;
+        if (Array.isArray(payload.catalogServices)) this.catalogServices = payload.catalogServices;
+        if (Array.isArray(payload.tickets)) this.tickets = payload.tickets;
+        if (Array.isArray(payload.invoices)) this.invoices = payload.invoices;
+        if (Array.isArray(payload.devisList)) this.devisList = payload.devisList;
+        if (Array.isArray(payload.creditNotes)) this.creditNotes = payload.creditNotes;
+        if (Array.isArray(payload.vouchers)) this.vouchers = payload.vouchers;
+        if (Array.isArray(payload.agendaEvents)) this.agendaEvents = payload.agendaEvents;
+        if (Array.isArray(payload.interventions)) this.interventions = payload.interventions;
+        if (Array.isArray(payload.warranties)) this.warranties = payload.warranties;
+        if (Array.isArray(payload.policeRegister)) this.policeRegister = payload.policeRegister;
+        if (Array.isArray(payload.posSalesHistory)) this.posSalesHistory = payload.posSalesHistory;
+        if (Array.isArray(payload.expenses)) this.expenses = payload.expenses;
+        if (Array.isArray(payload.stockMovements)) this.stockMovements = payload.stockMovements;
+        if (Array.isArray(payload.heldCarts)) this.heldCarts = payload.heldCarts;
+        if (typeof payload.lastClosingFloat === 'number') this.lastClosingFloat = payload.lastClosingFloat;
+        if (Array.isArray(payload.uninstalledModuleIds)) this.uninstalledModuleIds = payload.uninstalledModuleIds;
+        this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
+        if (Array.isArray(payload.modules)) this.modules = payload.modules;
+        if (payload.zReport) this.zReport = payload.zReport;
+        if (Array.isArray(payload.zReportsHistory)) this.zReportsHistory = payload.zReportsHistory;
+        if (Array.isArray(payload.auditLogs)) this.auditLogs = payload.auditLogs;
+        if (payload.tiimeConfig) this.tiimeConfig = payload.tiimeConfig;
         if (payload.dbConfig) {
-          this.dbConfig = { ...this.dbConfig, ...payload.dbConfig, password: '', connectionString: '', isConnected: true };
-          this.save(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
+          this.dbConfig = {
+            ...this.dbConfig,
+            ...payload.dbConfig,
+            password: '',
+            connectionString: '',
+            isConnected: this.dbConfig.isConnected,
+          };
         }
         if (payload.catalogs) {
           if (Array.isArray(payload.catalogs.deviceTaxonomy)) {
             this.saveDeviceTaxonomy(payload.catalogs.deviceTaxonomy);
           }
           if (Array.isArray(payload.catalogs.categories)) {
-            this.save('savio_catalog_categories', payload.catalogs.categories);
+            this.saveRaw('savio_catalog_categories', payload.catalogs.categories);
           }
           if (Array.isArray(payload.catalogs.brands)) {
-            this.save('savio_catalog_brands', payload.catalogs.brands);
+            this.saveRaw('savio_catalog_brands', payload.catalogs.brands);
           }
           if (Array.isArray(payload.catalogs.accessories)) {
-            this.save('savio_catalog_accessories', payload.catalogs.accessories);
+            this.saveRaw('savio_catalog_accessories', payload.catalogs.accessories);
           }
           if (payload.catalogs.modelsByBrand) {
-            this.save('savio_catalog_models_by_brand', payload.catalogs.modelsByBrand);
+            this.saveRaw('savio_catalog_models_by_brand', payload.catalogs.modelsByBrand);
+          }
+          if (Array.isArray(payload.catalogs.aestheticConditions)) {
+            this.saveRaw('savio_catalog_aesthetic_conditions', payload.catalogs.aestheticConditions);
+          }
+          if (Array.isArray(payload.catalogs.stockCategoriesAtelier)) {
+            this.saveRaw('savio_stock_categories_hierarchy_atelier', payload.catalogs.stockCategoriesAtelier);
+          }
+          if (Array.isArray(payload.catalogs.stockCategoriesBoutique)) {
+            this.saveRaw('savio_stock_categories_hierarchy_boutique', payload.catalogs.stockCategoriesBoutique);
           }
         }
 
         this.installed = true;
-        this.save(STORAGE_KEYS.INSTALLED, true);
+        this.persistAllLocal();
+        if (this.dbConfig.isConnected) {
+          this.scheduleSyncToDatabase(50);
+        }
 
         this.logAudit(
           'RESTAURATION_COMPLETE_BASE_DONNEES',
           'rgpd',
           this.currentUser.id,
-          `Restauration complète effectuée depuis une sauvegarde. Données restaurées : ${this.tickets.length} tickets, ${this.clients.length} clients, ${this.inventory.length} pièces de stock.`
+          `Restauration complète effectuée (${this.tickets.length} tickets, ${this.clients.length} clients, ${this.invoices.length} factures, ${this.devisList.length} devis, ${this.inventory.length} articles).`
         );
 
         return {
           success: true,
-          message: `Restauration complète réussie ! Base de données remise à l'état exact.`,
+          message: `Restauration complète réussie (${this.clients.length} clients, ${this.tickets.length} tickets, ${this.invoices.length} factures, ${this.devisList.length} devis, paramètres entreprise inclus).`,
           stats: {
             clients: this.clients.length,
             tickets: this.tickets.length,
@@ -7058,15 +7291,188 @@ SET FOREIGN_KEY_CHECKS = 1;
     this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
   }
 
-  async searchFrenchCompanies(query: string): Promise<CompanyLookupResult[]> {
+  async searchFrenchCompanies(query: string, signal?: AbortSignal): Promise<CompanyLookupResult[]> {
     const clean = query.trim();
-    if (clean.length < 2) return [];
-    const res = await fetch(`/api/v1/companies/search?q=${encodeURIComponent(clean)}`);
-    const data = await res.json().catch(() => ({ success: false, results: [] }));
-    if (!res.ok || !data?.success) {
-      throw new Error(data?.message || 'Impossible de contacter l\'annuaire des entreprises.');
+    const digitsOnly = clean.replace(/\s+/g, '');
+    const effective = /^\d{9,14}$/.test(digitsOnly) ? digitsOnly : clean;
+    if (effective.length < 2) return [];
+
+    const cacheKey = effective.toLowerCase();
+    const cached = this.companyLookupCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      return cached.results;
     }
-    return Array.isArray(data.results) ? data.results : [];
+
+    const toProperFr = (raw: unknown): string => {
+      const str = String(raw || '').trim();
+      if (!str) return '';
+      return str
+        .toLowerCase()
+        .split(' ')
+        .map((word) =>
+          word
+            ? word
+                .split('-')
+                .map((part) => {
+                  if (!part) return '';
+                  const aposIdx = part.indexOf("'");
+                  if (aposIdx > 0 && aposIdx < part.length - 1) {
+                    return part.slice(0, aposIdx + 1) + part.charAt(aposIdx + 1).toUpperCase() + part.slice(aposIdx + 2);
+                  }
+                  return part.charAt(0).toUpperCase() + part.slice(1);
+                })
+                .join('-')
+            : ''
+        )
+        .join(' ');
+    };
+
+    const LEGAL_FORMS: Record<string, string> = {
+      '1000': 'Entrepreneur individuel / Auto-entrepreneur',
+      '5410': 'SARL',
+      '5498': 'EURL',
+      '5499': 'SARL',
+      '5599': 'SA',
+      '5710': 'SAS',
+      '5720': 'SASU',
+      '5202': 'SNC',
+      '5308': 'SCS',
+      '6540': 'SCI',
+      '9220': 'Association loi 1901',
+      '9221': "Association reconnue d'utilité publique",
+    };
+
+    const computeTva = (siren: string): string => {
+      const s = siren.replace(/\D/g, '');
+      if (s.length !== 9) return '';
+      const num = Number(s);
+      if (!Number.isFinite(num)) return '';
+      const key = (12 + 3 * (num % 97)) % 97;
+      return `FR${String(key).padStart(2, '0')}${s}`;
+    };
+
+    const mapUpstreamPayload = (payload: any): CompanyLookupResult[] => {
+      const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+      return rawResults.map((r: any) => {
+        const matchedEtab =
+          Array.isArray(r.matching_etablissements) && r.matching_etablissements.length > 0
+            ? r.matching_etablissements[0]
+            : null;
+        const etab = matchedEtab || r.siege || {};
+        const siren = String(r.siren || '').trim();
+        const siret = String(etab.siret || r.siege?.siret || '').trim();
+        const postalCode = String(etab.code_postal || '').trim();
+        const city = toProperFr(etab.libelle_commune || '');
+
+        const streetParts = [etab.numero_voie, etab.indice_repetition, etab.type_voie, etab.libelle_voie]
+          .filter(Boolean)
+          .map((v: any) => String(v).trim())
+          .join(' ');
+
+        let streetAddress = toProperFr(streetParts);
+        if (!streetAddress && etab.adresse) {
+          let fallback = String(etab.adresse).trim();
+          if (postalCode) {
+            const cpIdx = fallback.indexOf(postalCode);
+            if (cpIdx > 0) fallback = fallback.slice(0, cpIdx).trim();
+          }
+          streetAddress = toProperFr(fallback);
+        }
+
+        const addressComplement = toProperFr(etab.complement_adresse || '');
+        const commercialName = String(
+          etab.nom_commercial || (Array.isArray(etab.liste_enseignes) ? etab.liste_enseignes[0] : '') || ''
+        ).trim();
+        const legalName = String(r.nom_raison_sociale || r.nom_complet || '').trim();
+        const displayName =
+          commercialName && !legalName.toLowerCase().includes(commercialName.toLowerCase())
+            ? `${legalName} (${commercialName})`
+            : legalName || commercialName;
+
+        const natureCode = String(r.nature_juridique || '').trim();
+        const legalForm = LEGAL_FORMS[natureCode] || (natureCode ? `Forme ${natureCode}` : '');
+        const dirigeants = Array.isArray(r.dirigeants) ? r.dirigeants : [];
+        const physicalLeader = dirigeants.find((d: any) => d?.type_dirigeant === 'personne physique') || dirigeants[0];
+        const dirigeantFirstName = physicalLeader?.prenoms
+          ? toProperFr(String(physicalLeader.prenoms).split(/[,\s]+/)[0])
+          : '';
+        const dirigeantLastName = physicalLeader?.nom ? toProperFr(String(physicalLeader.nom)) : '';
+        const etatAdministratif = String(etab.etat_administratif || r.etat_administratif || 'A').trim();
+
+        return {
+          siren,
+          siret,
+          name: displayName,
+          commercialName: commercialName || legalName,
+          legalForm,
+          nafCode: String(r.activite_principale || etab.activite_principale || '').trim(),
+          address: streetAddress,
+          addressComplement,
+          postalCode,
+          city,
+          tvaIntracom: computeTva(siren),
+          dirigeantFirstName,
+          dirigeantLastName,
+          etatAdministratif,
+          active: etatAdministratif === 'A',
+        };
+      });
+    };
+
+    const cacheAndReturn = (list: CompanyLookupResult[]): CompanyLookupResult[] => {
+      if (this.companyLookupCache.size > 100) {
+        const oldest = this.companyLookupCache.keys().next().value;
+        if (oldest) this.companyLookupCache.delete(oldest);
+      }
+      this.companyLookupCache.set(cacheKey, { ts: Date.now(), results: list });
+      return list;
+    };
+
+    let serverMessage = '';
+    let shouldTryDirectBrowser = false;
+
+    try {
+      const res = await fetch(`/api/v1/companies/search?q=${encodeURIComponent(effective)}`, { signal });
+      const data = await res.json().catch(() => ({ success: false, results: [] }));
+      if (res.ok && data?.success) {
+        return cacheAndReturn(Array.isArray(data.results) ? data.results : []);
+      }
+      serverMessage = data?.message || '';
+      shouldTryDirectBrowser = res.status === 429 || res.status >= 500;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      shouldTryDirectBrowser = true;
+    }
+
+    if (shouldTryDirectBrowser) {
+      const directUrl = `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(effective)}&per_page=8`;
+      let directRes = await fetch(directUrl, {
+        headers: { Accept: 'application/json' },
+        signal,
+      });
+
+      if (directRes.status === 429) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        directRes = await fetch(directUrl, {
+          headers: { Accept: 'application/json' },
+          signal,
+        });
+      }
+
+      if (directRes.ok) {
+        const payload = await directRes.json();
+        return cacheAndReturn(mapUpstreamPayload(payload));
+      }
+
+      if (directRes.status === 429) {
+        throw new Error("L'annuaire des entreprises est temporairement saturé (429). Veuillez patienter quelques secondes.");
+      }
+    }
+
+    throw new Error(serverMessage || "Impossible de contacter l'annuaire des entreprises.");
   }
 
   calculateTravelFee(

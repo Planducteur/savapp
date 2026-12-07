@@ -14,7 +14,7 @@ import {
   ShopPaymentMethod,
   PaymentMethodFamily,
 } from '../types';
-import { api } from '../services/api';
+import { api, computeFrTvaIntracom } from '../services/api';
 import { CompanySearchBox } from './CompanySearchBox';
 import { PrintDocumentButton } from './common/PrintDocument';
 import {
@@ -70,6 +70,7 @@ const INITIAL_POS_CLIENT_FORM = {
   lastName: '',
   company: '',
   siret: '',
+  tvaIntracom: '',
   phone: '',
   secondaryPhone: '',
   email: '',
@@ -799,6 +800,10 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
       siret:
         newClientForm.clientType === 'professionnel'
           ? newClientForm.siret.trim() || undefined
+          : undefined,
+      tvaIntracom:
+        newClientForm.clientType === 'professionnel'
+          ? newClientForm.tvaIntracom.trim() || computeFrTvaIntracom(newClientForm.siret) || undefined
           : undefined,
       phone: newClientForm.phone.trim(),
       secondaryPhone: newClientForm.secondaryPhone.trim() || undefined,
@@ -3006,6 +3011,8 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                         ...prev,
                         company: company.commercialName || company.name || prev.company,
                         siret: company.siret || prev.siret,
+                        tvaIntracom:
+                          company.tvaIntracom || computeFrTvaIntracom(company.siret || prev.siret) || prev.tvaIntracom,
                         address: company.address || prev.address,
                         addressComplement: company.addressComplement || prev.addressComplement,
                         postalCode: company.postalCode || prev.postalCode,
@@ -3020,7 +3027,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     }}
                   />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <div className="sm:col-span-2">
                       <label className="block text-slate-600 mb-1">
                         Société / Raison sociale *
@@ -3042,8 +3049,29 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                         type="text"
                         placeholder="ex: 123 456 789 00012"
                         value={newClientForm.siret}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const autoTva = computeFrTvaIntracom(val);
+                          setNewClientForm((prev) => ({
+                            ...prev,
+                            siret: val,
+                            tvaIntracom:
+                              !prev.tvaIntracom || prev.tvaIntracom === computeFrTvaIntracom(prev.siret)
+                                ? autoTva
+                                : prev.tvaIntracom,
+                          }));
+                        }}
+                        className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 mb-1">N° TVA Intracom</label>
+                      <input
+                        type="text"
+                        placeholder="ex: FR12345678901"
+                        value={newClientForm.tvaIntracom}
                         onChange={(e) =>
-                          setNewClientForm({ ...newClientForm, siret: e.target.value })
+                          setNewClientForm({ ...newClientForm, tvaIntracom: e.target.value })
                         }
                         className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                       />

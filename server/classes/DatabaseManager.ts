@@ -492,6 +492,8 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `${p}warranties`,
     `${p}police_register`,
     `${p}pos_sales`,
+    `${p}expenses`,
+    `${p}stock_movements`,
     `${p}audit_trail_nf525`,
     `${p}modules`,
   ];
@@ -512,7 +514,9 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `CREATE TABLE IF NOT EXISTS "${p}interventions" ("id_intervention" VARCHAR(64) PRIMARY KEY, "intervention_number" VARCHAR(64) NOT NULL, "payload_json" TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}warranties" ("id_warranty" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}police_register" ("id_entry" VARCHAR(64) PRIMARY KEY, "entry_number" INTEGER NOT NULL DEFAULT 0, "payload_json" TEXT NOT NULL)`,
-      `CREATE TABLE IF NOT EXISTS "${p}pos_sales" ("id_sale" VARCHAR(64) PRIMARY KEY, "sale_number" VARCHAR(64) NOT NULL, "timestamp" VARCHAR(64) NOT NULL, "cashier_name" VARCHAR(128) NOT NULL, "items_json" TEXT NOT NULL, "total_ht" NUMERIC(10,2) NOT NULL, "total_tva" NUMERIC(10,2) NOT NULL, "total_ttc" NUMERIC(10,2) NOT NULL, "payment_method" VARCHAR(32) NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}pos_sales" ("id_sale" VARCHAR(64) PRIMARY KEY, "sale_number" VARCHAR(64) NOT NULL, "timestamp" VARCHAR(64) NOT NULL, "cashier_name" VARCHAR(128) NOT NULL, "items_json" TEXT NOT NULL, "total_ht" NUMERIC(10,2) NOT NULL, "total_tva" NUMERIC(10,2) NOT NULL, "total_ttc" NUMERIC(10,2) NOT NULL, "payment_method" VARCHAR(32) NOT NULL, "payload_json" TEXT DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}expenses" ("id_expense" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}stock_movements" ("id_movement" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}audit_trail_nf525" ("id_log" VARCHAR(96) PRIMARY KEY, "timestamp" VARCHAR(64) NOT NULL, "user_id" VARCHAR(64) NOT NULL, "user_name" VARCHAR(128) NOT NULL, "action" VARCHAR(96) NOT NULL, "entity_type" VARCHAR(32) NOT NULL, "entity_id" VARCHAR(96) NOT NULL, "details" TEXT NOT NULL, "integrity_hash" VARCHAR(191) NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}modules" ("id_module" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
     ];
@@ -546,6 +550,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "compatibility_json" TEXT DEFAULT NULL`,
       `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "warranty_months" INTEGER DEFAULT NULL`,
       `ALTER TABLE "${p}inventory" ADD COLUMN IF NOT EXISTS "warranty_terms" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}pos_sales" ADD COLUMN IF NOT EXISTS "payload_json" TEXT DEFAULT NULL`,
     ];
     for (const sql of pgAlters) await safeAlterColumn(db, sql);
     return tableNames;
@@ -566,7 +571,9 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `CREATE TABLE IF NOT EXISTS \`${p}interventions\` (\`id_intervention\` VARCHAR(64) NOT NULL, \`intervention_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_intervention\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}warranties\` (\`id_warranty\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_warranty\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}police_register\` (\`id_entry\` VARCHAR(64) NOT NULL, \`entry_number\` INT(11) NOT NULL DEFAULT 0, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_entry\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}pos_sales\` (\`id_sale\` VARCHAR(64) NOT NULL, \`sale_number\` VARCHAR(64) NOT NULL, \`timestamp\` VARCHAR(64) NOT NULL, \`cashier_name\` VARCHAR(128) NOT NULL, \`items_json\` LONGTEXT NOT NULL, \`total_ht\` DECIMAL(10,2) NOT NULL, \`total_tva\` DECIMAL(10,2) NOT NULL, \`total_ttc\` DECIMAL(10,2) NOT NULL, \`payment_method\` VARCHAR(32) NOT NULL, PRIMARY KEY (\`id_sale\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}pos_sales\` (\`id_sale\` VARCHAR(64) NOT NULL, \`sale_number\` VARCHAR(64) NOT NULL, \`timestamp\` VARCHAR(64) NOT NULL, \`cashier_name\` VARCHAR(128) NOT NULL, \`items_json\` LONGTEXT NOT NULL, \`total_ht\` DECIMAL(10,2) NOT NULL, \`total_tva\` DECIMAL(10,2) NOT NULL, \`total_ttc\` DECIMAL(10,2) NOT NULL, \`payment_method\` VARCHAR(32) NOT NULL, \`payload_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_sale\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}expenses\` (\`id_expense\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_expense\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}stock_movements\` (\`id_movement\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_movement\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}audit_trail_nf525\` (\`id_log\` VARCHAR(96) NOT NULL, \`timestamp\` VARCHAR(64) NOT NULL, \`user_id\` VARCHAR(64) NOT NULL, \`user_name\` VARCHAR(128) NOT NULL, \`action\` VARCHAR(96) NOT NULL, \`entity_type\` VARCHAR(32) NOT NULL, \`entity_id\` VARCHAR(96) NOT NULL, \`details\` TEXT NOT NULL, \`integrity_hash\` VARCHAR(191) NOT NULL, PRIMARY KEY (\`id_log\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}modules\` (\`id_module\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_module\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
@@ -601,6 +608,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`compatibility_json\` LONGTEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_months\` INT(11) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_terms\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` ADD COLUMN \`payload_json\` LONGTEXT DEFAULT NULL`,
   ];
   for (const sql of mysqlAlters) await safeAlterColumn(db, sql);
 
@@ -761,7 +769,26 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
   const interventions = await pullPayloadTable('interventions');
   const warranties = await pullPayloadTable('warranties');
   const policeRegister = await pullPayloadTable('police_register');
+  const expenses = await pullPayloadTable('expenses');
+  const stockMovements = await pullPayloadTable('stock_movements');
   const modules = await pullPayloadTable('modules');
+
+  const posRows = await db.query(`SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`);
+  const posSalesHistory = posRows.map((s) => {
+    const parsed = safeJsonParse<any>(s.payload_json, null);
+    if (parsed && parsed.id) return parsed;
+    return {
+      id: s.id_sale,
+      saleNumber: s.sale_number,
+      timestamp: s.timestamp,
+      cashierName: s.cashier_name,
+      items: safeJsonParse(s.items_json, []),
+      totalHT: Number(s.total_ht || 0),
+      totalTVA: Number(s.total_tva || 0),
+      totalTTC: Number(s.total_ttc || 0),
+      paymentMethod: s.payment_method || 'card',
+    };
+  });
 
   const auditRows = await db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`);
   const auditLogs = auditRows.map((a) => ({
@@ -790,11 +817,22 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     interventions,
     warranties,
     policeRegister,
+    posSalesHistory,
+    expenses,
+    stockMovements,
     auditLogs,
     modules,
     shopInfo: safeJsonParse(configMap['SAV_SHOP_INFO_JSON'], null),
     tiimeConfig: safeJsonParse(configMap['SAV_TIIME_CONFIG_JSON'], null),
     zReport: safeJsonParse(configMap['SAV_Z_REPORT_JSON'], null),
+    zReportsHistory: safeJsonParse(configMap['SAV_Z_REPORTS_HISTORY_JSON'], null),
+    heldCarts: safeJsonParse(configMap['SAV_POS_HELD_CARTS_JSON'], null),
+    lastClosingFloat:
+      configMap['SAV_POS_LAST_CLOSING_FLOAT'] !== undefined
+        ? Number(configMap['SAV_POS_LAST_CLOSING_FLOAT'])
+        : null,
+    uninstalledModuleIds: safeJsonParse(configMap['SAV_UNINSTALLED_MODULES_JSON'], null),
+    hookLogs: safeJsonParse(configMap['SAV_HOOK_LOGS_JSON'], null),
     catalogs: safeJsonParse(configMap['SAV_CATALOGS_JSON'], null),
   };
 }
@@ -877,6 +915,15 @@ export async function upsertConfigEntry(db: DbAdapter, prefix: string, name: str
       [name, value]
     );
   }
+}
+
+export async function readConfigEntry(db: DbAdapter, prefix: string, name: string): Promise<string | null> {
+  const p = validatePrefix(prefix);
+  const rows = await db.query(
+    `SELECT ${qId(db.engine, 'value')} FROM ${qId(db.engine, `${p}configuration`)} WHERE ${qId(db.engine, 'name')} = ${ph(db.engine, 1)} LIMIT 1`,
+    [name]
+  );
+  return rows[0]?.value ?? null;
 }
 
 export async function upsertClientRecord(db: DbAdapter, prefix: string, c: any) {
@@ -1007,6 +1054,21 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
     }
     if (state.tiimeConfig) await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(state.tiimeConfig));
     if (state.zReport) await upsertConfigEntry(db, p, 'SAV_Z_REPORT_JSON', JSON.stringify(state.zReport));
+    if (Array.isArray(state.zReportsHistory)) {
+      await upsertConfigEntry(db, p, 'SAV_Z_REPORTS_HISTORY_JSON', JSON.stringify(state.zReportsHistory));
+    }
+    if (Array.isArray(state.heldCarts)) {
+      await upsertConfigEntry(db, p, 'SAV_POS_HELD_CARTS_JSON', JSON.stringify(state.heldCarts));
+    }
+    if (typeof state.lastClosingFloat === 'number') {
+      await upsertConfigEntry(db, p, 'SAV_POS_LAST_CLOSING_FLOAT', String(state.lastClosingFloat));
+    }
+    if (Array.isArray(state.uninstalledModuleIds)) {
+      await upsertConfigEntry(db, p, 'SAV_UNINSTALLED_MODULES_JSON', JSON.stringify(state.uninstalledModuleIds));
+    }
+    if (Array.isArray(state.hookLogs)) {
+      await upsertConfigEntry(db, p, 'SAV_HOOK_LOGS_JSON', JSON.stringify(state.hookLogs.slice(0, 200)));
+    }
     if (state.catalogs) await upsertConfigEntry(db, p, 'SAV_CATALOGS_JSON', JSON.stringify(state.catalogs));
 
     if (Array.isArray(state.users)) {
@@ -1227,7 +1289,49 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
       name: 'entry_number',
       getter: (e) => Number(e.entryNumber || 0),
     });
+    await syncPayloadTable('expenses', 'id_expense', state.expenses);
+    await syncPayloadTable('stock_movements', 'id_movement', state.stockMovements);
     await syncPayloadTable('modules', 'id_module', state.modules);
+
+    if (Array.isArray(state.posSalesHistory)) {
+      for (const s of state.posSalesHistory) {
+        if (!s?.id) continue;
+        const saleParams = [
+          String(s.id).slice(0, 64),
+          String(s.saleNumber || s.id).slice(0, 64),
+          String(s.timestamp || new Date().toISOString()).slice(0, 64),
+          String(s.cashierName || '').slice(0, 128),
+          JSON.stringify(s.items || []),
+          Number(s.totalHT || 0),
+          Number(s.totalTVA || 0),
+          Number(s.totalTTC || 0),
+          String(s.paymentMethod || 'card').slice(0, 32),
+          JSON.stringify(s),
+        ];
+        if (isPg) {
+          await db.query(
+            `INSERT INTO "${p}pos_sales" ("id_sale", "sale_number", "timestamp", "cashier_name", "items_json", "total_ht", "total_tva", "total_ttc", "payment_method", "payload_json")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT ("id_sale") DO UPDATE SET
+               "sale_number" = EXCLUDED."sale_number", "timestamp" = EXCLUDED."timestamp", "cashier_name" = EXCLUDED."cashier_name",
+               "items_json" = EXCLUDED."items_json", "total_ht" = EXCLUDED."total_ht", "total_tva" = EXCLUDED."total_tva",
+               "total_ttc" = EXCLUDED."total_ttc", "payment_method" = EXCLUDED."payment_method", "payload_json" = EXCLUDED."payload_json"`,
+            saleParams
+          );
+        } else {
+          await db.query(
+            `INSERT INTO \`${p}pos_sales\` (\`id_sale\`, \`sale_number\`, \`timestamp\`, \`cashier_name\`, \`items_json\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`payment_method\`, \`payload_json\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               \`sale_number\` = VALUES(\`sale_number\`), \`timestamp\` = VALUES(\`timestamp\`), \`cashier_name\` = VALUES(\`cashier_name\`),
+               \`items_json\` = VALUES(\`items_json\`), \`total_ht\` = VALUES(\`total_ht\`), \`total_tva\` = VALUES(\`total_tva\`),
+               \`total_ttc\` = VALUES(\`total_ttc\`), \`payment_method\` = VALUES(\`payment_method\`), \`payload_json\` = VALUES(\`payload_json\`)`,
+            saleParams
+          );
+        }
+      }
+      await deleteMissingIds(db, `${p}pos_sales`, 'id_sale', state.posSalesHistory.map((s: any) => s.id).filter(Boolean));
+    }
 
     if (Array.isArray(state.auditLogs)) {
       for (const a of state.auditLogs) {
@@ -1282,6 +1386,9 @@ export async function getDbTableCounts(db: DbAdapter, prefix: string): Promise<R
     'interventions',
     'warranties',
     'police_register',
+    'pos_sales',
+    'expenses',
+    'stock_movements',
     'audit_trail_nf525',
     'modules',
   ];

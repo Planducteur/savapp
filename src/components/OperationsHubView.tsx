@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   User,
   Invoice,
@@ -18,13 +18,14 @@ import {
   SAVTicket,
   Client,
 } from '../types';
-import { api } from '../services/api';
+import { api, computeFrTvaIntracom } from '../services/api';
 import { PrintDocumentButton } from './common/PrintDocument';
 import {
   ClientSearchAndQuickCreate,
   ClientSearchAndQuickCreateHandle,
   getClientDisplayLabel,
 } from './common/ClientSearchAndQuickCreate';
+import { SendDocumentEmailModal } from './common/SendDocumentEmailModal';
 import {
   FileText,
   FileSignature,
@@ -57,6 +58,7 @@ import {
   User as UserIcon,
   Navigation,
   Loader2,
+  Mail,
 } from 'lucide-react';
 
 interface OperationsHubViewProps {
@@ -101,6 +103,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   // Modals state
   const [selectedInvoiceForPrint, setSelectedInvoiceForPrint] = useState<Invoice | null>(null);
   const [selectedDevisForPrint, setSelectedDevisForPrint] = useState<StandaloneDevis | null>(null);
+  const [emailTarget, setEmailTarget] = useState<
+    { type: 'invoice'; invoice: Invoice } | { type: 'devis'; devis: StandaloneDevis } | null
+  >(null);
   const [selectedCreditNoteForPrint, setSelectedCreditNoteForPrint] = useState<CreditNote | null>(null);
   const [selectedVoucherForPrint, setSelectedVoucherForPrint] = useState<Voucher | null>(null);
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
@@ -137,33 +142,56 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const [invoiceSourceMode, setInvoiceSourceMode] = useState<'direct' | 'ticket'>('direct');
   const [selectedTicketIdForInvoice, setSelectedTicketIdForInvoice] = useState('');
   const [selectedClientIdForInvoice, setSelectedClientIdForInvoice] = useState('');
+  const [invoiceSelectedClient, setInvoiceSelectedClient] = useState<Client | null>(null);
+  const invoiceClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
+  const [showInvoiceXmlPreview, setShowInvoiceXmlPreview] = useState(false);
 
-  const [invoiceForm, setInvoiceForm] = useState({
-    clientName: '',
-    clientEmail: '',
-    clientPhone: '',
-    clientAddress: '',
-    buyerSiret: '',
+  const createDefaultInvoiceForm = () => ({
+    paymentDelayDays: 30,
     deliveryAddress: '',
     operationCategory: 'services' as OperationCategory,
     vatOnDebits: false,
-    description: '',
-    amountHT: 50,
-    tvaRate: 20,
+    items: [
+      {
+        id: `line_${Date.now()}`,
+        description: '',
+        quantity: 1,
+        unitPriceHT: 0,
+        tvaRate: 20,
+      },
+    ],
+    depositPaid: 0,
+    notes: '',
     paymentMethod: 'card' as Invoice['paymentMethod'],
     paymentStatus: 'paid' as Invoice['paymentStatus'],
   });
 
-  const [devisForm, setDevisForm] = useState({
+  const [invoiceForm, setInvoiceForm] = useState(createDefaultInvoiceForm);
+
+  const [devisSelectedClient, setDevisSelectedClient] = useState<Client | null>(null);
+  const devisClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
+
+  const createDefaultDevisForm = () => ({
+    validDays: 30,
+    clientId: '',
     clientName: '',
     clientEmail: '',
     clientPhone: '',
     deviceDescription: '',
-    description: '',
-    amountHT: 80,
-    tvaRate: 20,
-    validDays: 30,
+    items: [
+      {
+        id: `dline_${Date.now()}`,
+        description: '',
+        quantity: 1,
+        unitPriceHT: 0,
+        tvaRate: 20,
+      },
+    ],
+    status: 'pending_signature' as StandaloneDevis['status'],
+    notes: '',
   });
+
+  const [devisForm, setDevisForm] = useState(createDefaultDevisForm);
 
   const [selectedPaidPrestationId, setSelectedPaidPrestationId] = useState<string>('');
   const [creditNoteForm, setCreditNoteForm] = useState({
@@ -208,8 +236,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       clientAddress: '',
       addressComplement: '',
       accessInfo: '',
-      postalCode: '75011',
-      city: 'Paris',
+      postalCode: '',
+      city: '',
       equipmentDescription: '',
       reportedIssue: '',
       scheduledDate: new Date().toISOString().slice(0, 10),
@@ -232,6 +260,17 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     source: 'route' | 'estimated';
     destinationLabel: string;
   } | null>(null);
+
+  useEffect(() => {
+    const addr = interventionForm.clientAddress.trim();
+    const city = interventionForm.city.trim();
+    if (addr.length >= 3 || city.length >= 2) {
+      const timer = setTimeout(() => {
+        void handleCalculateInterventionDistance();
+      }, 600);
+      return () => clearTimeout(timer);
+    }
+  }, [interventionForm.clientAddress, interventionForm.postalCode, interventionForm.city]);
 
   // State for transforming intervention to SAV Ticket
   const [interventionToConvert, setInterventionToConvert] = useState<OnSiteIntervention | null>(null);
@@ -285,6 +324,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const invoices = api.getInvoices();
   const savTickets = api.getTickets();
   const savClients = api.getClients();
+  const catalogServices = api.getCatalogServices();
+  const inventoryItems = api.getInventory();
   const uninvoicedTickets = savTickets.filter((t) => !api.getTicketInvoice(t) && !t.invoiceNumber);
   const devisList = api.getDevisList();
   const creditNotes = api.getCreditNotes();
@@ -392,63 +433,110 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   };
 
   // Handlers
+  const handleSelectInvoiceClient = (client: Client | null) => {
+    setInvoiceSelectedClient(client);
+    setSelectedClientIdForInvoice(client ? client.id : '');
+  };
+
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (invoiceSourceMode === 'ticket' && selectedTicketIdForInvoice) {
+      const selTicket = uninvoicedTickets.find((x) => x.id === selectedTicketIdForInvoice);
       const { invoice } = api.issueTicketInvoice(selectedTicketIdForInvoice, {
         paymentMethod: invoiceForm.paymentMethod,
         operationCategory: invoiceForm.operationCategory,
         vatOnDebits: invoiceForm.vatOnDebits,
-        buyerSiret: invoiceForm.buyerSiret.trim() || undefined,
+        buyerSiret: selTicket?.client.siret || undefined,
+        buyerTvaIntracom:
+          selTicket?.client.tvaIntracom || computeFrTvaIntracom(selTicket?.client.siret) || undefined,
         deliveryAddress: invoiceForm.deliveryAddress.trim() || undefined,
+        notes: invoiceForm.notes.trim() || undefined,
       });
       setShowNewInvoiceModal(false);
       setSelectedTicketIdForInvoice('');
+      setInvoiceForm(createDefaultInvoiceForm());
       onDataUpdated();
       setSelectedInvoiceForPrint(invoice);
       return;
     }
 
-    const totalHT = Number(invoiceForm.amountHT);
-    const tva = Number((totalHT * (invoiceForm.tvaRate / 100)).toFixed(2));
-    const totalTTC = Number((totalHT + tva).toFixed(2));
+    const resolvedClient = invoiceClientPickerRef.current?.resolveClient() || invoiceSelectedClient;
+    if (!resolvedClient) return;
+
+    const resolvedClientId = resolvedClient.id;
+    const resolvedClientName = getClientDisplayLabel(resolvedClient);
+    const resolvedClientEmail = resolvedClient.email || '';
+    const resolvedClientPhone = resolvedClient.phone || '';
+    const resolvedClientAddress = [
+      resolvedClient.address,
+      resolvedClient.addressComplement,
+      `${resolvedClient.postalCode || ''} ${resolvedClient.city || ''}`.trim(),
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const resolvedBuyerSiret = resolvedClient.siret || '';
+    const resolvedBuyerTvaIntracom =
+      resolvedClient.tvaIntracom || computeFrTvaIntracom(resolvedBuyerSiret);
+
+    const builtItems = invoiceForm.items.map((line, idx) => {
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      const unitHT = Number(line.unitPriceHT) || 0;
+      const tvaRate = Number(line.tvaRate) || 0;
+      const lineHT = Number((qty * unitHT).toFixed(2));
+      const lineTTC = Number((lineHT * (1 + tvaRate / 100)).toFixed(2));
+      return {
+        id: `item_${Date.now()}_${idx}`,
+        description: line.description.trim() || 'Prestation de réparation / Vente',
+        quantity: qty,
+        unitPriceHT: unitHT,
+        tvaRate,
+        totalHT: lineHT,
+        totalTTC: lineTTC,
+      };
+    });
+
+    const totalHT = Number(builtItems.reduce((sum, it) => sum + it.totalHT, 0).toFixed(2));
+    const totalTTC = Number(builtItems.reduce((sum, it) => sum + it.totalTTC, 0).toFixed(2));
+    const tva = Number((totalTTC - totalHT).toFixed(2));
+    const depositPaid = Number(Math.max(0, Math.min(totalTTC, Number(invoiceForm.depositPaid) || 0)).toFixed(2));
+
+    const issueDateIso = new Date().toISOString();
+    const dueDateIso = new Date(
+      Date.now() + invoiceForm.paymentDelayDays * 24 * 60 * 60 * 1000
+    ).toISOString();
 
     const created = api.createInvoice({
-      date: new Date().toISOString(),
-      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      clientId: selectedClientIdForInvoice || undefined,
-      clientName: invoiceForm.clientName || 'Client Comptoir',
-      clientEmail: invoiceForm.clientEmail,
-      clientPhone: invoiceForm.clientPhone,
-      clientAddress: invoiceForm.clientAddress,
-      buyerSiret: invoiceForm.buyerSiret.trim() || undefined,
+      date: issueDateIso,
+      dueDate: dueDateIso,
+      clientId: resolvedClientId || undefined,
+      clientName: resolvedClientName || 'Client Comptoir',
+      clientEmail: resolvedClientEmail || undefined,
+      clientPhone: resolvedClientPhone || undefined,
+      clientAddress: resolvedClientAddress || undefined,
+      buyerSiret: resolvedBuyerSiret || undefined,
+      buyerTvaIntracom: resolvedBuyerTvaIntracom || undefined,
       deliveryAddress: invoiceForm.deliveryAddress.trim() || undefined,
       operationCategory: invoiceForm.operationCategory,
       vatOnDebits: invoiceForm.vatOnDebits,
       facturXProfile: 'EN16931',
-      items: [
-        {
-          id: `item_${Date.now()}`,
-          description: invoiceForm.description || 'Prestation de réparation / Vente',
-          quantity: 1,
-          unitPriceHT: totalHT,
-          tvaRate: invoiceForm.tvaRate,
-          totalHT,
-          totalTTC,
-        },
-      ],
+      items: builtItems,
       totalHT,
       totalTVA: tva,
       totalTTC,
+      depositPaid: depositPaid > 0 ? depositPaid : undefined,
       paymentMethod: invoiceForm.paymentMethod,
       paymentStatus: invoiceForm.paymentStatus,
-      paidAt: invoiceForm.paymentStatus === 'paid' ? new Date().toISOString() : undefined,
+      paidAt: invoiceForm.paymentStatus === 'paid' ? issueDateIso : undefined,
+      notes: invoiceForm.notes.trim() || undefined,
       createdBy: currentUser.name,
     });
 
     setShowNewInvoiceModal(false);
     setSelectedClientIdForInvoice('');
+    setInvoiceSelectedClient(null);
+    invoiceClientPickerRef.current?.reset();
+    setInvoiceForm(createDefaultInvoiceForm());
     onDataUpdated();
     setSelectedInvoiceForPrint(created);
   };
@@ -464,42 +552,85 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleSelectDevisClient = (client: Client | null) => {
+    setDevisSelectedClient(client);
+    if (client) {
+      setDevisForm((prev) => ({
+        ...prev,
+        clientId: client.id,
+        clientName: getClientDisplayLabel(client),
+        clientEmail: client.email || '',
+        clientPhone: client.phone || '',
+      }));
+    } else {
+      setDevisForm((prev) => ({
+        ...prev,
+        clientId: '',
+      }));
+    }
+  };
+
   const handleCreateDevis = (e: React.FormEvent) => {
     e.preventDefault();
-    const totalHT = Number(devisForm.amountHT);
-    const tva = Number((totalHT * (devisForm.tvaRate / 100)).toFixed(2));
-    const totalTTC = Number((totalHT + tva).toFixed(2));
-    const validUntilDate = new Date(Date.now() + devisForm.validDays * 24 * 60 * 60 * 1000)
+
+    const resolvedClient = devisClientPickerRef.current?.resolveClient() || devisSelectedClient;
+    if (!resolvedClient) return;
+
+    const resolvedClientId = resolvedClient.id;
+    const resolvedClientName = getClientDisplayLabel(resolvedClient);
+    const resolvedClientEmail = resolvedClient.email || '';
+    const resolvedClientPhone = resolvedClient.phone || '';
+
+    const builtItems = devisForm.items.map((line, idx) => {
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      const unitHT = Number(line.unitPriceHT) || 0;
+      const tvaRate = Number(line.tvaRate) || 0;
+      const lineHT = Number((qty * unitHT).toFixed(2));
+      const lineTTC = Number((lineHT * (1 + tvaRate / 100)).toFixed(2));
+      return {
+        id: `ditem_${Date.now()}_${idx}`,
+        description: line.description.trim() || 'Devis réparation électronique',
+        quantity: qty,
+        unitPriceHT: unitHT,
+        tvaRate,
+        totalHT: lineHT,
+        totalTTC: lineTTC,
+      };
+    });
+
+    const totalHT = Number(builtItems.reduce((sum, it) => sum + it.totalHT, 0).toFixed(2));
+    const totalTTC = Number(builtItems.reduce((sum, it) => sum + it.totalTTC, 0).toFixed(2));
+    const tva = Number((totalTTC - totalHT).toFixed(2));
+    const issueDateIso = new Date().toISOString();
+    const validUntilDate = new Date(
+      Date.now() + devisForm.validDays * 24 * 60 * 60 * 1000
+    )
       .toISOString()
       .slice(0, 10);
 
-    api.createDevis({
-      date: new Date().toISOString(),
+    const created = api.createDevis({
+      date: issueDateIso,
       validUntil: validUntilDate,
-      clientName: devisForm.clientName || 'Client Devis',
-      clientEmail: devisForm.clientEmail,
-      clientPhone: devisForm.clientPhone,
-      deviceDescription: devisForm.deviceDescription,
-      items: [
-        {
-          id: `ditem_${Date.now()}`,
-          description: devisForm.description || 'Devis réparation électronique',
-          quantity: 1,
-          unitPriceHT: totalHT,
-          tvaRate: devisForm.tvaRate,
-          totalHT,
-          totalTTC,
-        },
-      ],
+      clientId: resolvedClientId || undefined,
+      clientName: resolvedClientName || 'Client Devis',
+      clientEmail: resolvedClientEmail || undefined,
+      clientPhone: resolvedClientPhone || undefined,
+      deviceDescription: devisForm.deviceDescription.trim() || undefined,
+      items: builtItems,
       totalHT,
       totalTVA: tva,
       totalTTC,
-      status: 'pending_signature',
+      status: devisForm.status,
+      notes: devisForm.notes.trim() || undefined,
       createdBy: currentUser.name,
     });
 
     setShowNewDevisModal(false);
+    setDevisSelectedClient(null);
+    devisClientPickerRef.current?.reset();
+    setDevisForm(createDefaultDevisForm());
     onDataUpdated();
+    setSelectedDevisForPrint(created);
   };
 
   const handleCreateCreditNote = (e: React.FormEvent) => {
@@ -753,8 +884,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       clientAddress: '',
       addressComplement: '',
       accessInfo: '',
-      postalCode: '75011',
-      city: 'Paris',
+      postalCode: '',
+      city: '',
       equipmentDescription: '',
       reportedIssue: '',
       distanceKm: 0,
@@ -1096,6 +1227,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   setInvoiceSourceMode('direct');
                   setSelectedTicketIdForInvoice('');
                   setSelectedClientIdForInvoice('');
+                  setInvoiceSelectedClient(null);
+                  invoiceClientPickerRef.current?.reset();
+                  setInvoiceForm(createDefaultInvoiceForm());
                   setShowNewInvoiceModal(true);
                 }}
                 className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
@@ -1125,7 +1259,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       setSelectedTicketIdForInvoice(first.id);
                       setInvoiceForm((prev) => ({
                         ...prev,
-                        buyerSiret: first.client.siret || '',
                         operationCategory: first.allocatedParts.length > 0 ? 'mixed' : 'services',
                       }));
                     }
@@ -1298,6 +1431,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             >
                               <Printer className="w-4 h-4" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setEmailTarget({ type: 'invoice', invoice: inv })}
+                              className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              title="Envoyer la facture par e-mail"
+                            >
+                              <Mail className="w-4 h-4" />
+                            </button>
                             {inv.paymentStatus !== 'cancelled' ? (
                               <button
                                 type="button"
@@ -1395,7 +1536,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowNewDevisModal(true)}
+                onClick={() => {
+                  setDevisSelectedClient(null);
+                  devisClientPickerRef.current?.reset();
+                  setDevisForm(createDefaultDevisForm());
+                  setShowNewDevisModal(true);
+                }}
                 className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1480,6 +1626,14 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               title="Afficher et Imprimer Devis A4"
                             >
                               <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEmailTarget({ type: 'devis', devis: dev })}
+                              className="p-1.5 text-slate-600 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
+                              title="Envoyer le devis par e-mail"
+                            >
+                              <Mail className="w-4 h-4" />
                             </button>
                             {dev.status === 'pending_signature' && (
                               <button
@@ -2306,19 +2460,24 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* ========================================================================= */}
       {showNewInvoiceModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Créer une Facture Normale</h3>
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Créer une Facture Normale</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Facturation conforme Factur-X EN 16931 / impots.gouv.fr
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowNewInvoiceModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateInvoice} className="space-y-4 mt-4 text-xs">
+            <form onSubmit={handleCreateInvoice} className="space-y-5 mt-4 text-xs">
               {/* Source Switcher: Direct vs From SAV Ticket */}
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
                 <button
@@ -2344,7 +2503,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       setSelectedTicketIdForInvoice(first.id);
                       setInvoiceForm((prev) => ({
                         ...prev,
-                        buyerSiret: first.client.siret || '',
                         operationCategory: first.allocatedParts.length > 0 ? 'mixed' : 'services',
                       }));
                     }
@@ -2378,7 +2536,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           if (t) {
                             setInvoiceForm((prev) => ({
                               ...prev,
-                              buyerSiret: t.client.siret || '',
                               operationCategory: t.allocatedParts.length > 0 ? 'mixed' : 'services',
                             }));
                           }
@@ -2399,16 +2556,17 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     const selT = uninvoicedTickets.find((x) => x.id === selectedTicketIdForInvoice);
                     if (!selT) return null;
                     return (
-                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 font-mono">
+                      <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 font-mono">
                         <div className="font-sans font-bold text-slate-900">
                           {selT.client.civility} {selT.client.firstName} {selT.client.lastName}
+                          {selT.client.company ? ` (${selT.client.company})` : ''}
                         </div>
                         <div className="font-sans text-slate-600">
                           Matériel : {selT.device.brand} {selT.device.model} · {selT.allocatedParts.length} pièce(s), {selT.laborItems.length} main(s) d'œuvre
                         </div>
-                        <div className="flex justify-between pt-1 border-t border-slate-200 text-slate-800 font-bold">
-                          <span>Total TTC :</span>
-                          <span>{selT.totalTTC.toFixed(2)} €</span>
+                        <div className="flex justify-between pt-1.5 border-t border-slate-200 text-slate-800 font-bold">
+                          <span>Total HT : {selT.totalHT.toFixed(2)} € · TVA : {selT.totalTVA.toFixed(2)} €</span>
+                          <span>Total TTC : {selT.totalTTC.toFixed(2)} €</span>
                         </div>
                       </div>
                     );
@@ -2416,180 +2574,443 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               ) : (
                 <>
-                  {savClients.length > 0 && (
-                    <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Client enregistré (optionnel)</label>
-                      <select
-                        value={selectedClientIdForInvoice}
-                        onChange={(e) => {
-                          const cid = e.target.value;
-                          setSelectedClientIdForInvoice(cid);
-                          const cli = savClients.find((c) => c.id === cid);
-                          if (cli) {
-                            setInvoiceForm((prev) => ({
-                              ...prev,
-                              clientName: cli.company
-                                ? `${cli.company} (${cli.firstName} ${cli.lastName})`
-                                : `${cli.civility} ${cli.firstName} ${cli.lastName}`.trim(),
-                              clientEmail: cli.email || '',
-                              clientPhone: cli.phone || '',
-                              clientAddress: [cli.address, `${cli.postalCode || ''} ${cli.city || ''}`.trim()]
-                                .filter(Boolean)
-                                .join(', '),
-                              buyerSiret: cli.siret || '',
-                            }));
-                          }
-                        }}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
-                      >
-                        <option value="">-- Saisie libre ou sélectionner un client --</option>
-                        {savClients.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.firstName} {c.lastName} {c.company ? `(${c.company})` : ''} · {c.phone}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Nom du Client / Société *</label>
-                    <input
-                      type="text"
-                      required
-                      value={invoiceForm.clientName}
-                      onChange={(e) => setInvoiceForm({ ...invoiceForm, clientName: e.target.value })}
-                      placeholder="Ex : Martin Dupont ou Société ACME"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  {/* 1. Client & Livraison */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                    <ClientSearchAndQuickCreate
+                      ref={invoiceClientPickerRef}
+                      selectedClient={invoiceSelectedClient}
+                      onSelectClient={handleSelectInvoiceClient}
+                      clients={savClients}
+                      label="1. Client (recherche / création rapide) *"
+                      submitMode="inline"
+                      showLoyaltyBadge={false}
+                      searchPlaceholder="Rechercher un client par nom, téléphone, entreprise, SIRET..."
                     />
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Email</label>
-                      <input
-                        type="email"
-                        value={invoiceForm.clientEmail}
-                        onChange={(e) => setInvoiceForm({ ...invoiceForm, clientEmail: e.target.value })}
-                        placeholder="client@email.com"
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                      />
-                    </div>
-                    <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Téléphone</label>
+                      <label className="font-semibold text-slate-700 block mb-1">Adresse de livraison (si différente)</label>
                       <input
                         type="text"
-                        value={invoiceForm.clientPhone}
-                        onChange={(e) => setInvoiceForm({ ...invoiceForm, clientPhone: e.target.value })}
-                        placeholder="06 12 34 56 78"
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                        value={invoiceForm.deliveryAddress}
+                        onChange={(e) => setInvoiceForm({ ...invoiceForm, deliveryAddress: e.target.value })}
+                        placeholder="Identique à l'adresse de facturation si vide"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                       />
                     </div>
                   </div>
 
+                  {/* 2. Délai de paiement */}
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Désignation Prestation / Vente *</label>
-                    <input
-                      type="text"
-                      required
-                      value={invoiceForm.description}
-                      onChange={(e) => setInvoiceForm({ ...invoiceForm, description: e.target.value })}
-                      placeholder="Ex : Remplacement écran iPhone + Main d'œuvre"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                    />
+                    <label className="font-semibold text-slate-700 block mb-1">Délai rapide</label>
+                    <select
+                      value={invoiceForm.paymentDelayDays}
+                      onChange={(e) => {
+                        const days = parseInt(e.target.value, 10);
+                        if (Number.isNaN(days)) return;
+                        setInvoiceForm((prev) => ({ ...prev, paymentDelayDays: days }));
+                      }}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    >
+                      <option value="0">À réception</option>
+                      <option value="15">15 jours</option>
+                      <option value="30">30 jours (Standard)</option>
+                      <option value="45">45 jours</option>
+                      <option value="60">60 jours</option>
+                    </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Montant HT (€) *</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        required
-                        value={invoiceForm.amountHT}
-                        onChange={(e) => setInvoiceForm({ ...invoiceForm, amountHT: parseFloat(e.target.value) || 0 })}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
-                      />
+                  {/* 3. Lignes de Prestations / Produits */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="font-semibold text-slate-700">
+                        2. Prestations / Articles facturés *
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(catalogServices.length > 0 || inventoryItems.length > 0) && (
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (!val) return;
+                              const [kind, itemId] = val.split('::');
+                              let picked: { description: string; unitPriceHT: number; tvaRate: number } | null = null;
+                              if (kind === 'srv') {
+                                const srv = catalogServices.find((s) => s.id === itemId);
+                                if (srv) {
+                                  picked = {
+                                    description: `${srv.name}${srv.brand && !srv.isUniversal ? ` (${srv.brand} ${srv.model})` : ''}`,
+                                    unitPriceHT: Number(srv.priceHT.toFixed(2)),
+                                    tvaRate: 20,
+                                  };
+                                }
+                              } else if (kind === 'inv') {
+                                const inv = inventoryItems.find((i) => i.id === itemId);
+                                if (inv) {
+                                  picked = {
+                                    description: `${inv.name}${inv.sku ? ` (${inv.sku})` : ''}`,
+                                    unitPriceHT: Number(inv.sellPriceHT.toFixed(2)),
+                                    tvaRate: inv.tvaRate ?? 20,
+                                  };
+                                }
+                              }
+                              if (!picked) return;
+                              setInvoiceForm((prev) => {
+                                const hasSingleEmpty =
+                                  prev.items.length === 1 && !prev.items[0].description.trim();
+                                if (hasSingleEmpty) {
+                                  return {
+                                    ...prev,
+                                    items: [
+                                      {
+                                        ...prev.items[0],
+                                        description: picked!.description,
+                                        unitPriceHT: picked!.unitPriceHT,
+                                        tvaRate: picked!.tvaRate,
+                                      },
+                                    ],
+                                  };
+                                }
+                                return {
+                                  ...prev,
+                                  items: [
+                                    ...prev.items,
+                                    {
+                                      id: `line_${Date.now()}_${prev.items.length}`,
+                                      description: picked!.description,
+                                      quantity: 1,
+                                      unitPriceHT: picked!.unitPriceHT,
+                                      tvaRate: picked!.tvaRate,
+                                    },
+                                  ],
+                                };
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium max-w-[230px]"
+                          >
+                            <option value="">+ Importer Catalogue / Stock...</option>
+                            {catalogServices.length > 0 && (
+                              <optgroup label="Prestations Catalogue">
+                                {catalogServices.slice(0, 30).map((srv) => (
+                                  <option key={`srv_${srv.id}`} value={`srv::${srv.id}`}>
+                                    {srv.name} ({srv.priceTTC.toFixed(2)} € TTC)
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {inventoryItems.length > 0 && (
+                              <optgroup label="Produits & Pièces Stock">
+                                {inventoryItems.slice(0, 30).map((inv) => (
+                                  <option key={`inv_${inv.id}`} value={`inv::${inv.id}`}>
+                                    {inv.name} ({inv.sellPriceTTC.toFixed(2)} € TTC)
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInvoiceForm((prev) => ({
+                              ...prev,
+                              items: [
+                                ...prev.items,
+                                {
+                                  id: `line_${Date.now()}_${prev.items.length}`,
+                                  description: '',
+                                  quantity: 1,
+                                  unitPriceHT: 0,
+                                  tvaRate: 20,
+                                },
+                              ],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Ajouter une prestation</span>
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <label className="font-semibold text-slate-700 block mb-1">Taux TVA (%)</label>
-                      <select
-                        value={invoiceForm.tvaRate}
-                        onChange={(e) => setInvoiceForm({ ...invoiceForm, tvaRate: parseFloat(e.target.value) || 20 })}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                      >
-                        <option value="20">20% (Standard)</option>
-                        <option value="10">10% (Intermédiaire)</option>
-                        <option value="5.5">5.5% (Réduit)</option>
-                        <option value="0">0% (Exonéré Art. 293B)</option>
-                      </select>
+
+                    <div className="space-y-2">
+                      {invoiceForm.items.map((line, idx) => {
+                        const lineHT = (Number(line.quantity) || 0) * (Number(line.unitPriceHT) || 0);
+                        const lineTTC = lineHT * (1 + (Number(line.tvaRate) || 0) / 100);
+                        return (
+                          <div
+                            key={line.id}
+                            className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                required
+                                value={line.description}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setInvoiceForm((prev) => ({
+                                    ...prev,
+                                    items: prev.items.map((it, i) =>
+                                      i === idx ? { ...it, description: val } : it
+                                    ),
+                                  }));
+                                }}
+                                placeholder={`Prestation / Article ${idx + 1} (Ex : Remplacement écran iPhone + Main d'œuvre)`}
+                                className="flex-1 px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                              />
+                              {invoiceForm.items.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInvoiceForm((prev) => ({
+                                      ...prev,
+                                      items: prev.items.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  title="Supprimer cette ligne"
+                                  className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                              <div>
+                                <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                                  Qté
+                                </label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="1"
+                                  required
+                                  value={line.quantity}
+                                  onChange={(e) => {
+                                    const qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                    setInvoiceForm((prev) => ({
+                                      ...prev,
+                                      items: prev.items.map((it, i) =>
+                                        i === idx ? { ...it, quantity: qty } : it
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                                  P.U HT (€) *
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  required
+                                  value={line.unitPriceHT}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value) || 0;
+                                    setInvoiceForm((prev) => ({
+                                      ...prev,
+                                      items: prev.items.map((it, i) =>
+                                        i === idx ? { ...it, unitPriceHT: val } : it
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                                  TVA (%)
+                                </label>
+                                <select
+                                  value={line.tvaRate}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value);
+                                    setInvoiceForm((prev) => ({
+                                      ...prev,
+                                      items: prev.items.map((it, i) =>
+                                        i === idx ? { ...it, tvaRate: Number.isNaN(val) ? 20 : val } : it
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white"
+                                >
+                                  <option value="20">20%</option>
+                                  <option value="10">10%</option>
+                                  <option value="5.5">5.5%</option>
+                                  <option value="2.1">2.1%</option>
+                                  <option value="0">0% (Exonéré / 293B)</option>
+                                </select>
+                              </div>
+
+                              <div className="text-right pb-1.5 font-mono">
+                                <span className="text-[10px] text-slate-500 block">Total HT</span>
+                                <span className="font-semibold text-slate-700">{lineHT.toFixed(2)} €</span>
+                              </div>
+
+                              <div className="text-right pb-1.5 font-mono">
+                                <span className="text-[10px] text-slate-500 block">Total TTC</span>
+                                <span className="font-bold text-slate-900">{lineTTC.toFixed(2)} €</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
+
+                    {(() => {
+                      const sumHT = invoiceForm.items.reduce(
+                        (s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPriceHT) || 0),
+                        0
+                      );
+                      const sumTTC = invoiceForm.items.reduce(
+                        (s, l) =>
+                          s +
+                          (Number(l.quantity) || 0) *
+                            (Number(l.unitPriceHT) || 0) *
+                            (1 + (Number(l.tvaRate) || 0) / 100),
+                        0
+                      );
+                      const sumTVA = Math.max(0, sumTTC - sumHT);
+                      const deposit = Math.max(0, Math.min(sumTTC, Number(invoiceForm.depositPaid) || 0));
+                      const netDue = Math.max(0, sumTTC - deposit);
+
+                      return (
+                        <div className="p-3 rounded-xl bg-slate-900 text-white font-mono text-xs space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                            <span className="font-sans">
+                              {invoiceForm.items.length} ligne(s) · Total HT :{' '}
+                              <strong className="text-white font-mono">{sumHT.toFixed(2)} €</strong> · TVA :{' '}
+                              <strong className="text-white font-mono">{sumTVA.toFixed(2)} €</strong>
+                            </span>
+                            <span className="font-bold text-amber-300 text-sm">
+                              Total TTC : {sumTTC.toFixed(2)} €
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-700/80">
+                            <label className="flex items-center gap-2 font-sans text-slate-300">
+                              <span>Acompte déjà perçu (€ TTC) :</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                max={Number(sumTTC.toFixed(2))}
+                                value={invoiceForm.depositPaid}
+                                onChange={(e) =>
+                                  setInvoiceForm({
+                                    ...invoiceForm,
+                                    depositPaid: parseFloat(e.target.value) || 0,
+                                  })
+                                }
+                                className="w-24 px-2 py-1 rounded bg-slate-800 border border-slate-600 text-white font-mono text-right"
+                              />
+                            </label>
+                            <span className="font-bold text-emerald-300">
+                              Net à payer : {netDue.toFixed(2)} € TTC
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* 4. Mentions fiscales & Règlement */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                    Mentions Obligatoires (impots.gouv.fr) & Règlement
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">Factur-X EN 16931</span>
+                </div>
+
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Catégorie d'opération (impots.gouv.fr)</label>
+                  <label className="font-semibold text-slate-700 block mb-1">Catégorie d'opération *</label>
                   <select
                     value={invoiceForm.operationCategory}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, operationCategory: e.target.value as OperationCategory })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    onChange={(e) =>
+                      setInvoiceForm({ ...invoiceForm, operationCategory: e.target.value as OperationCategory })
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                   >
                     <option value="services">Prestation de services</option>
                     <option value="goods">Livraison de biens</option>
                     <option value="mixed">Mixte (Biens & Services)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">SIREN / SIRET Client (si B2B)</label>
-                  <input
-                    type="text"
-                    value={invoiceForm.buyerSiret}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, buyerSiret: e.target.value })}
-                    placeholder="Optionnel si particulier"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
 
-              <label className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={invoiceForm.vatOnDebits}
-                  onChange={(e) => setInvoiceForm({ ...invoiceForm, vatOnDebits: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span className="font-medium text-slate-700">Option pour le paiement de la TVA d'après les débits</span>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Mode de Règlement</label>
-                  <select
-                    value={invoiceForm.paymentMethod}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, paymentMethod: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  >
-                    <option value="card">Carte Bancaire</option>
-                    <option value="cash">Espèces</option>
-                    <option value="transfer">Virement Bancaire</option>
-                    <option value="cheque">Chèque</option>
-                  </select>
-                </div>
-                {invoiceSourceMode === 'direct' && (
+                {invoiceSourceMode === 'ticket' && (
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Statut Paiement</label>
-                    <select
-                      value={invoiceForm.paymentStatus}
-                      onChange={(e) => setInvoiceForm({ ...invoiceForm, paymentStatus: e.target.value as any })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                    >
-                      <option value="paid">Payée immédiatement</option>
-                      <option value="pending">En attente de paiement</option>
-                    </select>
+                    <label className="font-semibold text-slate-700 block mb-1">Adresse de livraison (si différente)</label>
+                    <input
+                      type="text"
+                      value={invoiceForm.deliveryAddress}
+                      onChange={(e) => setInvoiceForm({ ...invoiceForm, deliveryAddress: e.target.value })}
+                      placeholder="Identique à l'adresse de facturation si vide"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    />
                   </div>
                 )}
+
+                <label className="flex items-center gap-2 p-2.5 bg-white rounded-xl border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={invoiceForm.vatOnDebits}
+                    onChange={(e) => setInvoiceForm({ ...invoiceForm, vatOnDebits: e.target.checked })}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span className="font-medium text-slate-700">
+                    Option pour le paiement de la TVA d'après les débits
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Mode de Règlement</label>
+                    <select
+                      value={invoiceForm.paymentMethod}
+                      onChange={(e) => setInvoiceForm({ ...invoiceForm, paymentMethod: e.target.value as any })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    >
+                      <option value="card">Carte Bancaire</option>
+                      <option value="cash">Espèces</option>
+                      <option value="transfer">Virement Bancaire (SEPA)</option>
+                      <option value="cheque">Chèque</option>
+                    </select>
+                  </div>
+                  {invoiceSourceMode === 'direct' && (
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Statut Paiement</label>
+                      <select
+                        value={invoiceForm.paymentStatus}
+                        onChange={(e) => setInvoiceForm({ ...invoiceForm, paymentStatus: e.target.value as any })}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                      >
+                        <option value="paid">Payée immédiatement (Acquittée)</option>
+                        <option value="pending">En attente de paiement</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Notes, N° de bon de commande ou conditions particulières (imprimées sur la facture)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={invoiceForm.notes}
+                    onChange={(e) => setInvoiceForm({ ...invoiceForm, notes: e.target.value })}
+                    placeholder="Ex : Garantie 6 mois pièces et main-d'œuvre, N° Bon de commande..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white resize-none"
+                  />
+                </div>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
@@ -2796,90 +3217,370 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEAU DEVIS */}
       {/* ========================================================================= */}
       {showNewDevisModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Créer un Devis Réparation</h3>
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Créer un Devis Réparation</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Proposition commerciale détaillée avec suivi de validité et signature client
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowNewDevisModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateDevis} className="space-y-4 mt-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Nom du Client *</label>
-                <input
-                  type="text"
-                  required
-                  value={devisForm.clientName}
-                  onChange={(e) => setDevisForm({ ...devisForm, clientName: e.target.value })}
-                  placeholder="Ex : Laurent Mercier"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+            <form onSubmit={handleCreateDevis} className="space-y-5 mt-4 text-xs">
+              {/* 1. Client */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60">
+                <ClientSearchAndQuickCreate
+                  ref={devisClientPickerRef}
+                  selectedClient={devisSelectedClient}
+                  onSelectClient={handleSelectDevisClient}
+                  clients={savClients}
+                  label="1. Client (recherche / création rapide) *"
+                  submitMode="inline"
+                  showLoyaltyBadge={false}
+                  searchPlaceholder="Rechercher un client par nom, téléphone, email, entreprise..."
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Téléphone</label>
-                  <input
-                    type="text"
-                    value={devisForm.clientPhone}
-                    onChange={(e) => setDevisForm({ ...devisForm, clientPhone: e.target.value })}
-                    placeholder="06 00 00 00 00"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Appareil Confié</label>
-                  <input
-                    type="text"
-                    value={devisForm.deviceDescription}
-                    onChange={(e) => setDevisForm({ ...devisForm, deviceDescription: e.target.value })}
-                    placeholder="Ex : Sony PlayStation 5"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-              </div>
-
+              {/* 2. Appareil */}
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Prestation Prévue *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Appareil Confié / Matériel concerné</label>
                 <input
                   type="text"
-                  required
-                  value={devisForm.description}
-                  onChange={(e) => setDevisForm({ ...devisForm, description: e.target.value })}
-                  placeholder="Ex : Remplacement port HDMI + Désoxydation"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  value={devisForm.deviceDescription}
+                  onChange={(e) => setDevisForm({ ...devisForm, deviceDescription: e.target.value })}
+                  placeholder="Ex : Sony PlayStation 5, iPhone 14 Pro, MacBook Air..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Montant Estimé HT (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={devisForm.amountHT}
-                    onChange={(e) => setDevisForm({ ...devisForm, amountHT: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
-                  />
+              {/* 3. Lignes de Prestations / Pièces */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-semibold text-slate-700">
+                    2. Prestations & Pièces Prévues *
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(catalogServices.length > 0 || inventoryItems.length > 0) && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) return;
+                          const [kind, itemId] = val.split('::');
+                          let picked: { description: string; unitPriceHT: number; tvaRate: number } | null = null;
+                          if (kind === 'srv') {
+                            const srv = catalogServices.find((s) => s.id === itemId);
+                            if (srv) {
+                              picked = {
+                                description: `${srv.name}${srv.brand && !srv.isUniversal ? ` (${srv.brand} ${srv.model})` : ''}`,
+                                unitPriceHT: Number(srv.priceHT.toFixed(2)),
+                                tvaRate: 20,
+                              };
+                            }
+                          } else if (kind === 'inv') {
+                            const inv = inventoryItems.find((i) => i.id === itemId);
+                            if (inv) {
+                              picked = {
+                                description: `${inv.name}${inv.sku ? ` (${inv.sku})` : ''}`,
+                                unitPriceHT: Number(inv.sellPriceHT.toFixed(2)),
+                                tvaRate: inv.tvaRate ?? 20,
+                              };
+                            }
+                          }
+                          if (!picked) return;
+                          setDevisForm((prev) => {
+                            const hasSingleEmpty =
+                              prev.items.length === 1 && !prev.items[0].description.trim();
+                            if (hasSingleEmpty) {
+                              return {
+                                ...prev,
+                                items: [
+                                  {
+                                    ...prev.items[0],
+                                    description: picked!.description,
+                                    unitPriceHT: picked!.unitPriceHT,
+                                    tvaRate: picked!.tvaRate,
+                                  },
+                                ],
+                              };
+                            }
+                            return {
+                              ...prev,
+                              items: [
+                                ...prev.items,
+                                {
+                                  id: `dline_${Date.now()}_${prev.items.length}`,
+                                  description: picked!.description,
+                                  quantity: 1,
+                                  unitPriceHT: picked!.unitPriceHT,
+                                  tvaRate: picked!.tvaRate,
+                                },
+                              ],
+                            };
+                          });
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium max-w-[230px]"
+                      >
+                        <option value="">+ Importer Catalogue / Stock...</option>
+                        {catalogServices.length > 0 && (
+                          <optgroup label="Prestations Catalogue">
+                            {catalogServices.slice(0, 30).map((srv) => (
+                              <option key={`dsrv_${srv.id}`} value={`srv::${srv.id}`}>
+                                {srv.name} ({srv.priceTTC.toFixed(2)} € TTC)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {inventoryItems.length > 0 && (
+                          <optgroup label="Produits & Pièces Stock">
+                            {inventoryItems.slice(0, 30).map((inv) => (
+                              <option key={`dinv_${inv.id}`} value={`inv::${inv.id}`}>
+                                {inv.name} ({inv.sellPriceTTC.toFixed(2)} € TTC)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDevisForm((prev) => ({
+                          ...prev,
+                          items: [
+                            ...prev.items,
+                            {
+                              id: `dline_${Date.now()}_${prev.items.length}`,
+                              description: '',
+                              quantity: 1,
+                              unitPriceHT: 0,
+                              tvaRate: 20,
+                            },
+                          ],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Ajouter une ligne</span>
+                    </button>
+                  </div>
                 </div>
+
+                <div className="space-y-2">
+                  {devisForm.items.map((line, idx) => {
+                    const lineHT = (Number(line.quantity) || 0) * (Number(line.unitPriceHT) || 0);
+                    const lineTTC = lineHT * (1 + (Number(line.tvaRate) || 0) / 100);
+                    return (
+                      <div
+                        key={line.id}
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={line.description}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDevisForm((prev) => ({
+                                ...prev,
+                                items: prev.items.map((it, i) =>
+                                  i === idx ? { ...it, description: val } : it
+                                ),
+                              }));
+                            }}
+                            placeholder={`Prestation / Pièce ${idx + 1} (Ex : Remplacement port HDMI + Désoxydation)`}
+                            className="flex-1 px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                          />
+                          {devisForm.items.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDevisForm((prev) => ({
+                                  ...prev,
+                                  items: prev.items.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              title="Supprimer cette ligne"
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                          <div>
+                            <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                              Qté
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              required
+                              value={line.quantity}
+                              onChange={(e) => {
+                                const qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                setDevisForm((prev) => ({
+                                  ...prev,
+                                  items: prev.items.map((it, i) =>
+                                    i === idx ? { ...it, quantity: qty } : it
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                              P.U HT (€) *
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              required
+                              value={line.unitPriceHT}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value) || 0;
+                                setDevisForm((prev) => ({
+                                  ...prev,
+                                  items: prev.items.map((it, i) =>
+                                    i === idx ? { ...it, unitPriceHT: val } : it
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[11px] font-medium text-slate-600 block mb-0.5">
+                              TVA (%)
+                            </label>
+                            <select
+                              value={line.tvaRate}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value);
+                                setDevisForm((prev) => ({
+                                  ...prev,
+                                  items: prev.items.map((it, i) =>
+                                    i === idx ? { ...it, tvaRate: Number.isNaN(val) ? 20 : val } : it
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-lg bg-white"
+                            >
+                              <option value="20">20%</option>
+                              <option value="10">10%</option>
+                              <option value="5.5">5.5%</option>
+                              <option value="2.1">2.1%</option>
+                              <option value="0">0% (Exonéré)</option>
+                            </select>
+                          </div>
+
+                          <div className="text-right pb-1.5 font-mono">
+                            <span className="text-[10px] text-slate-500 block">Total HT</span>
+                            <span className="font-semibold text-slate-700">{lineHT.toFixed(2)} €</span>
+                          </div>
+
+                          <div className="text-right pb-1.5 font-mono">
+                            <span className="text-[10px] text-slate-500 block">Total TTC</span>
+                            <span className="font-bold text-slate-900">{lineTTC.toFixed(2)} €</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const sumHT = devisForm.items.reduce(
+                    (s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPriceHT) || 0),
+                    0
+                  );
+                  const sumTTC = devisForm.items.reduce(
+                    (s, l) =>
+                      s +
+                      (Number(l.quantity) || 0) *
+                        (Number(l.unitPriceHT) || 0) *
+                        (1 + (Number(l.tvaRate) || 0) / 100),
+                    0
+                  );
+                  const sumTVA = Math.max(0, sumTTC - sumHT);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-900 text-white font-mono text-xs">
+                      <span className="font-sans text-slate-300">
+                        {devisForm.items.length} ligne(s) · Total HT :{' '}
+                        <strong className="text-white font-mono">{sumHT.toFixed(2)} €</strong> · TVA :{' '}
+                        <strong className="text-white font-mono">{sumTVA.toFixed(2)} €</strong>
+                      </span>
+                      <span className="font-bold text-amber-300 text-sm">
+                        Total Estimé TTC : {sumTTC.toFixed(2)} €
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* 4. Validité rapide, Statut & Observations */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Durée de validité</label>
+                    <select
+                      value={devisForm.validDays}
+                      onChange={(e) => {
+                        const days = parseInt(e.target.value, 10) || 30;
+                        setDevisForm({ ...devisForm, validDays: days });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    >
+                      <option value="15">15 jours</option>
+                      <option value="30">30 jours (Standard)</option>
+                      <option value="60">60 jours</option>
+                      <option value="90">90 jours</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Statut du Devis</label>
+                    <select
+                      value={devisForm.status}
+                      onChange={(e) =>
+                        setDevisForm({ ...devisForm, status: e.target.value as StandaloneDevis['status'] })
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                    >
+                      <option value="pending_signature">En attente de signature client</option>
+                      <option value="draft">Brouillon</option>
+                      <option value="approved">Validé / Accord client reçu</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Validité du Devis</label>
-                  <select
-                    value={devisForm.validDays}
-                    onChange={(e) => setDevisForm({ ...devisForm, validDays: parseInt(e.target.value) || 30 })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  >
-                    <option value="15">15 jours</option>
-                    <option value="30">30 jours (Standard)</option>
-                    <option value="60">60 jours</option>
-                  </select>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Notes, délai estimé ou conditions particulières (imprimées sur le devis)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={devisForm.notes}
+                    onChange={(e) => setDevisForm({ ...devisForm, notes: e.target.value })}
+                    placeholder="Ex : Délai d'approvisionnement pièce 48h, acompte de 30% à la commande, garantie 6 mois..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white resize-none"
+                  />
                 </div>
               </div>
 
@@ -3561,30 +4262,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           <Navigation className="w-3.5 h-3.5 text-blue-600" />
                           <span>Kilomètres & Frais de déplacement</span>
                         </span>
-                        <span className="text-[10px] text-slate-500 block mt-0.5">
-                          Départ boutique :{' '}
-                          {shopAddrLabel ? (
-                            <strong className="text-slate-700">{shopAddrLabel}</strong>
-                          ) : (
-                            <span className="text-amber-700 font-medium">
-                              Adresse boutique non configurée (Paramètres &gt; Entreprise)
-                            </span>
-                          )}
-                        </span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={interventionDistanceLoading}
-                        onClick={() => void handleCalculateInterventionDistance()}
-                        className="px-2.5 py-1.5 bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
-                      >
-                        {interventionDistanceLoading ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        )}
-                        <span>Calculer depuis la boutique</span>
-                      </button>
                     </div>
 
                     {interventionDistanceError && (
@@ -4315,277 +4993,615 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* ========================================================================= */}
       {/* MODAL PRINT : FACTURE A4 OFFICIELLE */}
       {/* ========================================================================= */}
-      {selectedInvoiceForPrint && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-              <span className="text-xs font-bold text-slate-500 uppercase">
-                Aperçu Facture Conforme (Factur-X / impots.gouv.fr)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadInvoiceXml(selectedInvoiceForPrint)}
-                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>XML Factur-X</span>
-                </button>
-                <PrintDocumentButton
-                  targetId="ops-print-invoice"
-                  documentTitle={`Facture_${selectedInvoiceForPrint.invoiceNumber}`}
-                  pageSize="A4"
-                  label="Imprimer Facture"
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  iconClassName="w-3.5 h-3.5"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoiceForPrint(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
+      {selectedInvoiceForPrint && (() => {
+        const inv = selectedInvoiceForPrint;
+        const vatBreakdownMap = new Map<number, { baseHT: number; vat: number; ttc: number }>();
+        for (const item of inv.items) {
+          const rate = Number(item.tvaRate) || 0;
+          const prev = vatBreakdownMap.get(rate) || { baseHT: 0, vat: 0, ttc: 0 };
+          const vatAmt = Number((item.totalTTC - item.totalHT).toFixed(2));
+          vatBreakdownMap.set(rate, {
+            baseHT: Number((prev.baseHT + item.totalHT).toFixed(2)),
+            vat: Number((prev.vat + vatAmt).toFixed(2)),
+            ttc: Number((prev.ttc + item.totalTTC).toFixed(2)),
+          });
+        }
+        if (vatBreakdownMap.size === 0) {
+          vatBreakdownMap.set(20, {
+            baseHT: inv.totalHT,
+            vat: inv.totalTVA,
+            ttc: inv.totalTTC,
+          });
+        }
+        const vatBreakdownRows = Array.from(vatBreakdownMap.entries()).sort((a, b) => b[0] - a[0]);
 
-            {/* Document Content */}
-            <div id="ops-print-invoice" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
-              {/* Header */}
-              <div className="flex justify-between items-start border-b border-slate-200 pb-5">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h2>
-                  <div className="text-xs text-slate-600 mt-1 space-y-0.5">
-                    <div>{shopInfo.address}</div>
-                    <div>{shopInfo.postalCode} {shopInfo.city}</div>
-                    <div>Tél : {shopInfo.phone} • {shopInfo.email}</div>
-                    <div>SIRET : {shopInfo.siret} • TVA : {shopInfo.tvaIntracom}</div>
-                  </div>
+        const paymentMethodLabel =
+          inv.paymentMethod === 'card'
+            ? 'Carte Bancaire'
+            : inv.paymentMethod === 'cash'
+            ? 'Espèces'
+            : inv.paymentMethod === 'transfer'
+            ? 'Virement SEPA'
+            : inv.paymentMethod === 'cheque'
+            ? 'Chèque'
+            : 'Avoir Client';
+
+        const paymentStatusLabel =
+          inv.paymentStatus === 'paid'
+            ? 'Acquittée'
+            : inv.paymentStatus === 'cancelled'
+            ? `Soldée / ${inv.creditNoteNumber || 'Avoir'}`
+            : inv.paymentStatus === 'overdue'
+            ? 'En retard'
+            : 'En attente de règlement';
+
+        const depositPaid = Number(inv.depositPaid || 0);
+        const netRemaining = Math.max(0, Number((inv.totalTTC - depositPaid).toFixed(2)));
+        const facturXXmlPreview = showInvoiceXmlPreview ? api.generateFacturXXml(inv) : '';
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wide truncate">
+                  Aperçu Facture · Factur-X
+                </span>
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadInvoiceXml(inv)}
+                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>XML Factur-X</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoiceXmlPreview((prev) => !prev)}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Code className="w-3.5 h-3.5 shrink-0" />
+                    <span>{showInvoiceXmlPreview ? 'Masquer XML' : 'Voir XML'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmailTarget({ type: 'invoice', invoice: inv })}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>Envoyer par mail</span>
+                  </button>
+                  <PrintDocumentButton
+                    targetId="ops-print-invoice"
+                    documentTitle={`Facture_${inv.invoiceNumber}`}
+                    pageSize="A4"
+                    label="Imprimer Facture"
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    iconClassName="w-3.5 h-3.5 shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedInvoiceForPrint(null);
+                      setShowInvoiceXmlPreview(false);
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg inline-flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
-
-                <div className="text-right">
-                  <span className="text-xs font-bold uppercase tracking-wider text-blue-600 block">Facture Électronique</span>
-                  <span className="text-xl font-mono font-black text-slate-900">{selectedInvoiceForPrint.invoiceNumber}</span>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Date : {new Date(selectedInvoiceForPrint.date).toLocaleDateString('fr-FR')}
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">
-                    Catégorie :{' '}
-                    {selectedInvoiceForPrint.operationCategory === 'goods'
-                      ? 'Livraison de biens'
-                      : selectedInvoiceForPrint.operationCategory === 'mixed'
-                      ? 'Mixte (Biens & Services)'
-                      : 'Prestation de services'}
-                  </div>
-                </div>
               </div>
 
-              {/* Client Info */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 flex justify-between gap-4">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Facturé à</span>
-                  <div className="font-bold text-slate-900 text-sm mt-0.5">{selectedInvoiceForPrint.clientName}</div>
-                  {selectedInvoiceForPrint.buyerSiret && (
-                    <div className="text-xs font-mono text-slate-700">SIRET : {selectedInvoiceForPrint.buyerSiret}</div>
-                  )}
-                  {selectedInvoiceForPrint.clientAddress && (
-                    <div className="text-xs text-slate-600">{selectedInvoiceForPrint.clientAddress}</div>
-                  )}
-                  {selectedInvoiceForPrint.deliveryAddress && (
-                    <div className="text-xs text-slate-600 mt-0.5">
-                      Livraison : {selectedInvoiceForPrint.deliveryAddress}
+              {/* Document Content */}
+              <div id="ops-print-invoice" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
+                {/* Header */}
+                <div className="flex justify-between items-end border-b border-slate-200 pb-4 gap-4">
+                  <div className="flex flex-col items-start gap-4">
+                    {shopInfo.logoUrl && (
+                      <img
+                        src={shopInfo.logoUrl}
+                        alt={shopInfo.name || 'Logo entreprise'}
+                        className="h-20 w-auto max-w-[240px] object-contain shrink-0"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 tracking-wide uppercase">
+                        {shopInfo.name || 'Mon Atelier SAV'}
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        {[shopInfo.address, `${shopInfo.postalCode} ${shopInfo.city}`.trim()]
+                          .filter(Boolean)
+                          .join(', ') || 'Adresse à configurer'}
+                      </p>
+                      <p className="text-slate-600 text-[11px] mt-0.5">
+                        {[
+                          shopInfo.phone ? `Tél : ${shopInfo.phone}` : '',
+                          shopInfo.email ? `Email : ${shopInfo.email}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Téléphone et email à configurer dans Paramètres'}
+                      </p>
+                      {(shopInfo.legalForm || shopInfo.rcsCity) && (
+                        <p className="text-slate-500 text-[11px] mt-0.5">
+                          {[shopInfo.legalForm, shopInfo.rcsCity].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                        {shopInfo.siret ? `SIRET : ${shopInfo.siret}` : 'SIRET à configurer dans Paramètres'}
+                      </p>
+                      {shopInfo.tvaIntracom && (
+                        <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                          TVA : {shopInfo.tvaIntracom}
+                        </p>
+                      )}
                     </div>
-                  )}
-                  {selectedInvoiceForPrint.clientPhone && (
-                    <div className="text-xs text-slate-500">Tél : {selectedInvoiceForPrint.clientPhone}</div>
-                  )}
-                </div>
-                {selectedInvoiceForPrint.ticketCode && (
-                  <div className="text-right">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Dossier Atelier</span>
-                    <span className="font-mono text-xs font-bold text-slate-800">
-                      {selectedInvoiceForPrint.ticketCode}
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-blue-600 block">
+                      Facture
                     </span>
+                    <div className="text-lg font-mono font-bold text-slate-900">
+                      N° {inv.invoiceNumber}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      Date d'émission : {new Date(inv.date).toLocaleDateString('fr-FR')}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      Échéance : {new Date(inv.dueDate).toLocaleDateString('fr-FR')}
+                    </div>
+                    <div className="text-xs font-semibold text-slate-800 pt-0.5">
+                      Règlement : {paymentMethodLabel} ({paymentStatusLabel})
+                    </div>
+                  </div>
+                </div>
+
+                {/* Buyer & Operation Info */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                      Facturé à (Acheteur) :
+                    </span>
+                    <div className="font-bold text-slate-900 text-sm">{inv.clientName}</div>
+                    {inv.buyerSiret && (
+                      <div className="text-xs font-mono text-slate-700">SIREN / SIRET : {inv.buyerSiret}</div>
+                    )}
+                    {inv.buyerTvaIntracom && (
+                      <div className="text-xs font-mono text-slate-700">TVA Intracom : {inv.buyerTvaIntracom}</div>
+                    )}
+                    {inv.clientAddress && (
+                      <div className="text-xs text-slate-600">{inv.clientAddress}</div>
+                    )}
+                    {inv.clientPhone && (
+                      <div className="text-xs font-mono text-slate-600">Tél : {inv.clientPhone}</div>
+                    )}
+                    {inv.clientEmail && (
+                      <div className="text-xs text-slate-500">{inv.clientEmail}</div>
+                    )}
+                  </div>
+
+                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-2 text-xs">
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                        Nature / Catégorie de l'opération :
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {inv.operationCategory === 'goods'
+                          ? 'Livraison de biens'
+                          : inv.operationCategory === 'mixed'
+                          ? 'Mixte (Biens & Services)'
+                          : 'Prestation de services'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                        Adresse de livraison :
+                      </span>
+                      <span className="text-slate-700">
+                        {inv.deliveryAddress || 'Identique à l’adresse de facturation'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                        Référence / Origine :
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">
+                        {inv.ticketCode
+                          ? `Dossier Atelier ${inv.ticketCode}`
+                          : inv.posSaleId
+                          ? `Vente Caisse ${inv.posSaleId}`
+                          : 'Facturation Directe'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items Table */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Désignation</th>
+                        <th className="py-2.5 px-3 text-right">Qté</th>
+                        <th className="py-2.5 px-3 text-right">P.U. HT</th>
+                        <th className="py-2.5 px-3 text-right">TVA</th>
+                        <th className="py-2.5 px-3 text-right">Total HT</th>
+                        <th className="py-2.5 px-3 text-right">Total TTC</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                      {inv.items.map((it) => (
+                        <tr key={it.id}>
+                          <td className="py-2.5 px-3 font-sans font-medium text-slate-800">{it.description}</td>
+                          <td className="py-2.5 px-3 text-right">{it.quantity}</td>
+                          <td className="py-2.5 px-3 text-right">{it.unitPriceHT.toFixed(2)} €</td>
+                          <td className="py-2.5 px-3 text-right">{it.tvaRate}%</td>
+                          <td className="py-2.5 px-3 text-right">{it.totalHT.toFixed(2)} €</td>
+                          <td className="py-2.5 px-3 text-right font-bold text-slate-900">{it.totalTTC.toFixed(2)} €</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* VAT Breakdown & Totals */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div className="border border-slate-200 rounded-xl p-3">
+                    <span className="font-bold text-slate-700 text-[11px] block mb-2">
+                      Ventilation fiscale TVA :
+                    </span>
+                    <table className="w-full text-[11px] font-mono tabular-nums">
+                      <thead>
+                        <tr className="text-slate-500 border-b border-slate-100">
+                          <th className="pb-1 text-left">Taux</th>
+                          <th className="pb-1 text-right">Base HT</th>
+                          <th className="pb-1 text-right">TVA</th>
+                          <th className="pb-1 text-right">TTC</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {vatBreakdownRows.map(([rate, row]) => (
+                          <tr key={rate}>
+                            <td className="py-1">{rate.toFixed(2)} %</td>
+                            <td className="text-right">{row.baseHT.toFixed(2)} €</td>
+                            <td className="text-right">{row.vat.toFixed(2)} €</td>
+                            <td className="text-right font-bold">{row.ttc.toFixed(2)} €</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="space-y-1.5 font-mono text-xs tabular-nums">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Total Net HT :</span>
+                      <span>{inv.totalHT.toFixed(2)} €</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Total TVA :</span>
+                      <span>{inv.totalTVA.toFixed(2)} €</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
+                      <span>Total TTC :</span>
+                      <span className="font-mono text-blue-700">{inv.totalTTC.toFixed(2)} €</span>
+                    </div>
+                    {depositPaid > 0 && (
+                      <>
+                        <div className="flex justify-between text-blue-700">
+                          <span>Acompte déjà versé :</span>
+                          <span>-{depositPaid.toFixed(2)} €</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200 font-sans">
+                          <span>{inv.paymentStatus === 'paid' ? 'Solde Réglé :' : 'Net à payer :'}</span>
+                          <span className="font-mono">{netRemaining.toFixed(2)} €</span>
+                        </div>
+                      </>
+                    )}
+                    {inv.creditNoteNumber && (inv.refundAmountTTC || 0) > 0 && (
+                      <div className="flex justify-between text-rose-700 pt-1 border-t border-rose-100">
+                        <span>Régularisation ({inv.creditNoteNumber}) :</span>
+                        <span>-{(inv.refundAmountTTC || 0).toFixed(2)} €</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Notes / Conditions */}
+                {inv.notes && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700">
+                    <span className="font-bold text-slate-800 block text-[11px] uppercase mb-1">
+                      Observations & Conditions :
+                    </span>
+                    <p className="whitespace-pre-line">{inv.notes}</p>
                   </div>
                 )}
-              </div>
 
-              {/* Items Table */}
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">Désignation</th>
-                    <th className="py-2.5 px-3 text-center">Qté</th>
-                    <th className="py-2.5 px-3 text-right">P.U. HT</th>
-                    <th className="py-2.5 px-3 text-right">TVA</th>
-                    <th className="py-2.5 px-3 text-right">Total TTC</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
-                  {selectedInvoiceForPrint.items.map((it) => (
-                    <tr key={it.id}>
-                      <td className="py-2.5 px-3 font-sans font-medium text-slate-800">{it.description}</td>
-                      <td className="py-2.5 px-3 text-center">{it.quantity}</td>
-                      <td className="py-2.5 px-3 text-right">{it.unitPriceHT.toFixed(2)} €</td>
-                      <td className="py-2.5 px-3 text-right">{it.tvaRate}%</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">{it.totalTTC.toFixed(2)} €</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Totals */}
-              <div className="flex justify-end pt-2">
-                <div className="w-64 space-y-1.5 font-mono text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Total Net HT :</span>
-                    <span>{selectedInvoiceForPrint.totalHT.toFixed(2)} €</span>
+                {/* Footer legal */}
+                <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 text-center space-y-0.5">
+                  <div>
+                    {inv.vatOnDebits
+                      ? "Option pour le paiement de la TVA d'après les débits."
+                      : 'TVA exigible sur les encaissements (droit commun).'}
+                    {inv.totalTVA === 0 && inv.items.every((i) => Number(i.tvaRate) === 0)
+                      ? ' • TVA non applicable, art. 293 B du CGI (ou opération exonérée).'
+                      : ''}
+                    {' • '}Format normalisé Factur-X EN 16931 (impots.gouv.fr).
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>TVA (20%) :</span>
-                    <span>{selectedInvoiceForPrint.totalTVA.toFixed(2)} €</span>
+                  <div>
+                    Pas d'escompte pour paiement anticipé. En cas de retard de paiement : pénalité de 3 fois le taux d'intérêt légal + indemnité forfaitaire de 40 € (Art. L441-10 C. com.).
                   </div>
-                  <div className="flex justify-between text-base font-black text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
-                    <span>Total TTC Réglé :</span>
-                    <span className="font-mono text-blue-700">{selectedInvoiceForPrint.totalTTC.toFixed(2)} €</span>
+                  <div>
+                    {[
+                      shopInfo.name,
+                      shopInfo.legalForm,
+                      shopInfo.rcsCity,
+                      shopInfo.siret ? `SIRET ${shopInfo.siret}` : '',
+                      shopInfo.tvaIntracom ? `TVA ${shopInfo.tvaIntracom}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </div>
                 </div>
               </div>
 
-              {/* Footer legal */}
-              <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 text-center space-y-0.5">
-                <div>
-                  {selectedInvoiceForPrint.vatOnDebits
-                    ? "Option pour le paiement de la TVA d'après les débits."
-                    : 'TVA exigible sur les encaissements (droit commun).'}
-                  {' • '}Format normalisé Factur-X EN 16931 (impots.gouv.fr).
+              {showInvoiceXmlPreview && facturXXmlPreview && (
+                <div className="mt-4 bg-slate-950 text-emerald-400 p-4 rounded-xl font-mono text-[11px] border border-slate-800 overflow-x-auto whitespace-pre print:hidden">
+                  {facturXXmlPreview}
                 </div>
-                <div>En cas de retard de paiement : pénalité de 3 fois le taux d'intérêt légal + indemnité forfaitaire de 40 € (Art. L441-10 C. com.).</div>
-                <div>{shopInfo.name} • {shopInfo.siret}</div>
-              </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODAL PRINT : DEVIS A4 OFFICIEL */}
       {/* ========================================================================= */}
-      {selectedDevisForPrint && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-              <span className="text-xs font-bold text-slate-500 uppercase">Aperçu Devis Prise en Charge</span>
-              <div className="flex items-center gap-2">
-                <PrintDocumentButton
-                  targetId="ops-print-devis"
-                  documentTitle={`Devis_${selectedDevisForPrint.devisNumber}`}
-                  pageSize="A4"
-                  label="Imprimer Devis"
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  iconClassName="w-3.5 h-3.5"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSelectedDevisForPrint(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
+      {selectedDevisForPrint && (() => {
+        const dev = selectedDevisForPrint;
+        const vatMap = new Map<number, { baseHT: number; vat: number; ttc: number }>();
+        for (const it of dev.items) {
+          const rate = Number(it.tvaRate) || 0;
+          const prev = vatMap.get(rate) || { baseHT: 0, vat: 0, ttc: 0 };
+          const vatAmt = Number((it.totalTTC - it.totalHT).toFixed(2));
+          vatMap.set(rate, {
+            baseHT: Number((prev.baseHT + it.totalHT).toFixed(2)),
+            vat: Number((prev.vat + vatAmt).toFixed(2)),
+            ttc: Number((prev.ttc + it.totalTTC).toFixed(2)),
+          });
+        }
+        const vatRows = Array.from(vatMap.entries()).sort((a, b) => b[0] - a[0]);
 
-            <div id="ops-print-devis" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
-              <div className="flex justify-between items-start border-b border-slate-200 pb-5">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900 tracking-wide uppercase">{shopInfo.name}</h2>
-                  <div className="text-xs text-slate-600 mt-1 space-y-0.5">
-                    <div>{shopInfo.address} • {shopInfo.postalCode} {shopInfo.city}</div>
-                    <div>Tél : {shopInfo.phone} • {shopInfo.email}</div>
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wide truncate">
+                  Aperçu Devis Prise en Charge
+                </span>
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEmailTarget({ type: 'devis', devis: dev })}
+                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>Envoyer par mail</span>
+                  </button>
+                  <PrintDocumentButton
+                    targetId="ops-print-devis"
+                    documentTitle={`Devis_${dev.devisNumber}`}
+                    pageSize="A4"
+                    label="Imprimer Devis"
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    iconClassName="w-3.5 h-3.5 shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDevisForPrint(null)}
+                    className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg inline-flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div id="ops-print-devis" className="p-4 sm:p-6 text-slate-900 font-sans space-y-6 printable-doc">
+                <div className="flex justify-between items-end border-b border-slate-200 pb-4 gap-4">
+                  <div className="flex flex-col items-start gap-4">
+                    {shopInfo.logoUrl && (
+                      <img
+                        src={shopInfo.logoUrl}
+                        alt={shopInfo.name || 'Logo entreprise'}
+                        className="h-20 w-auto max-w-[240px] object-contain shrink-0"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 tracking-wide uppercase">
+                        {shopInfo.name || 'Mon Atelier SAV'}
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        {[shopInfo.address, `${shopInfo.postalCode} ${shopInfo.city}`.trim()]
+                          .filter(Boolean)
+                          .join(', ') || 'Adresse à configurer'}
+                      </p>
+                      <p className="text-slate-600 text-[11px] mt-0.5">
+                        {[
+                          shopInfo.phone ? `Tél : ${shopInfo.phone}` : '',
+                          shopInfo.email ? `Email : ${shopInfo.email}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Téléphone et email à configurer dans Paramètres'}
+                      </p>
+                      {(shopInfo.legalForm || shopInfo.rcsCity) && (
+                        <p className="text-slate-500 text-[11px] mt-0.5">
+                          {[shopInfo.legalForm, shopInfo.rcsCity].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                        {shopInfo.siret ? `SIRET : ${shopInfo.siret}` : 'SIRET à configurer dans Paramètres'}
+                      </p>
+                      {shopInfo.tvaIntracom && (
+                        <p className="text-slate-500 text-[11px] font-mono mt-0.5">
+                          TVA : {shopInfo.tvaIntracom}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-purple-600 block">
+                      Devis Réparation
+                    </span>
+                    <div className="text-lg font-mono font-bold text-slate-900">{dev.devisNumber}</div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      Date d'émission : {new Date(dev.date).toLocaleDateString('fr-FR')}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      Valable jusqu'au :{' '}
+                      {/^\d{4}-\d{2}-\d{2}$/.test(dev.validUntil)
+                        ? new Date(`${dev.validUntil}T12:00:00`).toLocaleDateString('fr-FR')
+                        : dev.validUntil}
+                    </div>
+                    <div className="text-xs font-semibold text-slate-800 pt-0.5">
+                      Statut :{' '}
+                      {dev.status === 'approved'
+                        ? 'Validé / Signé'
+                        : dev.status === 'rejected'
+                        ? 'Refusé'
+                        : dev.status === 'draft'
+                        ? 'Brouillon'
+                        : 'En attente de signature'}
+                    </div>
                   </div>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-xs font-bold uppercase tracking-wider text-purple-600 block">Devis Préparatoire</span>
-                  <span className="text-xl font-mono font-black text-slate-900">{selectedDevisForPrint.devisNumber}</span>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Date : {new Date(selectedDevisForPrint.date).toLocaleDateString('fr-FR')} • Valide jusqu'au {selectedDevisForPrint.validUntil}
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col sm:flex-row justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase block">Client</span>
+                    <div className="font-bold text-slate-900 text-sm">{dev.clientName}</div>
+                    {dev.clientPhone && (
+                      <div className="text-xs font-mono text-slate-600">Tél : {dev.clientPhone}</div>
+                    )}
+                    {dev.clientEmail && (
+                      <div className="text-xs text-slate-500">{dev.clientEmail}</div>
+                    )}
                   </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 flex justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block">Client</span>
-                  <div className="font-bold text-slate-900 text-sm mt-0.5">{selectedDevisForPrint.clientName}</div>
-                  {selectedDevisForPrint.clientPhone && (
-                    <div className="text-xs text-slate-500">Tél : {selectedDevisForPrint.clientPhone}</div>
+                  {dev.deviceDescription && (
+                    <div className="sm:text-right space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">Appareil Confié</span>
+                      <span className="text-xs font-bold text-slate-800 block">
+                        {dev.deviceDescription}
+                      </span>
+                      {dev.ticketCode && (
+                        <span className="text-[11px] font-mono text-slate-500 block">
+                          Dossier : {dev.ticketCode}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
-                {selectedDevisForPrint.deviceDescription && (
-                  <div className="text-right">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Appareil Confié</span>
-                    <span className="text-xs font-bold text-slate-800">
-                      {selectedDevisForPrint.deviceDescription}
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-3">Désignation</th>
+                        <th className="py-2.5 px-3 text-right">Qté</th>
+                        <th className="py-2.5 px-3 text-right">P.U. HT</th>
+                        <th className="py-2.5 px-3 text-right">TVA</th>
+                        <th className="py-2.5 px-3 text-right">Total HT</th>
+                        <th className="py-2.5 px-3 text-right">Total TTC</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                      {dev.items.map((it) => (
+                        <tr key={it.id}>
+                          <td className="py-2.5 px-3 font-sans font-medium text-slate-800">{it.description}</td>
+                          <td className="py-2.5 px-3 text-right">{it.quantity}</td>
+                          <td className="py-2.5 px-3 text-right">{it.unitPriceHT.toFixed(2)} €</td>
+                          <td className="py-2.5 px-3 text-right">{it.tvaRate}%</td>
+                          <td className="py-2.5 px-3 text-right">{it.totalHT.toFixed(2)} €</td>
+                          <td className="py-2.5 px-3 text-right font-bold text-slate-900">{it.totalTTC.toFixed(2)} €</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-end gap-4 pt-2 border-t border-slate-200">
+                  <div className="border border-slate-300 rounded-xl p-3 w-full sm:w-64 text-center">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-8">
+                      Bon pour accord, Date & Signature Client :
                     </span>
+                    {dev.signedAt ? (
+                      <span className="text-xs font-bold text-emerald-700 block">
+                        ✓ Signé / Validé le {new Date(dev.signedAt).toLocaleDateString('fr-FR')}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400 italic block">Signature du client</span>
+                    )}
+                  </div>
+
+                  <div className="w-full sm:w-72 space-y-1.5 font-mono text-xs text-right tabular-nums">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Total HT :</span>
+                      <span>{dev.totalHT.toFixed(2)} €</span>
+                    </div>
+                    {vatRows.length > 1 ? (
+                      vatRows.map(([rate, row]) => (
+                        <div key={rate} className="flex justify-between text-slate-600">
+                          <span>TVA ({rate}%) :</span>
+                          <span>{row.vat.toFixed(2)} €</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex justify-between text-slate-600">
+                        <span>TVA ({vatRows[0]?.[0] ?? 20}%) :</span>
+                        <span>{dev.totalTVA.toFixed(2)} €</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-base font-black text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
+                      <span>Total TTC :</span>
+                      <span className="font-mono text-purple-700">{dev.totalTTC.toFixed(2)} €</span>
+                    </div>
+                  </div>
+                </div>
+
+                {dev.notes && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700">
+                    <span className="font-bold text-slate-800 block text-[11px] uppercase mb-1">
+                      Observations & Conditions :
+                    </span>
+                    <p className="whitespace-pre-line">{dev.notes}</p>
                   </div>
                 )}
-              </div>
 
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">Désignation</th>
-                    <th className="py-2.5 px-3 text-center">Qté</th>
-                    <th className="py-2.5 px-3 text-right">Montant HT</th>
-                    <th className="py-2.5 px-3 text-right">TTC</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
-                  {selectedDevisForPrint.items.map((it) => (
-                    <tr key={it.id}>
-                      <td className="py-2.5 px-3 font-sans font-medium text-slate-800">{it.description}</td>
-                      <td className="py-2.5 px-3 text-center">{it.quantity}</td>
-                      <td className="py-2.5 px-3 text-right">{it.totalHT.toFixed(2)} €</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900">{it.totalTTC.toFixed(2)} €</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex justify-between items-end pt-4 border-t border-slate-200">
-                <div className="border border-slate-300 rounded-xl p-3 w-64 text-center">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-8">
-                    Bon pour accord, Date & Signature Client :
-                  </span>
-                  {selectedDevisForPrint.signedAt ? (
-                    <span className="text-xs font-bold text-emerald-700 block">
-                      ✓ Signé électroniquement le {new Date(selectedDevisForPrint.signedAt).toLocaleDateString('fr-FR')}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-400 italic block">Signature du client</span>
-                  )}
-                </div>
-
-                <div className="w-64 space-y-1.5 font-mono text-xs text-right">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Total HT :</span>
-                    <span>{selectedDevisForPrint.totalHT.toFixed(2)} €</span>
+                <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 text-center space-y-0.5">
+                  <div>
+                    Devis valable jusqu'au{' '}
+                    {/^\d{4}-\d{2}-\d{2}$/.test(dev.validUntil)
+                      ? new Date(`${dev.validUntil}T12:00:00`).toLocaleDateString('fr-FR')
+                      : dev.validUntil}
+                    . L'acceptation et la signature du devis valent bon pour commande et réparation.
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>TVA (20%) :</span>
-                    <span>{selectedDevisForPrint.totalTVA.toFixed(2)} €</span>
-                  </div>
-                  <div className="flex justify-between text-base font-black text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
-                    <span>Total TTC :</span>
-                    <span className="font-mono text-purple-700">{selectedDevisForPrint.totalTTC.toFixed(2)} €</span>
+                  <div>
+                    {[
+                      shopInfo.name,
+                      shopInfo.legalForm,
+                      shopInfo.rcsCity,
+                      shopInfo.siret ? `SIRET ${shopInfo.siret}` : '',
+                      shopInfo.tvaIntracom ? `TVA ${shopInfo.tvaIntracom}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODAL PRINT : LIVRE DE POLICE OFFICIEL */}
@@ -4932,6 +5948,18 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {emailTarget && (
+        <SendDocumentEmailModal
+          isOpen={Boolean(emailTarget)}
+          onClose={() => setEmailTarget(null)}
+          documentType={emailTarget.type}
+          invoice={emailTarget.type === 'invoice' ? emailTarget.invoice : undefined}
+          devis={emailTarget.type === 'devis' ? emailTarget.devis : undefined}
+          shopInfo={shopInfo}
+          currentUser={currentUser}
+        />
       )}
     </div>
   );

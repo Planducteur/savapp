@@ -30,6 +30,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const latestQueryRef = useRef('');
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -38,7 +39,10 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
       }
     };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      abortControllerRef.current?.abort();
+    };
   }, []);
 
   const executeSearch = async (searchText: string) => {
@@ -47,27 +51,32 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
     const effective = /^\d{9,14}$/.test(digitsOnly) ? digitsOnly : trimmed;
 
     if (effective.length < 2) {
+      abortControllerRef.current?.abort();
       setResults([]);
       setIsOpen(false);
       setError(null);
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     latestQueryRef.current = searchText;
     setLoading(true);
     setError(null);
     try {
-      const list = await api.searchFrenchCompanies(effective);
-      if (latestQueryRef.current !== searchText) return;
+      const list = await api.searchFrenchCompanies(effective, controller.signal);
+      if (latestQueryRef.current !== searchText || controller.signal.aborted) return;
       setResults(list);
       setIsOpen(true);
     } catch (err: any) {
-      if (latestQueryRef.current !== searchText) return;
+      if (err?.name === 'AbortError' || latestQueryRef.current !== searchText) return;
       setError(err?.message || 'Erreur lors de la recherche.');
       setResults([]);
       setIsOpen(true);
     } finally {
-      if (latestQueryRef.current === searchText) {
+      if (latestQueryRef.current === searchText && !controller.signal.aborted) {
         setLoading(false);
       }
     }
@@ -75,15 +84,18 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setIsOpen(false);
-      setError(null);
+    if (trimmed.length < 3) {
+      if (trimmed.length < 2) {
+        abortControllerRef.current?.abort();
+        setResults([]);
+        setIsOpen(false);
+        setError(null);
+      }
       return;
     }
     const timer = setTimeout(() => {
       executeSearch(query);
-    }, 350);
+    }, 500);
     return () => clearTimeout(timer);
   }, [query]);
 

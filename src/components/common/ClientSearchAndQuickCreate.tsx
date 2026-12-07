@@ -6,7 +6,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { AlertCircle, Building2, Search, User, UserPlus, X } from 'lucide-react';
 import { Client } from '../../types';
-import { api } from '../../services/api';
+import { api, computeFrTvaIntracom } from '../../services/api';
 import { CompanySearchBox } from '../CompanySearchBox';
 
 export interface ClientSearchAndQuickCreateHandle {
@@ -42,6 +42,7 @@ interface NewClientDraft {
   lastName: string;
   company: string;
   siret: string;
+  tvaIntracom: string;
   phone: string;
   secondaryPhone: string;
   email: string;
@@ -59,6 +60,7 @@ const createEmptyDraft = (): NewClientDraft => ({
   lastName: '',
   company: '',
   siret: '',
+  tvaIntracom: '',
   phone: '',
   secondaryPhone: '',
   email: '',
@@ -170,6 +172,9 @@ export const ClientSearchAndQuickCreate = forwardRef<
         lastName: draft.lastName.trim(),
         company: isPro ? draft.company.trim() || undefined : undefined,
         siret: isPro ? draft.siret.trim() || undefined : undefined,
+        tvaIntracom: isPro
+          ? draft.tvaIntracom.trim() || computeFrTvaIntracom(draft.siret) || undefined
+          : undefined,
         phone: draft.phone.trim(),
         secondaryPhone: draft.secondaryPhone.trim() || undefined,
         email: draft.email.trim(),
@@ -305,6 +310,8 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       ...prev,
                       company: company.commercialName || company.name || prev.company,
                       siret: company.siret || prev.siret,
+                      tvaIntracom:
+                        company.tvaIntracom || computeFrTvaIntracom(company.siret || prev.siret) || prev.tvaIntracom,
                       address: company.address || prev.address,
                       addressComplement: company.addressComplement || prev.addressComplement,
                       postalCode: company.postalCode || prev.postalCode,
@@ -315,7 +322,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                   }}
                 />
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="sm:col-span-2">
                     <label className="block text-slate-600 mb-1">Société / Raison sociale *</label>
                     <input
@@ -332,7 +339,28 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       type="text"
                       placeholder="ex: 123 456 789 00012"
                       value={draft.siret}
-                      onChange={(e) => setDraft((p) => ({ ...p, siret: e.target.value }))}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const autoTva = computeFrTvaIntracom(val);
+                        setDraft((p) => ({
+                          ...p,
+                          siret: val,
+                          tvaIntracom:
+                            !p.tvaIntracom || p.tvaIntracom === computeFrTvaIntracom(p.siret)
+                              ? autoTva
+                              : p.tvaIntracom,
+                        }));
+                      }}
+                      className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">N° TVA Intracom</label>
+                    <input
+                      type="text"
+                      placeholder="ex: FR12345678901"
+                      value={draft.tvaIntracom}
+                      onChange={(e) => setDraft((p) => ({ ...p, tvaIntracom: e.target.value }))}
                       className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                     />
                   </div>
@@ -577,6 +605,14 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       {selectedClient.postalCode || selectedClient.city
                         ? `, ${selectedClient.postalCode} ${selectedClient.city}`.trim()
                         : ''}
+                    </span>
+                  )}
+                  {selectedClient.siret && (
+                    <span className="text-slate-600">SIRET : {selectedClient.siret}</span>
+                  )}
+                  {(selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)) && (
+                    <span className="text-slate-600">
+                      TVA : {selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)}
                     </span>
                   )}
                 </div>

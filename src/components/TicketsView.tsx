@@ -65,31 +65,38 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     setPage(1);
   }, [activeFilter, searchQuery, urgencyFilter]);
 
-  const filteredTickets = tickets.filter((ticket) => {
-    // Status filter
-    if (activeFilter !== 'all' && ticket.status !== activeFilter) return false;
+  const filteredTickets = tickets
+    .filter((ticket) => {
+      // Status filter
+      if (activeFilter !== 'all' && ticket.status !== activeFilter) return false;
 
-    // Urgency filter
-    if (urgencyFilter !== 'all' && ticket.urgency !== urgencyFilter) return false;
+      // Urgency filter
+      if (urgencyFilter !== 'all' && ticket.urgency !== urgencyFilter) return false;
 
-    // Text search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchCode = ticket.code.toLowerCase().includes(q);
-      const matchClient =
-        ticket.client.firstName.toLowerCase().includes(q) ||
-        ticket.client.lastName.toLowerCase().includes(q) ||
-        ticket.client.phone.includes(q);
-      const matchDevice =
-        ticket.device.model.toLowerCase().includes(q) ||
-        ticket.device.brand.toLowerCase().includes(q) ||
-        (ticket.device.serialNumber && ticket.device.serialNumber.toLowerCase().includes(q));
-      const matchProblem = ticket.reportedProblem.toLowerCase().includes(q);
-      if (!matchCode && !matchClient && !matchDevice && !matchProblem) return false;
-    }
+      // Text search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchCode = ticket.code.toLowerCase().includes(q);
+        const matchClient =
+          ticket.client.firstName.toLowerCase().includes(q) ||
+          ticket.client.lastName.toLowerCase().includes(q) ||
+          ticket.client.phone.includes(q);
+        const matchDevice =
+          ticket.device.model.toLowerCase().includes(q) ||
+          ticket.device.brand.toLowerCase().includes(q) ||
+          (ticket.device.serialNumber && ticket.device.serialNumber.toLowerCase().includes(q));
+        const matchProblem = ticket.reportedProblem.toLowerCase().includes(q);
+        if (!matchCode && !matchClient && !matchDevice && !matchProblem) return false;
+      }
 
-    return true;
-  });
+      return true;
+    })
+    .sort((a, b) => {
+      const timeA = new Date(a.createdAt).getTime() || 0;
+      const timeB = new Date(b.createdAt).getTime() || 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return b.code.localeCompare(a.code);
+    });
 
   return (
     <div className="space-y-6">
