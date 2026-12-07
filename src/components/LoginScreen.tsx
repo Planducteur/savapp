@@ -14,19 +14,16 @@ import {
   ArrowRight,
   ShieldCheck,
   AlertCircle,
-  RotateCcw,
   CheckCircle2,
 } from 'lucide-react';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: User) => void;
-  onOpenInstaller: () => void;
   sessionNotice?: string | null;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
-  onOpenInstaller,
   sessionNotice,
 }) => {
   const [email, setEmail] = useState('');
@@ -194,21 +191,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </form>
         </div>
 
-        {/* Footer actions: Link to installer */}
-        <div className="text-center space-y-2 text-xs">
-          <button
-            type="button"
-            onClick={onOpenInstaller}
-            className="text-slate-400 hover:text-white inline-flex items-center gap-1.5 transition-colors font-mono text-[11px]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Assistant d'Installation & Configuration Base de Données</span>
-          </button>
-
-          <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
-            <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
-            <span>Connexion sécurisée · Audit NF525 actif</span>
-          </div>
+        <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
+          <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
+          <span>Connexion sécurisée · Audit NF525 actif</span>
         </div>
       </div>
     </div>

@@ -155,6 +155,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
   const [profileErrorMsg, setProfileErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    setProfileForm((prev) => ({
+      ...prev,
+      name: currentUser.name || '',
+      email: currentUser.email || '',
+      title: currentUser.title || '',
+      phone: currentUser.phone || '',
+      hasPasskey: currentUser.hasPasskey,
+      has2FA: currentUser.has2FA,
+    }));
+  }, [currentUser]);
+
   // 2. Company / Enterprise State (Admin only)
   const [shopForm, setShopForm] = useState<ShopInfo>(() => api.getShopInfo());
   const [shopSuccessMsg, setShopSuccessMsg] = useState<string | null>(null);
@@ -2202,23 +2214,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={profileForm.hasPasskey}
-                    onChange={(e) => setProfileForm({ ...profileForm, hasPasskey: e.target.checked })}
-                    className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
-                  />
-                  <div>
-                    <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                      <Fingerprint className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Passkey FIDO2 (Empreinte / Touch ID / Face ID)</span>
-                    </span>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">
-                      Connexion instantanée sans mot de passe depuis cet appareil.
-                    </span>
+                <div className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="flex items-start gap-2.5">
+                    <Fingerprint className={`w-4 h-4 mt-0.5 ${profileForm.hasPasskey ? 'text-emerald-600' : 'text-blue-600'}`} />
+                    <div className="flex-1">
+                      <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Fingerprint className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Passkey FIDO2 (Empreinte / Touch ID / Face ID)</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 block mt-0.5">
+                        Connexion instantanée sans mot de passe depuis cet appareil.
+                      </span>
+                    </div>
                   </div>
-                </label>
+                  {profileForm.hasPasskey ? (
+                    <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                      ✓ Passkey déjà activée. Utilisez cette authentification pour vos prochaines connexions.
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Ouverture du modal WebAuthn
+                        const modalEvent = new CustomEvent('openWebAuthnModal');
+                        window.dispatchEvent(modalEvent);
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                    >
+                      <Fingerprint className="w-3.5 h-3.5" />
+                      <span>Enregistrer une Passkey</span>
+                    </button>
+                  )}
+                </div>
 
                 <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
                   <input

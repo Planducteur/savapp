@@ -29,7 +29,6 @@ interface HeaderProps {
   onSwitchUser: (user: User) => void;
   onOpenWebAuthn: () => void;
   onLogout: () => void;
-  onReopenInstaller: () => void;
   onOpenCustomerDisplay: () => void;
   onNavigateTab: (tab: DashboardTab) => void;
 }
@@ -41,7 +40,6 @@ export const Header: React.FC<HeaderProps> = ({
   onSwitchUser,
   onOpenWebAuthn,
   onLogout,
-  onReopenInstaller,
   onOpenCustomerDisplay,
   onNavigateTab,
 }) => {
@@ -236,17 +234,6 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>Sécurité Passkeys / WebAuthn</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowUserDropdown(false);
-                        onReopenInstaller();
-                      }}
-                      className="w-full text-left px-3.5 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
-                    >
-                      <RotateCcw className="w-4 h-4 text-slate-500" />
-                      <span>Assistant d'Installation PrestaShop</span>
-                    </button>
                   </div>
 
                   <div className="border-t border-slate-100 mt-1 pt-1">

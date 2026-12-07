@@ -560,6 +560,7 @@ class Store {
         ? this.zReport.carryoverFloatNextSession ?? this.zReport.cashClosingActual ?? 0
         : this.zReport?.previousClosingFloat ?? 0;
 
+    this.clearLocalBusinessData();
     this.purgeLegacyDemoSeedOnce();
     this.ensureDefaultModules();
     this.migrateLegacyTicketInvoices();
@@ -838,6 +839,7 @@ class Store {
   }
 
   private load<T>(key: string, defaultValue: T): T {
+    if (!this.isLocalSessionKey(key)) return defaultValue;
     try {
       const data = localStorage.getItem(key);
       return data ? JSON.parse(data) : defaultValue;
@@ -846,33 +848,44 @@ class Store {
     }
   }
 
+  private isLocalSessionKey(key: string): boolean {
+    return [
+      STORAGE_KEYS.CURRENT_USER,
+      STORAGE_KEYS.DB_CONFIG,
+      STORAGE_KEYS.INSTALLED,
+      STORAGE_KEYS.IS_AUTHENTICATED,
+    ].includes(key);
+  }
+
+  private clearLocalBusinessData() {
+    try {
+      const sessionKeys = new Set([
+        STORAGE_KEYS.CURRENT_USER,
+        STORAGE_KEYS.DB_CONFIG,
+        STORAGE_KEYS.INSTALLED,
+        STORAGE_KEYS.IS_AUTHENTICATED,
+      ]);
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('savio_') && !sessionKeys.has(key))
+        .forEach((key) => localStorage.removeItem(key));
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+  }
+
   private saveRaw<T>(key: string, value: T) {
+    if (!this.isLocalSessionKey(key)) return;
     try {
       localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {
-      console.warn('LocalStorage save failed:', e);
+    } catch {
+      // Storage may be unavailable in private browsing; the server remains authoritative.
     }
   }
 
   private save<T>(key: string, value: T) {
     this.saveRaw(key, value);
-    const nonSyncedKeys = new Set([
-      STORAGE_KEYS.INSTALLED,
-      STORAGE_KEYS.IS_AUTHENTICATED,
-      STORAGE_KEYS.AUTH_TOKEN,
-      STORAGE_KEYS.DB_CONFIG,
-      STORAGE_KEYS.CURRENT_USER,
-      STORAGE_KEYS.PENDING_SYNC,
-    ]);
-    if (!this.isHydratingFromDb && !nonSyncedKeys.has(key)) {
-      try {
-        localStorage.setItem(STORAGE_KEYS.PENDING_SYNC, 'true');
-      } catch {
-        // ignore
-      }
-      if (this.dbConfig?.isConnected) {
-        this.scheduleSyncToDatabase(150);
-      }
+    if (!this.isHydratingFromDb && !this.isLocalSessionKey(key) && this.dbConfig?.isConnected) {
+      this.scheduleSyncToDatabase(150);
     }
   }
 
@@ -4827,7 +4840,7 @@ ${taxSummaryXml}
       this.saveRaw(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
 
       if (options?.pullExisting && (!data.hasUsers || this.authToken)) {
-        await this.pullFromDatabase();
+        await this.pullFromDatabase({ mergePending: false });
       }
 
       return {
@@ -4914,7 +4927,8 @@ ${taxSummaryXml}
       }
 
       const d = json.data;
-      const shouldMerge = Boolean(options?.mergePending || this.hasPendingSync());
+      // A database switch must replace local state; only normal pulls may merge pending offline data.
+      const shouldMerge = options?.mergePending ?? this.hasPendingSync();
       this.isHydratingFromDb = true;
       try {
         if (Array.isArray(d.users)) this.users = d.users;
@@ -5020,6 +5034,13 @@ ${taxSummaryXml}
           lastSyncAt: json.pulledAt || new Date().toISOString(),
           syncError: undefined,
         };
+        if (!shouldMerge) {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
+          } catch {
+            // ignore
+          }
+        }
         this.persistAllLocal();
       } finally {
         this.isHydratingFromDb = false;
@@ -5205,7 +5226,7 @@ ${taxSummaryXml}
       }
 
       if (payload.useExistingDb) {
-        await this.pullFromDatabase();
+        await this.pullFromDatabase({ mergePending: false });
       } else {
         this.clients = [];
         this.inventory = [];
@@ -5249,7 +5270,7 @@ ${taxSummaryXml}
       httpClient.setAuthToken(this.authToken);
       if (bootData.csrfToken) httpClient.setCsrfToken(String(bootData.csrfToken));
       this.currentUser = bootData.user;
-      this.users = [bootData.user, ...this.users.filter((u) => u.email.toLowerCase() !== bootData.user.email.toLowerCase())];
+      this.users = [bootData.user];
       this.shopInfo = nextShopInfo;
       this.dbConfig = {
         ...this.dbConfig,
@@ -5263,46 +5284,21 @@ ${taxSummaryXml}
       };
       this.installed = true;
       this.authenticated = false;
+      try {
+        localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
+      } catch {
+        // ignore
+      }
       this.persistAllLocal();
       await this.syncToDatabase();
       return { success: true };
     }
 
-    // Local-only mode (explicitly chosen if no remote SQL server configured yet)
-    const adminUser: User = {
-      id: `usr_admin_${Date.now()}`,
-      name: `${payload.adminAccount.firstName} ${payload.adminAccount.lastName}`.trim(),
-      email: payload.adminAccount.email.trim(),
-      role: 'admin',
-      title: 'Directeur & Administrateur',
-      has2FA: false,
-      hasPasskey: Boolean(payload.adminAccount.enablePasskey),
-      password: payload.adminAccount.password,
+    return {
+      success: false,
+      message: 'Une base de données distante est obligatoire. Configurez la connexion SQL pour continuer.',
     };
 
-    this.currentUser = adminUser;
-    this.users = [adminUser];
-    this.shopInfo = nextShopInfo;
-    this.dbConfig = { ...DEFAULT_DB_CONFIG, isConnected: false, syncStatus: 'offline' };
-    this.clients = [];
-    this.inventory = [];
-    this.tickets = [];
-    this.invoices = [];
-    this.devisList = [];
-    this.creditNotes = [];
-    this.vouchers = [];
-    this.agendaEvents = [];
-    this.interventions = [];
-    this.warranties = [];
-    this.policeRegister = [];
-    this.auditLogs = [];
-    this.catalogServices = [];
-    this.modules = INITIAL_MODULES;
-    this.zReport = { ...INITIAL_Z_REPORT };
-    this.installed = true;
-    this.authenticated = false;
-    this.persistAllLocal();
-    return { success: true };
   }
 
   resetInstallation() {

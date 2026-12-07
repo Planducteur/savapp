@@ -114,6 +114,8 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({ user, onClose }) =
         throw new Error(regData?.message || "Échec de l'enregistrement serveur de la Passkey.");
       }
 
+      api.updateUser(user.id, { hasPasskey: true });
+      window.dispatchEvent(new CustomEvent('passkeyRegistered'));
       setIsSuccess(true);
       setStatusMessage('Passkey FIDO2 cryptographique enregistrée et vérifiée sur le serveur !');
       api.logAudit('AUTH_WEBAUTHN_SUCCESS', 'rgpd', user.id, `Clé FIDO2 enregistrée pour ${user.name}`);

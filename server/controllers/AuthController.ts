@@ -363,6 +363,16 @@ export function registerAuthRoutes(app: Express) {
           createdAt: new Date().toISOString(),
         });
         await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', JSON.stringify(filtered));
+        const registeredUserId = String(sessionUser?.sub || req.body?.userId || '');
+        if (!registeredUserId) {
+          res.status(401).json({ success: false, message: 'Session utilisateur requise pour enregistrer une Passkey.' });
+          return;
+        }
+        const passkeyFlag = db.engine === 'postgresql' ? 'TRUE' : '1';
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET has_passkey = ${passkeyFlag} WHERE id_user = ${ph(db.engine, 1)}`,
+          [registeredUserId]
+        );
         logger.security('SECURITY', 'PASSKEY_REGISTERED', `Clé FIDO2 enregistrée pour ${sessionUser?.email || 'utilisateur'}`, {
           actorId: sessionUser?.sub,
           ip: extractClientIp(req),

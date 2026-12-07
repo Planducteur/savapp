@@ -1840,9 +1840,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     Installation Terminée avec Succès !
                   </h2>
                   <p className="text-xs text-slate-400 max-w-md mx-auto">
-                    {dbConfig.database
-                      ? <>La base de données <strong className="text-white font-mono">{dbConfig.database}</strong> est connectée et les tables sont prêtes.</>
-                      : <>L'atelier est prêt en mode local navigateur (vous pourrez connecter une base MySQL à tout moment depuis l'administration).</>}
+                    La base de données <strong className="text-white font-mono">{dbConfig.database}</strong> est connectée et les tables sont prêtes.
                   </p>
                 </div>
 

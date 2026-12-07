@@ -49,6 +49,7 @@ const PageLoadingSkeleton: React.FC = () => (
 export default function App() {
   // Global Lifecycle States: Installer -> Login -> Dashboard
   const [isInstalled, setIsInstalled] = useState<boolean>(() => api.isInstalled());
+  const [installationChecked, setInstallationChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => api.isAuthenticated());
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
@@ -134,6 +135,16 @@ export default function App() {
   };
 
   useEffect(() => {
+    const handleOpenWebAuthn = () => {
+      setShowWebAuthnModal(true);
+    };
+    window.addEventListener('openWebAuthnModal', handleOpenWebAuthn);
+    return () => {
+      window.removeEventListener('openWebAuthnModal', handleOpenWebAuthn);
+    };
+  }, []);
+
+  useEffect(() => {
     const handleStorageChange = () => {
       setIsInstalled(api.isInstalled());
       reloadData();
@@ -146,12 +157,20 @@ export default function App() {
       );
       setIsAuthenticated(false);
     };
+    const handlePasskeyRegistered = () => reloadData();
 
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('savio-db-synced', handleStorageChange);
     window.addEventListener('savio-auth-expired', handleAuthExpired);
+    window.addEventListener('passkeyRegistered', handlePasskeyRegistered);
 
     api.refreshServerDatabaseStatus().then(async (status) => {
+      setInstallationChecked(true);
+      // Le serveur fait autorité : si la BDD est connectée et contient des utilisateurs,
+      // l'installation est considérée comme effectuée même si le tirage des données échoue.
+      if (status.connected && status.hasUsers) {
+        setIsInstalled(true);
+      }
       if (status.connected) {
         const session = await api.verifyServerSession();
         if (session.authRequired && !session.authenticated && api.isAuthenticated()) {
@@ -170,6 +189,8 @@ export default function App() {
           reloadData();
         }
       }
+    }).catch(() => {
+      setInstallationChecked(true);
     });
 
     api.syncModulesWithServer().then(() => {
@@ -180,17 +201,12 @@ export default function App() {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('savio-db-synced', handleStorageChange);
       window.removeEventListener('savio-auth-expired', handleAuthExpired);
+      window.removeEventListener('passkeyRegistered', handlePasskeyRegistered);
     };
   }, []);
 
   const handleLogout = () => {
     api.logout();
-    setIsAuthenticated(false);
-  };
-
-  const handleReopenInstaller = () => {
-    api.resetInstallation();
-    setIsInstalled(false);
     setIsAuthenticated(false);
   };
 
@@ -209,6 +225,11 @@ export default function App() {
         />
       </Suspense>
     );
+  }
+
+  // The server/database is the installation source of truth across browsers and private windows.
+  if (!installationChecked) {
+    return <PageLoadingSkeleton />;
   }
 
   // 1. If not yet installed, display the PrestaShop-style Installation Wizard
@@ -255,7 +276,6 @@ export default function App() {
             setIsAuthenticated(true);
             reloadData();
           }}
-          onOpenInstaller={handleReopenInstaller}
         />
       </Suspense>
     );
@@ -272,7 +292,6 @@ export default function App() {
         onSwitchUser={handleSwitchUser}
         onOpenWebAuthn={() => setShowWebAuthnModal(true)}
         onLogout={handleLogout}
-        onReopenInstaller={handleReopenInstaller}
         onOpenCustomerDisplay={() => setIsCustomerDisplay(true)}
         onNavigateTab={handleTabChange}
       />
@@ -379,9 +398,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'database' && currentUser.role === 'admin' && (
-          <DatabaseManagerView onReopenInstaller={handleReopenInstaller} />
-        )}
+        {currentTab === 'database' && currentUser.role === 'admin' && <DatabaseManagerView />}
 
         {currentTab === 'modules' && currentUser.role === 'admin' && (
           <ModulesView

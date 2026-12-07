@@ -39,13 +39,7 @@ import {
   FolderArchive,
 } from 'lucide-react';
 
-interface DatabaseManagerViewProps {
-  onReopenInstaller: () => void;
-}
-
-export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
-  onReopenInstaller,
-}) => {
+export const DatabaseManagerView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'hosting' | 'export_sql' | 'tables' | 'guides'>('hosting');
   const [dbConfig, setDbConfig] = useState<DatabaseConfig>(() => api.getDatabaseConfig());
   const [tables, setTables] = useState<DatabaseTableInfo[]>(() => api.getDatabaseTables());
@@ -1780,16 +1774,6 @@ export const DatabaseManagerView: React.FC<DatabaseManagerViewProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onReopenInstaller}
-                  className="flex items-center gap-1.5 px-3 py-2 text-slate-500 hover:text-slate-800 text-xs font-medium"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Assistant d'installation</span>
-                </button>
-              </div>
             </div>
 
             {/* Test Connection Result Box */}
