@@ -19,11 +19,13 @@ import {
 
 interface LoginScreenProps {
   onLoginSuccess: (user: User) => void;
+  onRequireInstall?: () => void;
   sessionNotice?: string | null;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
+  onRequireInstall,
   sessionNotice,
 }) => {
   const [email, setEmail] = useState('');
@@ -37,8 +39,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   useEffect(() => {
     httpClient.ensureCsrfToken().catch(() => {});
-    api.refreshServerDatabaseStatus().catch(() => {});
-  }, []);
+    api
+      .refreshServerDatabaseStatus()
+      .then((status) => {
+        if (!status.connected || !status.hasUsers) {
+          onRequireInstall?.();
+        }
+      })
+      .catch(() => {});
+  }, [onRequireInstall]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,6 +56,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setInfoMsg(null);
 
     try {
+      const status = await api.refreshServerDatabaseStatus();
+      if (!status.connected || !status.hasUsers) {
+        onRequireInstall?.();
+        return;
+      }
       const res = await api.loginAsync(email.trim(), password);
       if (res.success && res.user) {
         onLoginSuccess(res.user);

@@ -5,10 +5,11 @@
 
 import { Express, Request, Response } from 'express';
 import { validatePrefix } from '../config/constants';
-import { currentDbConfig, DbAdapter, formatDbDiagnostic, openConnection, qId } from '../classes/DatabaseManager';
+import { currentDbConfig, DbAdapter, decryptTicketClientJson, formatDbDiagnostic, openConnection, qId } from '../classes/DatabaseManager';
 import { safeJsonParse } from '../classes/ZipUtils';
 import { cacheManager } from '../classes/CacheManager';
-import { createRateLimiter } from '../classes/SecurityGuard';
+import { createRateLimiter, extractClientIp, verifyWebhookHmacSha512AntiReplay } from '../classes/SecurityGuard';
+import { logger } from '../classes/Logger';
 
 const publicLimiter = createRateLimiter({
   name: 'public_api',
@@ -495,7 +496,7 @@ export function registerPublicRoutes(app: Express) {
         return;
       }
 
-      const clientData = safeJsonParse<any>(t.client_json, {});
+      const clientData = decryptTicketClientJson(t.client_json, {});
       const deviceData = safeJsonParse<any>(t.device_json, {});
       const devisData = safeJsonParse<any>(t.devis_json, null);
       const notes = safeJsonParse<any[]>(t.diagnostic_notes_json, []);
@@ -741,5 +742,59 @@ export function registerPublicRoutes(app: Express) {
         }
       }
     }
+  });
+
+  // Payment & external webhooks protected by HMAC-SHA512 + 5-min anti-replay (timestamp + nonce)
+  app.post('/api/v1/webhooks/payment', publicLimiter, (req: Request, res: Response) => {
+    const rawBody =
+      typeof (req as any).rawBody === 'string'
+        ? (req as any).rawBody
+        : JSON.stringify(req.body ?? {});
+
+    const verification = verifyWebhookHmacSha512AntiReplay({
+      rawBody,
+      signatureHeader: String(req.headers['x-savio-signature'] || ''),
+      timestampHeader: String(req.headers['x-savio-timestamp'] || ''),
+      nonceHeader: String(req.headers['x-savio-nonce'] || ''),
+    });
+
+    const ip = extractClientIp(req);
+
+    if (!verification.valid) {
+      const isReplay =
+        verification.code === 'REPLAY_ATTACK_DETECTED' ||
+        verification.code === 'REPLAY_TIMESTAMP_EXPIRED';
+      logger.security(
+        'SECURITY',
+        isReplay ? 'WEBHOOK_REPLAY_BLOCKED' : 'WEBHOOK_SIGNATURE_INVALID',
+        `${verification.code} (${req.path}): ${verification.message}`,
+        { ip, status: 'blocked' }
+      );
+      res.status(verification.code === 'REPLAY_ATTACK_DETECTED' ? 409 : 401).json({
+        success: false,
+        code: verification.code,
+        message: verification.message,
+      });
+      return;
+    }
+
+    const eventType = String(req.body?.event || req.body?.type || 'payment.event');
+    const reference = String(req.body?.reference || req.body?.invoiceNumber || '');
+    logger.security(
+      'SECURITY',
+      'WEBHOOK_PAYMENT_VERIFIED',
+      `Webhook HMAC-SHA512 authentifié (${eventType}${reference ? ` · ${reference}` : ''})`,
+      { ip, status: 'ok' }
+    );
+
+    res.json({
+      success: true,
+      verified: true,
+      algorithm: 'HMAC-SHA512',
+      antiReplay: 'timestamp<=300s+nonce',
+      timestamp: verification.timestamp,
+      nonce: verification.nonce,
+      event: eventType,
+    });
   });
 }

@@ -170,6 +170,14 @@ try {
                     echo json_encode(['success' => false, 'message' => 'Email ou mot de passe incorrect.']);
                     exit;
                 }
+                if (savio_needs_password_rehash_argon2id((string)$row['password_hash'])) {
+                    try {
+                        $newHash = savio_hash_password_argon2id($password);
+                        $rehashStmt = $pdo->prepare("UPDATE `{$DB_PREFIX}users` SET `password_hash` = ? WHERE `id_user` = ?");
+                        $rehashStmt->execute([$newHash, $row['id_user']]);
+                    } catch (Throwable $ignored) {
+                    }
+                }
                 $user = [
                     'id' => $row['id_user'],
                     'name' => $row['name'],
@@ -243,7 +251,7 @@ try {
                         'lastName' => $c['lastname'] ?? '',
                         'email' => $c['email'] ?? '',
                         'phone' => $c['phone'] ?? '',
-                        'address' => $c['address'] ?? '',
+                        'address' => savio_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
                         'siret' => $c['siret'] ?? null,
                         'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
                         'anonymized' => (bool)($c['is_anonymized'] ?? false),
@@ -285,6 +293,29 @@ try {
 
             case 'modules':
                 echo json_encode(['success' => true, 'modules' => savio_read_modules_from_disk($modulesDir)]);
+                exit;
+
+            case 'webhooks/payment':
+                savio_rate_limit_check($rootDir, 'php_webhook', 60, 60);
+                $whSecret = trim((string)getenv('SAVIO_WEBHOOK_SECRET'));
+                if ($whSecret === '') {
+                    $whSecret = savio_resolve_php_secret($rootDir);
+                }
+                $check = savio_verify_hmac_sha512_antireplay(
+                    $rootDir,
+                    $rawBody,
+                    (string)($_SERVER['HTTP_X_SAVIO_SIGNATURE'] ?? ''),
+                    (string)($_SERVER['HTTP_X_SAVIO_TIMESTAMP'] ?? ''),
+                    (string)($_SERVER['HTTP_X_SAVIO_NONCE'] ?? ''),
+                    $whSecret
+                );
+                if (!$check['valid']) {
+                    savio_log($rootDir, 'security', 'SECURITY', 'PHP_WEBHOOK_BLOCKED', (string)($check['code'] ?? 'INVALID'));
+                    http_response_code(($check['code'] ?? '') === 'REPLAY_ATTACK_DETECTED' ? 409 : 401);
+                    echo json_encode(['success' => false, 'code' => $check['code'], 'message' => $check['message']]);
+                    exit;
+                }
+                echo json_encode(['success' => true, 'verified' => true, 'algorithm' => 'HMAC-SHA512', 'antiReplay' => 'timestamp<=300s+nonce']);
                 exit;
 
             case 'system/architecture':

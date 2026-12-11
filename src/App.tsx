@@ -70,18 +70,11 @@ export default function App() {
 
   const [currentTab, setCurrentTab] = useState<DashboardTab>('tickets');
 
-  // Collapsible Left Navigation Menu state (persisted in localStorage)
-  const [isMenuOpen, setIsMenuOpen] = useState<boolean>(() => {
-    const saved = localStorage.getItem('savio_menu_visible');
-    return saved !== null ? saved === 'true' : true;
-  });
+  // Collapsible Left Navigation Menu state (in memory only)
+  const [isMenuOpen, setIsMenuOpen] = useState<boolean>(true);
 
   const handleToggleMenu = () => {
-    setIsMenuOpen((prev) => {
-      const next = !prev;
-      localStorage.setItem('savio_menu_visible', String(next));
-      return next;
-    });
+    setIsMenuOpen((prev) => !prev);
   };
 
   const [currentUser, setCurrentUser] = useState<User>(() => api.getCurrentUser());
@@ -145,62 +138,76 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const handleStorageChange = () => {
+    const handleSyncState = () => {
       setIsInstalled(api.isInstalled());
+      setIsAuthenticated(api.isAuthenticated());
       reloadData();
     };
     const handleAuthExpired = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
       setAuthNotice(
         detail?.message ||
-          'Session expirée ou non vérifiée. Veuillez vous reconnecter pour enregistrer dans la base de données.'
+          'Session expirée ou non vérifiée. Veuillez vous reconnecter pour accéder à la base de données.'
       );
+      api.setAuthenticated(false);
       setIsAuthenticated(false);
+      api.refreshServerDatabaseStatus().then((status) => {
+        if (!status.connected || !status.hasUsers) {
+          setIsInstalled(false);
+          reloadData();
+        }
+      });
     };
     const handlePasskeyRegistered = () => reloadData();
 
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('savio-db-synced', handleStorageChange);
+    window.addEventListener('savio-db-synced', handleSyncState);
     window.addEventListener('savio-auth-expired', handleAuthExpired);
+    window.addEventListener('savio:auth-expired', handleAuthExpired);
     window.addEventListener('passkeyRegistered', handlePasskeyRegistered);
 
-    api.refreshServerDatabaseStatus().then(async (status) => {
-      setInstallationChecked(true);
-      // Le serveur fait autorité : si la BDD est connectée et contient des utilisateurs,
-      // l'installation est considérée comme effectuée même si le tirage des données échoue.
-      if (status.connected && status.hasUsers) {
+    api
+      .refreshServerDatabaseStatus()
+      .then(async (status) => {
+        setInstallationChecked(true);
+        if (!status.connected || !status.hasUsers) {
+          setIsInstalled(false);
+          setIsAuthenticated(false);
+          reloadData();
+          return;
+        }
         setIsInstalled(true);
-      }
-      if (status.connected) {
         const session = await api.verifyServerSession();
-        if (session.authRequired && !session.authenticated && api.isAuthenticated()) {
-          setAuthNotice(
-            'Session expirée ou non vérifiée. Veuillez vous reconnecter pour accéder à la base de données.'
-          );
+        if (!session.dbConnected || !session.hasUsers) {
+          setIsInstalled(false);
+          setIsAuthenticated(false);
+          reloadData();
+          return;
+        }
+        if (!session.authenticated) {
           api.setAuthenticated(false);
           setIsAuthenticated(false);
-        }
-        if (!session.authRequired || session.authenticated) {
-          await api.pullFromDatabase({ mergePending: true });
-          if (api.hasPendingSync() && session.authenticated) {
-            await api.syncToDatabase();
-          }
-          setIsInstalled(api.isInstalled());
           reloadData();
+          return;
         }
-      }
-    }).catch(() => {
-      setInstallationChecked(true);
-    });
+        await api.pullFromDatabase({ mergePending: false });
+        setIsInstalled(api.isInstalled());
+        setIsAuthenticated(api.isAuthenticated());
+        reloadData();
+      })
+      .catch(() => {
+        setInstallationChecked(true);
+        setIsInstalled(false);
+        setIsAuthenticated(false);
+      });
 
     api.syncModulesWithServer().then(() => {
       setModulesRevision((v) => v + 1);
     });
 
     return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('savio-db-synced', handleStorageChange);
+      window.removeEventListener('savio-db-synced', handleSyncState);
       window.removeEventListener('savio-auth-expired', handleAuthExpired);
+      window.removeEventListener('savio:auth-expired', handleAuthExpired);
       window.removeEventListener('passkeyRegistered', handlePasskeyRegistered);
     };
   }, []);
@@ -270,6 +277,11 @@ export default function App() {
       <Suspense fallback={<PageLoadingSkeleton />}>
         <LoginScreen
           sessionNotice={authNotice}
+          onRequireInstall={() => {
+            setIsInstalled(false);
+            setIsAuthenticated(false);
+            reloadData();
+          }}
           onLoginSuccess={(user) => {
             setAuthNotice(null);
             setCurrentUser(user);

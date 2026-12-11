@@ -482,88 +482,46 @@ class Store {
   private syncInFlight: Promise<{ success: boolean; message?: string }> | null = null;
   private syncQueued = false;
   private companyLookupCache = new Map<string, { ts: number; results: CompanyLookupResult[] }>();
+  private memoryCatalogs = new Map<string, any>();
+  private activeCustomerTicketId: string | null = null;
 
   constructor() {
-    this.clients = this.load(STORAGE_KEYS.CLIENTS, INITIAL_CLIENTS);
-    this.inventory = this.load(STORAGE_KEYS.INVENTORY, INITIAL_INVENTORY);
-    this.tickets = this.load(STORAGE_KEYS.TICKETS, INITIAL_TICKETS);
-    this.uninstalledModuleIds = this.load(STORAGE_KEYS.UNINSTALLED_MODULES, [] as string[]);
-    this.modules = this.load(STORAGE_KEYS.MODULES, INITIAL_MODULES).filter(
-      (m) => !this.uninstalledModuleIds.includes(m.id)
-    );
-    this.zReport = this.load(STORAGE_KEYS.Z_REPORT, INITIAL_Z_REPORT);
-    this.auditLogs = this.load(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
-    this.tiimeConfig = this.load(STORAGE_KEYS.TIIME_CONFIG, INITIAL_TIIME_CONFIG);
-    this.users = this.load(STORAGE_KEYS.USERS, INITIAL_USERS);
-    this.shopInfo = this.load(STORAGE_KEYS.SHOP_INFO, DEFAULT_SHOP_INFO);
-    if (!this.shopInfo.paymentMethods || this.shopInfo.paymentMethods.length === 0) {
-      this.shopInfo.paymentMethods = DEFAULT_PAYMENT_METHODS;
-    }
-    this.currentUser = this.load(STORAGE_KEYS.CURRENT_USER, this.users[0] || EMPTY_GUEST_USER);
-    this.dbConfig = this.load(STORAGE_KEYS.DB_CONFIG, DEFAULT_DB_CONFIG);
-    this.installed = this.load(STORAGE_KEYS.INSTALLED, false);
-    this.authenticated = this.load(STORAGE_KEYS.IS_AUTHENTICATED, false);
+    this.wipeAllBrowserStorage();
+
+    this.clients = [...INITIAL_CLIENTS];
+    this.inventory = [...INITIAL_INVENTORY];
+    this.tickets = [...INITIAL_TICKETS];
+    this.uninstalledModuleIds = [];
+    this.modules = [...INITIAL_MODULES];
+    this.zReport = { ...INITIAL_Z_REPORT };
+    this.auditLogs = [...INITIAL_AUDIT_LOGS];
+    this.tiimeConfig = { ...INITIAL_TIIME_CONFIG };
+    this.users = [...INITIAL_USERS];
+    this.shopInfo = { ...DEFAULT_SHOP_INFO, paymentMethods: [...DEFAULT_PAYMENT_METHODS] };
+    this.currentUser = { ...EMPTY_GUEST_USER };
+    this.dbConfig = { ...DEFAULT_DB_CONFIG };
+    this.installed = false;
+    this.authenticated = false;
     this.authToken = httpClient.getAuthToken();
-    try {
-      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    } catch {
-      // ignore
-    }
-    this.invoices = this.load(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
-    this.devisList = this.load(STORAGE_KEYS.DEVIS, INITIAL_DEVIS);
-    this.creditNotes = this.load(STORAGE_KEYS.CREDIT_NOTES, INITIAL_CREDIT_NOTES);
-    this.vouchers = this.load(STORAGE_KEYS.VOUCHERS, INITIAL_VOUCHERS);
-    this.agendaEvents = this.load(STORAGE_KEYS.AGENDA, INITIAL_AGENDA_EVENTS);
-    this.interventions = this.load(STORAGE_KEYS.INTERVENTIONS, INITIAL_INTERVENTIONS);
-    this.warranties = this.load(STORAGE_KEYS.WARRANTIES, INITIAL_WARRANTIES);
-    this.policeRegister = this.load(STORAGE_KEYS.POLICE_REGISTER, INITIAL_POLICE_REGISTER);
-    this.catalogServices = this.load(STORAGE_KEYS.CATALOG_SERVICES, INITIAL_CATALOG_SERVICES);
-    this.hookLogs = this.load(STORAGE_KEYS.HOOK_LOGS, []);
-    this.heldCarts = this.load(STORAGE_KEYS.POS_HELD_CARTS, []);
-    this.stockMovements = this.load(STORAGE_KEYS.STOCK_MOVEMENTS, [] as StockMovement[]);
-    this.expenses = this.load(STORAGE_KEYS.EXPENSES, [] as AccountingExpense[]);
-    this.posSalesHistory = this.load(STORAGE_KEYS.POS_SALES_HISTORY, [] as POSSale[]);
-    this.zReportsHistory = this.load(STORAGE_KEYS.Z_REPORTS_HISTORY, [] as DailyZReport[]);
 
-    // Hydrate posSalesHistory with any sales present in current zReport
-    if (this.zReport?.sessionSales?.length) {
-      const seenIds = new Set(this.posSalesHistory.map((s) => s.id));
-      const missingSales = this.zReport.sessionSales.filter((s) => !seenIds.has(s.id));
-      if (missingSales.length > 0) {
-        this.posSalesHistory = [...missingSales, ...this.posSalesHistory];
-        this.saveRaw(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
-      }
-    }
+    this.invoices = [...INITIAL_INVOICES];
+    this.devisList = [...INITIAL_DEVIS];
+    this.creditNotes = [...INITIAL_CREDIT_NOTES];
+    this.vouchers = [...INITIAL_VOUCHERS];
+    this.agendaEvents = [...INITIAL_AGENDA_EVENTS];
+    this.interventions = [...INITIAL_INTERVENTIONS];
+    this.warranties = [...INITIAL_WARRANTIES];
+    this.policeRegister = [...INITIAL_POLICE_REGISTER];
+    this.catalogServices = [...INITIAL_CATALOG_SERVICES];
+    this.hookLogs = [];
+    this.heldCarts = [];
+    this.stockMovements = [];
+    this.expenses = [];
+    this.posSalesHistory = [];
+    this.zReportsHistory = [];
+    this.lastClosingFloat = 0;
 
-    if (this.stockMovements.length === 0 && this.inventory.length > 0) {
-      this.stockMovements = this.inventory
-        .filter((inv) => inv.quantity > 0)
-        .map((inv, idx) => ({
-          id: `mov_init_${inv.id}_${idx}`,
-          itemId: inv.id,
-          itemName: inv.name,
-          itemSku: inv.sku || `${inv.category}/${inv.brand || inv.subCategory || ''}/${inv.model || ''}`,
-          stockType: inv.stockType,
-          reason: 'initial',
-          quantityChange: inv.quantity,
-          quantityAfter: inv.quantity,
-          date: new Date(Date.now() - (idx + 1) * 3600000).toISOString(),
-          author: this.currentUser?.name || 'Administrateur',
-        }));
-      this.save(STORAGE_KEYS.STOCK_MOVEMENTS, this.stockMovements);
-    }
-    const storedFloat = this.load<number>(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, 0);
-    this.lastClosingFloat =
-      storedFloat > 0
-        ? storedFloat
-        : this.zReport?.status === 'closed'
-        ? this.zReport.carryoverFloatNextSession ?? this.zReport.cashClosingActual ?? 0
-        : this.zReport?.previousClosingFloat ?? 0;
-
-    this.clearLocalBusinessData();
-    this.purgeLegacyDemoSeedOnce();
     this.ensureDefaultModules();
-    this.migrateLegacyTicketInvoices();
   }
 
   private ensureDefaultModules() {
@@ -759,93 +717,62 @@ class Store {
     }
   }
 
-  private purgeLegacyDemoSeedOnce() {
+  private wipeAllBrowserStorage() {
     try {
-      if (localStorage.getItem(STORAGE_KEYS.LEGACY_PURGED) === 'true') return;
-
-      this.clients = this.clients.filter((c) => !LEGACY_DEMO_CLIENT_IDS.has(c.id));
-      this.inventory = this.inventory.filter((i) => !LEGACY_DEMO_INVENTORY_IDS.has(i.id));
-      this.tickets = this.tickets.filter((t) => !LEGACY_DEMO_TICKET_IDS.has(t.id));
-      this.auditLogs = this.auditLogs.filter((a) => !LEGACY_DEMO_AUDIT_IDS.has(a.id));
-      this.invoices = this.invoices.filter((i) => !LEGACY_DEMO_INVOICE_IDS.has(i.id));
-      this.devisList = this.devisList.filter((d) => !LEGACY_DEMO_DEVIS_IDS.has(d.id));
-      this.creditNotes = this.creditNotes.filter((c) => !LEGACY_DEMO_CREDIT_IDS.has(c.id));
-      this.vouchers = this.vouchers.filter((v) => !LEGACY_DEMO_VOUCHER_IDS.has(v.id));
-      this.agendaEvents = this.agendaEvents.filter((e) => !LEGACY_DEMO_AGENDA_IDS.has(e.id));
-      this.interventions = this.interventions.filter((i) => !LEGACY_DEMO_INTERVENTION_IDS.has(i.id));
-      this.warranties = this.warranties.filter((w) => !LEGACY_DEMO_WARRANTY_IDS.has(w.id));
-      this.policeRegister = this.policeRegister.filter((p) => !LEGACY_DEMO_POLICE_IDS.has(p.id));
-      this.users = this.users.filter((u) => !LEGACY_DEMO_USER_IDS.has(u.id));
-      this.catalogServices = this.catalogServices.filter((s) => !s.id.startsWith('srv_iph') && !s.id.startsWith('srv_s2') && !s.id.startsWith('srv_ps5') && !s.id.startsWith('srv_nsw') && !s.id.startsWith('srv_uni_'));
-
-      if (this.zReport?.id === 'z_20261022_01') {
-        this.zReport = { ...INITIAL_Z_REPORT };
-      }
-      if (this.tiimeConfig?.apiKey === 'tiime_live_sk_89283749817294801') {
-        this.tiimeConfig = { ...INITIAL_TIIME_CONFIG };
-      }
-      if (this.shopInfo?.siret === '849 203 118 00019') {
-        this.shopInfo = { ...DEFAULT_SHOP_INFO };
-      }
-      if (LEGACY_DEMO_USER_IDS.has(this.currentUser?.id)) {
-        this.currentUser = this.users[0] || EMPTY_GUEST_USER;
-        this.authenticated = false;
-      }
-      if (this.dbConfig?.username === 'savio_dbuser' || this.dbConfig?.username === 'savio_admin' || this.dbConfig?.database === 'savio_db') {
-        this.dbConfig = { ...DEFAULT_DB_CONFIG };
-      }
-      if (this.users.length === 0) {
-        this.installed = false;
-        this.authenticated = false;
-      }
-
-      this.isHydratingFromDb = true;
-      this.persistAllLocal();
-      localStorage.setItem(STORAGE_KEYS.LEGACY_PURGED, 'true');
-      this.isHydratingFromDb = false;
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('savio_'))
+        .forEach((key) => localStorage.removeItem(key));
     } catch {
-      this.isHydratingFromDb = false;
+      // Storage may be unavailable in private browsing.
     }
+    try {
+      Object.keys(sessionStorage)
+        .filter((key) => key.startsWith('savio_'))
+        .forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+  }
+
+  private clearInMemoryBusinessState() {
+    this.clients = [];
+    this.inventory = [];
+    this.tickets = [];
+    this.invoices = [];
+    this.devisList = [];
+    this.creditNotes = [];
+    this.vouchers = [];
+    this.agendaEvents = [];
+    this.interventions = [];
+    this.warranties = [];
+    this.policeRegister = [];
+    this.auditLogs = [];
+    this.catalogServices = [];
+    this.heldCarts = [];
+    this.expenses = [];
+    this.stockMovements = [];
+    this.posSalesHistory = [];
+    this.zReportsHistory = [];
+    this.hookLogs = [];
+    this.lastClosingFloat = 0;
+    this.zReport = { ...INITIAL_Z_REPORT };
+    this.users = [];
+    this.currentUser = { ...EMPTY_GUEST_USER };
+    this.shopInfo = { ...DEFAULT_SHOP_INFO, paymentMethods: [...DEFAULT_PAYMENT_METHODS] };
+    this.tiimeConfig = { ...INITIAL_TIIME_CONFIG };
+    this.memoryCatalogs.clear();
+    this.activeCustomerTicketId = null;
   }
 
   private persistAllLocal() {
-    this.saveRaw(STORAGE_KEYS.CLIENTS, this.clients);
-    this.saveRaw(STORAGE_KEYS.INVENTORY, this.inventory);
-    this.saveRaw(STORAGE_KEYS.TICKETS, this.tickets);
-    this.saveRaw(STORAGE_KEYS.MODULES, this.modules);
-    this.saveRaw(STORAGE_KEYS.Z_REPORT, this.zReport);
-    this.saveRaw(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
-    this.saveRaw(STORAGE_KEYS.TIIME_CONFIG, this.tiimeConfig);
-    this.saveRaw(STORAGE_KEYS.USERS, this.users);
-    this.saveRaw(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
-    this.saveRaw(STORAGE_KEYS.CURRENT_USER, this.currentUser);
-    this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
-    this.saveRaw(STORAGE_KEYS.INSTALLED, this.installed);
-    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, this.authenticated);
-    this.saveRaw(STORAGE_KEYS.INVOICES, this.invoices);
-    this.saveRaw(STORAGE_KEYS.DEVIS, this.devisList);
-    this.saveRaw(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
-    this.saveRaw(STORAGE_KEYS.VOUCHERS, this.vouchers);
-    this.saveRaw(STORAGE_KEYS.AGENDA, this.agendaEvents);
-    this.saveRaw(STORAGE_KEYS.INTERVENTIONS, this.interventions);
-    this.saveRaw(STORAGE_KEYS.WARRANTIES, this.warranties);
-    this.saveRaw(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
-    this.saveRaw(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
-    this.saveRaw(STORAGE_KEYS.POS_HELD_CARTS, this.heldCarts);
-    this.saveRaw(STORAGE_KEYS.POS_LAST_CLOSING_FLOAT, this.lastClosingFloat);
-    this.saveRaw(STORAGE_KEYS.EXPENSES, this.expenses);
-    this.saveRaw(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
-    this.saveRaw(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
+    // Intentionally empty: zero local browser storage outside SQL database.
   }
 
   private load<T>(key: string, defaultValue: T): T {
-    if (!this.isLocalSessionKey(key)) return defaultValue;
-    try {
-      const data = localStorage.getItem(key);
-      return data ? JSON.parse(data) : defaultValue;
-    } catch {
-      return defaultValue;
+    if (this.memoryCatalogs.has(key)) {
+      return this.memoryCatalogs.get(key) as T;
     }
+    return defaultValue;
   }
 
   private isLocalSessionKey(key: string): boolean {
@@ -857,28 +784,13 @@ class Store {
     ].includes(key);
   }
 
-  private clearLocalBusinessData() {
-    try {
-      const sessionKeys = new Set([
-        STORAGE_KEYS.CURRENT_USER,
-        STORAGE_KEYS.DB_CONFIG,
-        STORAGE_KEYS.INSTALLED,
-        STORAGE_KEYS.IS_AUTHENTICATED,
-      ]);
-      Object.keys(localStorage)
-        .filter((key) => key.startsWith('savio_') && !sessionKeys.has(key))
-        .forEach((key) => localStorage.removeItem(key));
-    } catch {
-      // Storage may be unavailable in private browsing.
-    }
-  }
-
   private saveRaw<T>(key: string, value: T) {
-    if (!this.isLocalSessionKey(key)) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Storage may be unavailable in private browsing; the server remains authoritative.
+    if (
+      key === 'savio_device_taxonomy' ||
+      key.startsWith('savio_catalog_') ||
+      key.startsWith('savio_stock_categories_hierarchy_')
+    ) {
+      this.memoryCatalogs.set(key, value);
     }
   }
 
@@ -890,22 +802,14 @@ class Store {
   }
 
   hasPendingSync(): boolean {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.PENDING_SYNC) === 'true';
-    } catch {
-      return false;
-    }
+    return false;
   }
 
   private handleAuthExpired(message?: string) {
     this.authenticated = false;
     this.authToken = null;
-    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    } catch {
-      // ignore
-    }
+    this.currentUser = { ...EMPTY_GUEST_USER };
+    this.wipeAllBrowserStorage();
     httpClient.clearSessionTokens();
     window.dispatchEvent(
       new CustomEvent('savio-auth-expired', {
@@ -2564,20 +2468,16 @@ class Store {
 
   // --- Customer Facing Display (Borne / 2ème Écran Client) ---
   setActiveCustomerTicket(ticketId: string | null) {
-    if (ticketId) {
-      localStorage.setItem('savio_active_customer_ticket', ticketId);
-    } else {
-      localStorage.removeItem('savio_active_customer_ticket');
-    }
+    this.activeCustomerTicketId = ticketId || null;
     window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: ticketId }));
   }
 
   getActiveCustomerTicketId(): string | null {
-    return localStorage.getItem('savio_active_customer_ticket');
+    return this.activeCustomerTicketId;
   }
 
   clearActiveCustomerTicket() {
-    localStorage.removeItem('savio_active_customer_ticket');
+    this.activeCustomerTicketId = null;
     window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: null }));
   }
 
@@ -4311,6 +4211,27 @@ ${taxSummaryXml}
     }
   }
 
+  async getSystemPrerequisites(): Promise<{
+    success: boolean;
+    checkedAt?: string;
+    checks?: {
+      node: { ok: boolean; version: string };
+      sqlDrivers: { ok: boolean; postgresql: boolean; mysql: boolean };
+      crypto: { ok: boolean };
+      storage: { ok: boolean; cacheWritable: boolean; logsWritable: boolean };
+      transport: { ok: boolean; https: boolean; localhost: boolean };
+    };
+  } | null> {
+    try {
+      const resp = await httpClient.request('/api/v1/system/prerequisites');
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      return data?.success ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
   // --- Audit Logs ---
   getAuditLogs() {
     return this.auditLogs;
@@ -4330,40 +4251,67 @@ ${taxSummaryXml}
 
   // --- Authentication ---
   isAuthenticated(): boolean {
-    if (this.dbConfig?.isConnected && this.users.length > 0) {
-      return Boolean(this.authenticated && this.authToken);
-    }
-    return this.authenticated;
+    return Boolean(this.authenticated && this.authToken && this.dbConfig?.isConnected);
   }
 
   setAuthenticated(val: boolean) {
     this.authenticated = val;
-    this.save(STORAGE_KEYS.IS_AUTHENTICATED, val);
+    if (!val) {
+      this.authToken = null;
+      this.currentUser = { ...EMPTY_GUEST_USER };
+      httpClient.clearSessionTokens();
+    }
   }
 
-  async verifyServerSession(): Promise<{ authenticated: boolean; authRequired: boolean }> {
+  async verifyServerSession(): Promise<{
+    authenticated: boolean;
+    authRequired: boolean;
+    dbConnected: boolean;
+    hasUsers: boolean;
+  }> {
     try {
       const resp = await httpClient.request('/api/v1/auth/session');
       if (!resp.ok) {
-        return { authenticated: Boolean(this.authToken), authRequired: false };
+        this.setAuthenticated(false);
+        return { authenticated: false, authRequired: false, dbConnected: false, hasUsers: false };
       }
       const data = await httpClient.safeParseJson(resp);
       if (!data) {
-        return { authenticated: Boolean(this.authToken), authRequired: false };
+        this.setAuthenticated(false);
+        return { authenticated: false, authRequired: false, dbConnected: false, hasUsers: false };
       }
       if (data?.csrfToken) {
         httpClient.setCsrfToken(String(data.csrfToken));
       }
-      if (data.authRequired && !data.authenticated) {
-        this.authToken = null;
-        httpClient.setAuthToken(null);
+      const dbConnected = Boolean(data.dbConnected);
+      const hasUsers = Boolean(data.hasUsers);
+      if (!dbConnected || !hasUsers) {
+        this.installed = false;
+        this.dbConfig = { ...this.dbConfig, isConnected: dbConnected, syncStatus: dbConnected ? 'synced' : 'offline' };
+        this.setAuthenticated(false);
+        this.clearInMemoryBusinessState();
+        return { authenticated: false, authRequired: false, dbConnected, hasUsers };
       }
+      if (!data.authenticated || !data.user) {
+        this.setAuthenticated(false);
+        return {
+          authenticated: false,
+          authRequired: Boolean(data.authRequired),
+          dbConnected,
+          hasUsers,
+        };
+      }
+      this.currentUser = data.user;
+      this.authenticated = true;
       return {
-        authenticated: Boolean(data.authenticated),
+        authenticated: true,
         authRequired: Boolean(data.authRequired),
+        dbConnected,
+        hasUsers,
       };
     } catch {
-      return { authenticated: Boolean(this.authToken), authRequired: false };
+      this.setAuthenticated(false);
+      return { authenticated: false, authRequired: false, dbConnected: false, hasUsers: false };
     }
   }
 
@@ -4373,173 +4321,148 @@ ${taxSummaryXml}
       return { success: false, message: 'Veuillez saisir votre email et votre mot de passe.' };
     }
 
-    if (this.dbConfig.isConnected) {
-      try {
-        const resp = await httpClient.request('/api/v1/auth/login', {
-          method: 'POST',
-          skipAuth: true,
-          body: JSON.stringify({ email: cleanEmail, password }),
-        });
-        const data = await httpClient.safeParseJson(resp);
-        if (!data) {
-          return {
-            success: false,
-            message: `Réponse serveur invalide (HTTP ${resp.status}). Actualisez la page et réessayez.`,
-          };
-        }
-        if (!resp.ok || !data.success) {
-          return { success: false, message: data.message || 'Email ou mot de passe incorrect.' };
-        }
-        this.authToken = data.token || null;
-        httpClient.setAuthToken(this.authToken);
-        if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
-        this.currentUser = data.user;
-        this.authenticated = true;
-        this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
-        this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
-        const hadPending = this.hasPendingSync();
-        try {
-          await this.pullFromDatabase({ mergePending: true });
-        } catch {
-          // non-fatal pull error on login
-        }
-        this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', data.user.id, `Connexion base de données réussie pour ${data.user.name}`);
-        if (hadPending) {
-          try {
-            await this.syncToDatabase();
-          } catch {
-            // non-fatal sync error
-          }
-        }
-        return { success: true, user: data.user };
-      } catch (err: any) {
-        return { success: false, message: err.message || 'Erreur réseau lors de l\'authentification.' };
-      }
-    }
-
-    return this.login(cleanEmail, password);
-  }
-
-  login(email: string, password?: string): { success: boolean; user?: User; message?: string } {
-    const user = this.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-    if (user) {
-      if (user.password && password !== user.password) {
-        return { success: false, message: 'Mot de passe incorrect pour ce compte.' };
-      }
-      this.currentUser = user;
-      this.authenticated = true;
-      this.saveRaw(STORAGE_KEYS.CURRENT_USER, user);
-      this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
-      this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', user.id, `Connexion réussie pour ${user.name}`);
-      return { success: true, user };
-    }
-    return { success: false, message: 'Aucun compte correspondant. Connectez votre base de données ou créez un compte administrateur.' };
-  }
-
-  async loginWithPasskeyAsync(userId?: string): Promise<{ success: boolean; user?: User; message?: string }> {
-    if (this.dbConfig.isConnected) {
-      try {
-        if (!window.PublicKeyCredential || !navigator.credentials) {
-          return {
-            success: false,
-            message: 'WebAuthn FIDO2 indisponible dans ce navigateur. Connectez-vous par mot de passe.',
-          };
-        }
-        const chResp = await httpClient.request('/api/v1/auth/passkey-challenge');
-        const chData = await httpClient.safeParseJson(chResp);
-        if (!chResp.ok || !chData?.challenge || !chData?.challengeToken) {
-          return { success: false, message: 'Impossible d’obtenir le défi FIDO2 du serveur.' };
-        }
-
-        const pad = '='.repeat((4 - (chData.challenge.length % 4)) % 4);
-        const rawChal = atob((chData.challenge + pad).replace(/-/g, '+').replace(/_/g, '/'));
-        const chalBytes = new Uint8Array(rawChal.length);
-        for (let i = 0; i < rawChal.length; i++) chalBytes[i] = rawChal.charCodeAt(i);
-
-        const assertion = (await navigator.credentials.get({
-          publicKey: {
-            challenge: chalBytes as BufferSource,
-            userVerification: 'preferred',
-            timeout: 60000,
-          },
-        })) as PublicKeyCredential | null;
-
-        if (!assertion) {
-          return { success: false, message: 'Authentification Passkey annulée.' };
-        }
-        const respData = assertion.response as AuthenticatorAssertionResponse;
-        const toB64Url = (buf: ArrayBuffer) => {
-          const bytes = new Uint8Array(buf);
-          let bin = '';
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        };
-
-        const resp = await httpClient.request('/api/v1/auth/passkey-login', {
-          method: 'POST',
-          skipAuth: true,
-          body: JSON.stringify({
-            challengeToken: chData.challengeToken,
-            credentialId: assertion.id,
-            clientDataJSON: toB64Url(respData.clientDataJSON),
-            authenticatorData: toB64Url(respData.authenticatorData),
-            signature: toB64Url(respData.signature),
-          }),
-        });
-        const data = await httpClient.safeParseJson(resp);
-        if (!data || !resp.ok || !data.success) {
-          return {
-            success: false,
-            message: data?.message || `Échec de l'authentification Passkey FIDO2 (HTTP ${resp.status}).`,
-          };
-        }
-        this.authToken = data.token || null;
-        httpClient.setAuthToken(this.authToken);
-        if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
-        this.currentUser = data.user;
-        this.authenticated = true;
-        this.saveRaw(STORAGE_KEYS.CURRENT_USER, data.user);
-        this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
-        const hadPending = this.hasPendingSync();
-        try {
-          await this.pullFromDatabase({ mergePending: true });
-        } catch {
-          // non-fatal
-        }
-        this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', data.user.id, `Authentification Passkey FIDO2 réussie pour ${data.user.name}`);
-        if (hadPending) {
-          try {
-            await this.syncToDatabase();
-          } catch {
-            // non-fatal
-          }
-        }
-        return { success: true, user: data.user };
-      } catch (err: any) {
+    if (!this.dbConfig.isConnected) {
+      const status = await this.refreshServerDatabaseStatus();
+      if (!status.connected || !status.hasUsers) {
         return {
           success: false,
-          message: err?.message || 'Aucune Passkey FIDO2 valide disponible. Connectez-vous par mot de passe.',
+          message: 'Aucune base de données SQL connectée ou aucun utilisateur présent. Impossible de se connecter.',
         };
       }
     }
-    return this.loginWithPasskey(userId);
+
+    try {
+      const resp = await httpClient.request('/api/v1/auth/login', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!data) {
+        return {
+          success: false,
+          message: `Réponse serveur invalide (HTTP ${resp.status}). Actualisez la page et réessayez.`,
+        };
+      }
+      if (!resp.ok || !data.success) {
+        await this.refreshServerDatabaseStatus();
+        return { success: false, message: data.message || 'Email ou mot de passe incorrect.' };
+      }
+      this.authToken = data.token || null;
+      httpClient.setAuthToken(this.authToken);
+      if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
+      this.currentUser = data.user;
+      this.authenticated = true;
+      try {
+        await this.pullFromDatabase({ mergePending: false });
+      } catch {
+        // non-fatal pull error on login
+      }
+      this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', data.user.id, `Connexion base de données réussie pour ${data.user.name}`);
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, message: err.message || "Erreur réseau lors de l'authentification." };
+    }
   }
 
-  loginWithPasskey(userId?: string): { success: boolean; user?: User; message?: string } {
-    const targetUser = userId
-      ? this.users.find((u) => u.id === userId)
-      : this.users[0] || (this.currentUser?.id ? this.currentUser : undefined);
+  login(_email: string, _password?: string): { success: boolean; user?: User; message?: string } {
+    return {
+      success: false,
+      message: 'Authentification locale désactivée. Connectez-vous uniquement via la base de données SQL.',
+    };
+  }
 
-    if (!targetUser || !targetUser.id) {
-      return { success: false, message: 'Aucun utilisateur enregistré pour l\'authentification Passkey.' };
+  async loginWithPasskeyAsync(_userId?: string): Promise<{ success: boolean; user?: User; message?: string }> {
+    if (!this.dbConfig.isConnected) {
+      const status = await this.refreshServerDatabaseStatus();
+      if (!status.connected || !status.hasUsers) {
+        return {
+          success: false,
+          message: 'Aucune base de données SQL connectée.',
+        };
+      }
     }
+    try {
+      if (!window.PublicKeyCredential || !navigator.credentials) {
+        return {
+          success: false,
+          message: 'WebAuthn FIDO2 indisponible dans ce navigateur. Connectez-vous par mot de passe.',
+        };
+      }
+      const chResp = await httpClient.request('/api/v1/auth/passkey-challenge');
+      const chData = await httpClient.safeParseJson(chResp);
+      if (!chResp.ok || !chData?.challenge || !chData?.challengeToken) {
+        return { success: false, message: 'Impossible d’obtenir le défi FIDO2 du serveur.' };
+      }
 
-    this.currentUser = targetUser;
-    this.authenticated = true;
-    this.saveRaw(STORAGE_KEYS.CURRENT_USER, targetUser);
-    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, true);
-    this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', targetUser.id, `Authentification Passkey FIDO2 réussie pour ${targetUser.name}`);
-    return { success: true, user: targetUser };
+      const pad = '='.repeat((4 - (chData.challenge.length % 4)) % 4);
+      const rawChal = atob((chData.challenge + pad).replace(/-/g, '+').replace(/_/g, '/'));
+      const chalBytes = new Uint8Array(rawChal.length);
+      for (let i = 0; i < rawChal.length; i++) chalBytes[i] = rawChal.charCodeAt(i);
+
+      const assertion = (await navigator.credentials.get({
+        publicKey: {
+          challenge: chalBytes as BufferSource,
+          userVerification: 'preferred',
+          timeout: 60000,
+        },
+      })) as PublicKeyCredential | null;
+
+      if (!assertion) {
+        return { success: false, message: 'Authentification Passkey annulée.' };
+      }
+      const respData = assertion.response as AuthenticatorAssertionResponse;
+      const toB64Url = (buf: ArrayBuffer) => {
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      };
+
+      const resp = await httpClient.request('/api/v1/auth/passkey-login', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({
+          challengeToken: chData.challengeToken,
+          credentialId: assertion.id,
+          clientDataJSON: toB64Url(respData.clientDataJSON),
+          authenticatorData: toB64Url(respData.authenticatorData),
+          signature: toB64Url(respData.signature),
+        }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!data || !resp.ok || !data.success) {
+        await this.refreshServerDatabaseStatus();
+        return {
+          success: false,
+          message: data?.message || `Échec de l'authentification Passkey FIDO2 (HTTP ${resp.status}).`,
+        };
+      }
+      this.authToken = data.token || null;
+      httpClient.setAuthToken(this.authToken);
+      if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
+      this.currentUser = data.user;
+      this.authenticated = true;
+      try {
+        await this.pullFromDatabase({ mergePending: false });
+      } catch {
+        // non-fatal
+      }
+      this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', data.user.id, `Authentification Passkey FIDO2 réussie pour ${data.user.name}`);
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Aucune Passkey FIDO2 valide disponible. Connectez-vous par mot de passe.',
+      };
+    }
+  }
+
+  loginWithPasskey(_userId?: string): { success: boolean; user?: User; message?: string } {
+    return {
+      success: false,
+      message: 'Authentification Passkey locale désactivée. Connectez-vous via la base de données SQL.',
+    };
   }
 
   logout() {
@@ -4548,12 +4471,8 @@ ${taxSummaryXml}
     }
     this.authenticated = false;
     this.authToken = null;
-    this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-    } catch {
-      // ignore
-    }
+    this.currentUser = { ...EMPTY_GUEST_USER };
+    this.wipeAllBrowserStorage();
     httpClient.clearSessionTokens();
   }
 
@@ -4711,6 +4630,15 @@ ${taxSummaryXml}
   async refreshServerDatabaseStatus(): Promise<{
     connected: boolean;
     hasUsers?: boolean;
+    installLocked?: boolean;
+    installLockInfo?: {
+      lockedAt?: string;
+      dbEngine?: string;
+      dbHost?: string;
+      dbPort?: number;
+      dbName?: string;
+      dbPrefix?: string;
+    } | null;
     latencyMs?: number;
     version?: string;
     tableCounts?: Record<string, number>;
@@ -4718,9 +4646,21 @@ ${taxSummaryXml}
   }> {
     try {
       const resp = await httpClient.request('/api/v1/database/status');
-      if (!resp.ok) return { connected: false };
+      if (!resp.ok) {
+        this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
+        this.installed = false;
+        this.setAuthenticated(false);
+        this.clearInMemoryBusinessState();
+        return { connected: false, hasUsers: false, installLocked: false, installLockInfo: null };
+      }
       const status = await httpClient.safeParseJson(resp);
-      if (!status) return { connected: false };
+      if (!status) {
+        this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
+        this.installed = false;
+        this.setAuthenticated(false);
+        this.clearInMemoryBusinessState();
+        return { connected: false, hasUsers: false, installLocked: false, installLockInfo: null };
+      }
       const hasAdminDetails = Boolean(status.host || status.database || status.engine);
       this.dbConfig = {
         ...this.dbConfig,
@@ -4736,16 +4676,38 @@ ${taxSummaryXml}
         syncStatus: status.connected ? 'synced' : 'offline',
         syncError: status.error || undefined,
       };
-      if (hasAdminDetails) {
-        this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
-      }
       if (status.connected && status.hasUsers) {
         this.installed = true;
-        this.saveRaw(STORAGE_KEYS.INSTALLED, true);
+      } else {
+        this.installed = false;
+        this.setAuthenticated(false);
+        this.clearInMemoryBusinessState();
       }
-      return status;
+      return {
+        ...status,
+        installLocked: Boolean(status.installLocked),
+        installLockInfo: status.installLockInfo || null,
+      };
     } catch {
-      return { connected: false };
+      this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
+      this.installed = false;
+      this.setAuthenticated(false);
+      this.clearInMemoryBusinessState();
+      return { connected: false, hasUsers: false, installLocked: false, installLockInfo: null };
+    }
+  }
+
+  async unlockInstallLock(): Promise<boolean> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/unlock-install', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({}),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      return Boolean(resp.ok && data?.success);
+    } catch {
+      return false;
     }
   }
 
@@ -4755,6 +4717,7 @@ ${taxSummaryXml}
     message: string;
     version: string;
     tableCount?: number;
+    hasUsers?: boolean;
   }> {
     try {
       const resp = await httpClient.request('/api/v1/database/test-connection', {
@@ -4779,6 +4742,7 @@ ${taxSummaryXml}
         message: data.message || (resp.ok ? 'Connexion réussie' : 'Échec de connexion à la base de données.'),
         version: data.version || '',
         tableCount: data.tableCount,
+        hasUsers: Boolean(data.hasUsers),
       };
     } catch (err: any) {
       return {
@@ -4792,9 +4756,10 @@ ${taxSummaryXml}
 
   async connectToDatabase(
     cfg: DatabaseConfig,
-    options?: { initIfMissing?: boolean; pullExisting?: boolean }
+    options?: { initIfMissing?: boolean; pullExisting?: boolean; deferEnvPersist?: boolean; skipAuth?: boolean }
   ): Promise<{
     success: boolean;
+    code?: string;
     message: string;
     version?: string;
     latencyMs?: number;
@@ -4804,6 +4769,7 @@ ${taxSummaryXml}
     try {
       const resp = await httpClient.request('/api/v1/database/connect', {
         method: 'POST',
+        skipAuth: options?.skipAuth,
         body: JSON.stringify({
           engine: cfg.engine,
           connectionString: cfg.connectionString,
@@ -4815,11 +4781,16 @@ ${taxSummaryXml}
           prefix: cfg.prefix,
           ssl: cfg.ssl,
           initIfMissing: options?.initIfMissing ?? true,
+          deferEnvPersist: options?.deferEnvPersist ?? false,
         }),
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
-        return { success: false, message: data.message || 'Connexion refusée par la base de données.' };
+        return {
+          success: false,
+          code: data?.code || (resp.status === 401 ? 'AUTH_REQUIRED' : undefined),
+          message: data.message || 'Connexion refusée par la base de données.',
+        };
       }
 
       this.dbConfig = {
@@ -4837,7 +4808,6 @@ ${taxSummaryXml}
         lastSyncAt: new Date().toISOString(),
         syncError: undefined,
       };
-      this.saveRaw(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
 
       if (options?.pullExisting && (!data.hasUsers || this.authToken)) {
         await this.pullFromDatabase({ mergePending: false });
@@ -4866,13 +4836,46 @@ ${taxSummaryXml}
       // ignore
     }
     this.dbConfig = {
-      ...this.dbConfig,
-      password: '',
-      connectionString: '',
+      ...DEFAULT_DB_CONFIG,
       isConnected: false,
       syncStatus: 'offline',
     };
-    this.saveRaw(STORAGE_KEYS.DB_CONFIG, this.dbConfig);
+    this.installed = false;
+    this.setAuthenticated(false);
+    this.clearInMemoryBusinessState();
+    window.dispatchEvent(new CustomEvent('savio-db-synced'));
+  }
+
+  async resetRemoteDatabase(): Promise<{ success: boolean; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/reset', {
+        method: 'POST',
+        body: JSON.stringify({ confirmReset: 'RESET_ALL_SQL_TABLES' }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success) {
+        return {
+          success: false,
+          message: data?.message || `Impossible de réinitialiser la base SQL (HTTP ${resp.status}).`,
+        };
+      }
+      this.dbConfig = {
+        ...DEFAULT_DB_CONFIG,
+        isConnected: false,
+        syncStatus: 'offline',
+      };
+      this.installed = false;
+      this.setAuthenticated(false);
+      this.clearInMemoryBusinessState();
+      this.wipeAllBrowserStorage();
+      window.dispatchEvent(new CustomEvent('savio-db-synced'));
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Erreur réseau lors de la réinitialisation de la base SQL.',
+      };
+    }
   }
 
   async initRemoteDatabaseSchema(cfg: DatabaseConfig): Promise<{
@@ -5023,7 +5026,11 @@ ${taxSummaryXml}
           }
         }
 
-        if (this.users.length > 0 && (!this.currentUser?.id || !this.users.some((u) => u.id === this.currentUser.id))) {
+        if (this.users.length === 0) {
+          this.installed = false;
+          this.setAuthenticated(false);
+          this.clearInMemoryBusinessState();
+        } else if (!this.currentUser?.id || !this.users.some((u) => u.id === this.currentUser.id)) {
           this.currentUser = this.users[0];
         }
 
@@ -5034,14 +5041,6 @@ ${taxSummaryXml}
           lastSyncAt: json.pulledAt || new Date().toISOString(),
           syncError: undefined,
         };
-        if (!shouldMerge) {
-          try {
-            localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
-          } catch {
-            // ignore
-          }
-        }
-        this.persistAllLocal();
       } finally {
         this.isHydratingFromDb = false;
       }
@@ -5112,14 +5111,7 @@ ${taxSummaryXml}
             this.handleAuthExpired(json?.message);
           }
           this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: json.message };
-          this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
           return { success: false, message: json.message || 'Erreur de synchronisation.' };
-        }
-
-        try {
-          localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
-        } catch {
-          // ignore
         }
 
         this.dbConfig = {
@@ -5128,7 +5120,6 @@ ${taxSummaryXml}
           lastSyncAt: json.syncedAt || new Date().toISOString(),
           syncError: undefined,
         };
-        this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...this.dbConfig, password: '', connectionString: '' });
         return { success: true };
       } catch (err: any) {
         this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: err?.message };
@@ -5217,17 +5208,135 @@ ${taxSummaryXml}
         (payload.dbConfig.host && payload.dbConfig.database && payload.dbConfig.username)
     );
     if (hasRemoteDb) {
-      const connRes = await this.connectToDatabase(payload.dbConfig, {
+      const tryAdminLogin = async (): Promise<
+        { ok: true; user: User; token: string; csrfToken?: string } | { ok: false; message: string }
+      > => {
+        const loginResp = await httpClient.request('/api/v1/auth/login', {
+          method: 'POST',
+          skipAuth: true,
+          body: JSON.stringify({
+            email: payload.adminAccount.email.trim().toLowerCase(),
+            password: payload.adminAccount.password,
+          }),
+        });
+        const loginData = await httpClient.safeParseJson(loginResp);
+        if (!loginResp.ok || !loginData?.success || !loginData?.token) {
+          return {
+            ok: false,
+            message:
+              loginData?.message ||
+              'Cette base de données contient déjà un compte administrateur. Saisissez son e-mail et son mot de passe actuels.',
+          };
+        }
+        if (loginData.user?.role !== 'admin') {
+          return {
+            ok: false,
+            message: 'Droits administrateur requis pour finaliser la connexion à cette base existante.',
+          };
+        }
+        return {
+          ok: true,
+          user: loginData.user,
+          token: String(loginData.token),
+          csrfToken: loginData.csrfToken ? String(loginData.csrfToken) : undefined,
+        };
+      };
+
+      const abortUncommittedInstall = async () => {
+        try {
+          await httpClient.request('/api/v1/database/abort-install', {
+            method: 'POST',
+            skipAuth: true,
+            body: JSON.stringify({}),
+          });
+        } catch {
+          // non-fatal
+        }
+      };
+
+      let connRes = await this.connectToDatabase(payload.dbConfig, {
         initIfMissing: true,
         pullExisting: false,
+        deferEnvPersist: true,
+        skipAuth: true,
       });
+
+      // If the server already had an active .env pointing to a DB with existing users,
+      // verify admin credentials first and then connect with the authenticated Bearer token.
+      if (!connRes.success && connRes.code === 'AUTH_REQUIRED') {
+        const loginRes = await tryAdminLogin();
+        if (!loginRes.ok) {
+          return { success: false, message: loginRes.message };
+        }
+        this.authToken = loginRes.token;
+        httpClient.setAuthToken(this.authToken);
+        if (loginRes.csrfToken) httpClient.setCsrfToken(loginRes.csrfToken);
+
+        connRes = await this.connectToDatabase(payload.dbConfig, {
+          initIfMissing: true,
+          pullExisting: false,
+        });
+        if (!connRes.success) {
+          return { success: false, message: connRes.message };
+        }
+        await this.pullFromDatabase({ mergePending: false });
+        await httpClient.request('/api/v1/database/commit-install-env', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        this.currentUser = loginRes.user;
+        this.dbConfig = {
+          ...this.dbConfig,
+          password: '',
+          connectionString: '',
+          isConnected: true,
+          installedAt: new Date().toISOString(),
+          version: connRes.version || 'PostgreSQL / SQL',
+          syncStatus: 'synced',
+          lastSyncAt: new Date().toISOString(),
+        };
+        this.installed = true;
+        this.authenticated = false;
+        return { success: true };
+      }
+
       if (!connRes.success) {
         return { success: false, message: connRes.message };
       }
 
-      if (payload.useExistingDb) {
+      // Target DB already contains users: authenticate against the existing admin account instead of bootstrap
+      if (connRes.hasUsers) {
+        const loginRes = await tryAdminLogin();
+        if (!loginRes.ok) {
+          await abortUncommittedInstall();
+          return { success: false, message: loginRes.message };
+        }
+        this.authToken = loginRes.token;
+        httpClient.setAuthToken(this.authToken);
+        if (loginRes.csrfToken) httpClient.setCsrfToken(loginRes.csrfToken);
+
         await this.pullFromDatabase({ mergePending: false });
-      } else {
+        await httpClient.request('/api/v1/database/commit-install-env', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        this.currentUser = loginRes.user;
+        this.dbConfig = {
+          ...this.dbConfig,
+          password: '',
+          connectionString: '',
+          isConnected: true,
+          installedAt: new Date().toISOString(),
+          version: connRes.version || 'PostgreSQL / SQL',
+          syncStatus: 'synced',
+          lastSyncAt: new Date().toISOString(),
+        };
+        this.installed = true;
+        this.authenticated = false;
+        return { success: true };
+      }
+
+      if (!payload.useExistingDb) {
         this.clients = [];
         this.inventory = [];
         this.tickets = [];
@@ -5245,7 +5354,7 @@ ${taxSummaryXml}
         this.zReport = { ...INITIAL_Z_REPORT };
       }
 
-      // Bootstrap admin account with server-side scrypt hash
+      // Fresh database: bootstrap initial admin account with server-side Argon2id hash & Ed25519 JWT
       const bootResp = await httpClient.request('/api/v1/auth/bootstrap', {
         method: 'POST',
         skipAuth: true,
@@ -5260,6 +5369,7 @@ ${taxSummaryXml}
       });
       const bootData = await httpClient.safeParseJson(bootResp);
       if (!bootResp.ok || !bootData?.success) {
+        await abortUncommittedInstall();
         return {
           success: false,
           message: bootData?.message || `Impossible de créer le compte administrateur en base (HTTP ${bootResp.status}).`,
@@ -5284,12 +5394,6 @@ ${taxSummaryXml}
       };
       this.installed = true;
       this.authenticated = false;
-      try {
-        localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
-      } catch {
-        // ignore
-      }
-      this.persistAllLocal();
       await this.syncToDatabase();
       return { success: true };
     }

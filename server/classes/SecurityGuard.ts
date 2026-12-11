@@ -4,80 +4,155 @@
  */
 
 import crypto from 'crypto';
+import fs from 'fs';
 import zlib from 'zlib';
+import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
+import { SignJWT, jwtVerify, importPKCS8, importSPKI } from 'jose';
 import { Request, Response, NextFunction } from 'express';
-import { SESSION_SECRET } from '../config/constants';
+import {
+  ED25519_KEY_SOURCE,
+  ED25519_PRIVATE_KEY_PEM,
+  ED25519_PUBLIC_KEY_PEM,
+  ENV_FILE_PATH,
+  INSTALL_DIR,
+  INSTALL_LOCK_PATH,
+  SESSION_SECRET,
+  SESSION_SECRET_IS_EPHEMERAL,
+  SESSION_SECRET_SOURCE,
+  WEBHOOK_HMAC_SECRET,
+} from '../config/constants';
 import { logger } from './Logger';
 
 export interface SessionPayload {
   sub: string;
   email: string;
   role: string;
+  jti?: string;
   iat?: number;
   exp?: number;
 }
 
-export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+// ============================================================================
+// 1. Mots de passe : Argon2id (@node-rs/argon2) avec rétrocompatibilité scrypt
+// ============================================================================
+
+export async function hashPassword(password: string): Promise<string> {
+  return argon2Hash(String(password), {
+    algorithm: 2, // Argon2id
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 1,
+  });
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
-  if (!storedHash || !storedHash.includes(':')) return false;
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  if (!storedHash) return false;
+  if (storedHash.startsWith('$argon2')) {
+    try {
+      return await argon2Verify(storedHash, String(password));
+    } catch {
+      return false;
+    }
+  }
+  // Legacy scrypt fallback for existing accounts prior to Argon2id migration
+  if (!storedHash.includes(':')) return false;
   const [salt, expectedHex] = storedHash.split(':');
   if (!salt || !expectedHex) return false;
-  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  const derivedBuf = crypto.scryptSync(String(password), salt, 64);
   const expectedBuf = Buffer.from(expectedHex, 'hex');
   if (derivedBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(derivedBuf, expectedBuf);
 }
 
-export function issueAuthToken(user: { id: string; email: string; role: string }): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-      iat: Date.now(),
-      exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    })
-  ).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
+export function needsPasswordRehash(storedHash: string): boolean {
+  return Boolean(storedHash) && !storedHash.startsWith('$argon2id$');
 }
 
-export function verifyAuthToken(token: string): SessionPayload | null {
+// ============================================================================
+// 2. Sessions / Tokens API : Ed25519 (EdDSA via jose)
+// ============================================================================
+
+type JoseCryptoKey = Awaited<ReturnType<typeof importPKCS8>>;
+let cachedEd25519PrivateKey: JoseCryptoKey | null = null;
+let cachedEd25519PublicKey: JoseCryptoKey | null = null;
+
+async function getEd25519SigningKey(): Promise<JoseCryptoKey> {
+  if (!cachedEd25519PrivateKey) {
+    cachedEd25519PrivateKey = await importPKCS8(ED25519_PRIVATE_KEY_PEM, 'EdDSA');
+  }
+  return cachedEd25519PrivateKey;
+}
+
+async function getEd25519VerifyKey(): Promise<JoseCryptoKey> {
+  if (!cachedEd25519PublicKey) {
+    cachedEd25519PublicKey = await importSPKI(ED25519_PUBLIC_KEY_PEM, 'EdDSA');
+  }
+  return cachedEd25519PublicKey;
+}
+
+export async function issueAuthToken(user: { id: string; email: string; role: string }): Promise<string> {
+  const privateKey = await getEd25519SigningKey();
+  return new SignJWT({
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+  })
+    .setProtectedHeader({ alg: 'EdDSA', typ: 'JWT' })
+    .setJti(crypto.randomBytes(12).toString('hex'))
+    .setIssuedAt()
+    .setExpirationTime('7d')
+    .sign(privateKey);
+}
+
+export async function verifyAuthToken(token: string): Promise<SessionPayload | null> {
   try {
-    const [payload, sig] = token.split('.');
-    if (!payload || !sig) return null;
-    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-    const a = Buffer.from(sig);
-    const b = Buffer.from(expectedSig);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!parsed.exp || Date.now() > parsed.exp) return null;
-    return parsed;
+    if (!token || token.split('.').length !== 3) return null;
+    const publicKey = await getEd25519VerifyKey();
+    const { payload } = await jwtVerify(token, publicKey, {
+      algorithms: ['EdDSA'],
+    });
+    if (!payload.sub || !payload.email || !payload.role) return null;
+    return {
+      sub: String(payload.sub),
+      email: String(payload.email),
+      role: String(payload.role),
+      jti: payload.jti ? String(payload.jti) : undefined,
+      iat: typeof payload.iat === 'number' ? payload.iat : undefined,
+      exp: typeof payload.exp === 'number' ? payload.exp : undefined,
+    };
   } catch {
     return null;
   }
 }
 
+// ============================================================================
+// 3. Chiffrement authentifié base de données : AES-256-GCM (HKDF-SHA256)
+// ============================================================================
+
+export const DB_FIELD_ENC_PREFIX = 'enc:aes256gcm:';
+
+const derivedDbAesKey = Buffer.from(
+  crypto.hkdfSync('sha256', Buffer.from(SESSION_SECRET, 'utf8'), 'savio-db-aes256gcm-salt', 'savio-pii-and-secrets-v1', 32)
+);
+const legacySecretAesKey = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+
 export function encryptSecret(plaintext: string): string {
-  const key = crypto.createHash('sha256').update(SESSION_SECRET).digest();
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', derivedDbAesKey, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+  return `${DB_FIELD_ENC_PREFIX}${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
 }
 
 export function decryptSecret(encoded: string): string | null {
   try {
-    const parts = String(encoded || '').split('.');
+    const raw = String(encoded || '');
+    const isPrefixed = raw.startsWith(DB_FIELD_ENC_PREFIX);
+    const body = isPrefixed ? raw.slice(DB_FIELD_ENC_PREFIX.length) : raw;
+    const parts = body.split('.');
     if (parts.length !== 3) return null;
     const [ivB64, tagB64, dataB64] = parts;
-    const key = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+    const key = isPrefixed ? derivedDbAesKey : legacySecretAesKey;
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
     decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
     const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
@@ -85,6 +160,142 @@ export function decryptSecret(encoded: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function encryptDbField(value: string | null | undefined): string {
+  const s = String(value ?? '');
+  if (!s) return '';
+  if (s.startsWith(DB_FIELD_ENC_PREFIX)) return s;
+  return encryptSecret(s);
+}
+
+export function decryptDbField(value: string | null | undefined): string {
+  const s = String(value ?? '');
+  if (!s) return '';
+  if (!s.startsWith(DB_FIELD_ENC_PREFIX)) return s;
+  const decrypted = decryptSecret(s);
+  return decrypted !== null ? decrypted : s;
+}
+
+// ============================================================================
+// 4. Webhooks / Paiements : HMAC-SHA512 + Anti-Rejeu (Horodatage <= 5 min + Nonce)
+// ============================================================================
+
+export const WEBHOOK_MAX_AGE_SEC = 300; // 5 minutes
+const seenWebhookNonces = new Map<string, number>();
+let replayBlockedCount = 0;
+
+function cleanupExpiredWebhookNonces(nowSec: number): void {
+  if (seenWebhookNonces.size < 250) return;
+  for (const [k, expSec] of seenWebhookNonces.entries()) {
+    if (expSec <= nowSec) seenWebhookNonces.delete(k);
+  }
+}
+
+export function signWebhookHmacSha512(
+  rawBody: string,
+  secret: string = WEBHOOK_HMAC_SECRET,
+  timestampSec: number = Math.floor(Date.now() / 1000),
+  nonce: string = crypto.randomBytes(16).toString('hex')
+): { timestamp: number; nonce: string; signature: string } {
+  const message = `${timestampSec}.${nonce}.${rawBody}`;
+  const digest = crypto.createHmac('sha512', secret).update(message, 'utf8').digest('hex');
+  return {
+    timestamp: timestampSec,
+    nonce,
+    signature: `sha512=${digest}`,
+  };
+}
+
+export interface WebhookVerifyResult {
+  valid: boolean;
+  code?: 'TIMESTAMP_MISSING' | 'REPLAY_TIMESTAMP_EXPIRED' | 'NONCE_MISSING' | 'REPLAY_ATTACK_DETECTED' | 'WEBHOOK_SIGNATURE_INVALID';
+  message?: string;
+  timestamp?: number;
+  nonce?: string;
+}
+
+export function verifyWebhookHmacSha512AntiReplay(opts: {
+  rawBody: string;
+  signatureHeader?: string;
+  timestampHeader?: string;
+  nonceHeader?: string;
+  secret?: string;
+  maxAgeSec?: number;
+}): WebhookVerifyResult {
+  const maxAgeSec = opts.maxAgeSec ?? WEBHOOK_MAX_AGE_SEC;
+  const nowSec = Math.floor(Date.now() / 1000);
+  cleanupExpiredWebhookNonces(nowSec);
+
+  const tsRaw = String(opts.timestampHeader || '').trim();
+  const tsNum = Number(tsRaw);
+  if (!tsRaw || !Number.isFinite(tsNum) || !Number.isInteger(tsNum)) {
+    replayBlockedCount++;
+    return {
+      valid: false,
+      code: 'TIMESTAMP_MISSING',
+      message: 'Horodatage (X-SAVIO-Timestamp) absent ou invalide.',
+    };
+  }
+
+  // Reject messages older than 5 minutes (300s) or >60s in the future
+  if (nowSec - tsNum > maxAgeSec || tsNum - nowSec > 60) {
+    replayBlockedCount++;
+    return {
+      valid: false,
+      code: 'REPLAY_TIMESTAMP_EXPIRED',
+      message: `Requête expirée ou horodatage hors fenêtre de sécurité (tolérance max ${maxAgeSec}s / 5 min).`,
+    };
+  }
+
+  const nonce = String(opts.nonceHeader || '').trim();
+  if (!nonce || nonce.length < 8 || nonce.length > 128) {
+    replayBlockedCount++;
+    return {
+      valid: false,
+      code: 'NONCE_MISSING',
+      message: 'Identifiant unique (X-SAVIO-Nonce) manquant ou trop court.',
+    };
+  }
+
+  const existingExp = seenWebhookNonces.get(nonce);
+  if (existingExp && existingExp > nowSec) {
+    replayBlockedCount++;
+    return {
+      valid: false,
+      code: 'REPLAY_ATTACK_DETECTED',
+      message: 'Attaque par rejeu bloquée : ce message signé a déjà été consommé.',
+    };
+  }
+
+  const rawSig = String(opts.signatureHeader || '').trim();
+  const sigHex = rawSig.startsWith('sha512=') ? rawSig.slice(7) : rawSig;
+  if (!/^[a-f0-9]{128}$/i.test(sigHex)) {
+    return {
+      valid: false,
+      code: 'WEBHOOK_SIGNATURE_INVALID',
+      message: 'Signature HMAC-SHA512 absente ou malformée.',
+    };
+  }
+
+  const secret = opts.secret || WEBHOOK_HMAC_SECRET;
+  const expectedBuf = crypto.createHmac('sha512', secret).update(`${tsNum}.${nonce}.${opts.rawBody}`, 'utf8').digest();
+  const providedBuf = Buffer.from(sigHex, 'hex');
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return {
+      valid: false,
+      code: 'WEBHOOK_SIGNATURE_INVALID',
+      message: 'Signature HMAC-SHA512 invalide (intégrité compromise).',
+    };
+  }
+
+  // Record nonce only after cryptographic + timestamp validation succeeds
+  seenWebhookNonces.set(nonce, nowSec + maxAgeSec);
+  return {
+    valid: true,
+    timestamp: tsNum,
+    nonce,
+  };
 }
 
 export function extractClientIp(req: Request): string {
@@ -144,10 +355,10 @@ function isSameOriginHeaderValid(req: Request): boolean {
   return true;
 }
 
-export function resolveCsrfSubject(req: Request, res?: Response): string {
+export async function resolveCsrfSubject(req: Request, res?: Response): Promise<string> {
   const authHeader = req.headers.authorization || '';
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const session = bearer ? verifyAuthToken(bearer) : null;
+  const session = bearer ? await verifyAuthToken(bearer) : null;
   if (session?.sub) {
     return `usr:${session.sub}`;
   }
@@ -218,15 +429,108 @@ export function verifyCsrfToken(token: string, subject: string, req?: Request): 
   }
 }
 
-export function requireCsrfToken(req: Request, res: Response, next: NextFunction) {
+let csrfRejectedCount = 0;
+let rbacRejectedCount = 0;
+let compressedResponsesCount = 0;
+
+export function recordRbacRejection(): void {
+  rbacRejectedCount++;
+}
+
+export function hasInstallLockFile(): boolean {
+  try {
+    return fs.existsSync(INSTALL_LOCK_PATH);
+  } catch {
+    return false;
+  }
+}
+
+export function isInstallLocked(): boolean {
+  try {
+    if (!fs.existsSync(ENV_FILE_PATH)) {
+      return false;
+    }
+    return fs.existsSync(INSTALL_LOCK_PATH);
+  } catch {
+    return false;
+  }
+}
+
+export interface InstallLockInfo {
+  locked?: boolean;
+  lockedAt?: string;
+  dbEngine?: string;
+  dbHost?: string;
+  dbPort?: number;
+  dbName?: string;
+  dbPrefix?: string;
+  lockedBy?: string;
+}
+
+export function readInstallLockInfo(): InstallLockInfo | null {
+  try {
+    if (!hasInstallLockFile()) return null;
+    const raw = fs.readFileSync(INSTALL_LOCK_PATH, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return hasInstallLockFile() ? {} : null;
+  }
+}
+
+export function writeInstallLock(
+  meta: {
+    dbEngine?: string;
+    dbHost?: string;
+    dbPort?: number;
+    dbName?: string;
+    dbPrefix?: string;
+    lockedBy?: string;
+  } = {}
+): boolean {
+  try {
+    if (!fs.existsSync(INSTALL_DIR)) {
+      fs.mkdirSync(INSTALL_DIR, { recursive: true });
+    }
+    const payload: InstallLockInfo = {
+      locked: true,
+      lockedAt: new Date().toISOString(),
+      dbEngine: meta.dbEngine || '',
+      dbHost: meta.dbHost || '',
+      dbPort: meta.dbPort || undefined,
+      dbName: meta.dbName || '',
+      dbPrefix: meta.dbPrefix || 'sav_',
+      lockedBy: meta.lockedBy || 'installer',
+    };
+    fs.writeFileSync(INSTALL_LOCK_PATH, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    return true;
+  } catch (err) {
+    console.warn('[SAV.IO] Failed to write install.lock:', err);
+    return false;
+  }
+}
+
+export function removeInstallLock(): boolean {
+  try {
+    if (fs.existsSync(INSTALL_LOCK_PATH)) {
+      fs.unlinkSync(INSTALL_LOCK_PATH);
+    }
+    return true;
+  } catch (err) {
+    console.warn('[SAV.IO] Failed to remove install.lock:', err);
+    return false;
+  }
+}
+
+export async function requireCsrfToken(req: Request, res: Response, next: NextFunction) {
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     next();
     return;
   }
   const token = String(req.headers['x-csrf-token'] || '');
-  const subject = resolveCsrfSubject(req);
+  const subject = await resolveCsrfSubject(req);
   if (!token || !verifyCsrfToken(token, subject, req)) {
+    csrfRejectedCount++;
     const ip = extractClientIp(req);
     logger.security('SECURITY', 'CSRF_REJECTED', `Jeton CSRF absent ou invalide sur ${req.method} ${req.path}`, {
       ip,
@@ -254,8 +558,10 @@ interface RateBucket {
 const rateBuckets = new Map<string, RateBucket>();
 let totalBlockedCount = 0;
 
-export function resetRateLimiters(): void {
+export function resetRateLimiters(): number {
+  const count = rateBuckets.size;
   rateBuckets.clear();
+  return count;
 }
 
 export function createRateLimiter(opts: {
@@ -342,7 +648,10 @@ const BLOCKED_PATH_PREFIXES = [
 export function securityHeadersAndPathGuard(isProduction: boolean) {
   return (req: Request, res: Response, next: NextFunction) => {
     const cleanPath = (req.path || '/').toLowerCase();
-    if (BLOCKED_PATH_PREFIXES.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))) {
+    if (
+      cleanPath.startsWith('/.env') ||
+      BLOCKED_PATH_PREFIXES.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))
+    ) {
       logger.security('WARN', 'FORBIDDEN_PATH_ACCESS', `Tentative d'accès direct refusée vers ${req.path}`, {
         ip: extractClientIp(req),
         status: 'blocked',
@@ -351,6 +660,19 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
         success: false,
         code: 'FORBIDDEN_DIRECTORY',
         message: 'Accès direct interdit (protection PrestaShop /.htaccess).',
+      });
+      return;
+    }
+
+    if ((cleanPath === '/install' || cleanPath.startsWith('/install/')) && isInstallLocked()) {
+      logger.security('WARN', 'INSTALL_LOCKED_ACCESS', `Accès /install bloqué par install.lock (${req.path})`, {
+        ip: extractClientIp(req),
+        status: 'blocked',
+      });
+      res.status(403).json({
+        success: false,
+        code: 'INSTALL_LOCKED',
+        message: 'Installeur verrouillé (/install/install.lock actif).',
       });
       return;
     }
@@ -402,12 +724,14 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
         const compressed = zlib.brotliCompressSync(buf, {
           params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
         });
+        compressedResponsesCount++;
         res.setHeader('Content-Encoding', 'br');
         res.setHeader('Content-Length', compressed.length);
         return res.send(compressed);
       }
 
       const compressed = zlib.gzipSync(buf, { level: 6 });
+      compressedResponsesCount++;
       res.setHeader('Content-Encoding', 'gzip');
       res.setHeader('Content-Length', compressed.length);
       return res.send(compressed);
@@ -420,7 +744,32 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
 }
 
 export function getSecurityPostureSummary() {
+  const lockInfo = readInstallLockInfo();
   return {
+    csrfEnabled: true,
+    csrfRejectedCount,
+    rateLimiterActive: true,
+    trackedRateBuckets: rateBuckets.size,
+    blockedAttemptsSession: totalBlockedCount,
+    securityHeadersEnabled: true,
+    compressionEnabled: true,
+    compressedResponsesCount,
+    rbacRoles: ['admin', 'technician', 'receptionist'],
+    rbacRejectedCount,
+    sessionSecretEphemeral: SESSION_SECRET_IS_EPHEMERAL,
+    sessionSecretSource: SESSION_SECRET_SOURCE,
+    installLocked: Boolean(lockInfo),
+    installLockInfo: lockInfo,
+    cryptoArchitecture: {
+      passwords: 'Argon2id (@node-rs/argon2)',
+      sessions: `Ed25519 (EdDSA · jose · ${ED25519_KEY_SOURCE})`,
+      dbEncryption: 'AES-256-GCM authentifié (HKDF-SHA256)',
+      webhooks: 'HMAC-SHA512 + Anti-rejeu ≤ 5 min',
+      clientBoundary: 'Zéro secret navigateur (HTTPS + Cookie HttpOnly/SameSite=None)',
+      replayBlockedCount,
+      activeReplayNonces: seenWebhookNonces.size,
+      maxReplayWindowSec: WEBHOOK_MAX_AGE_SEC,
+    },
     headersActive: [
       'Content-Security-Policy (frame-ancestors)',
       'X-Content-Type-Options: nosniff',
@@ -435,7 +784,6 @@ export function getSecurityPostureSummary() {
       { endpoint: 'zip_upload', maxRequests: 15, windowSec: 300 },
       { endpoint: 'public_api', maxRequests: 60, windowSec: 60 },
     ],
-    blockedAttemptsSession: totalBlockedCount,
     activeTrackedBuckets: rateBuckets.size,
   };
 }

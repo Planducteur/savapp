@@ -80,6 +80,32 @@ export const systemService = {
     return res.security;
   },
 
+  async setInstallLock(locked: boolean): Promise<{ security: SecurityPosture; message: string }> {
+    return httpClient.json<{ success: boolean; security: SecurityPosture; message: string }>(
+      '/api/v1/system/install-lock',
+      {
+        method: 'POST',
+        body: JSON.stringify({ locked }),
+      }
+    );
+  },
+
+  async resetRateLimits(): Promise<{ cleared: number; security: SecurityPosture; message: string }> {
+    return httpClient.json<{ success: boolean; cleared: number; security: SecurityPosture; message: string }>(
+      '/api/v1/system/rate-limit/reset',
+      { method: 'POST' }
+    );
+  },
+
+  async testWebhookAntiReplay(): Promise<{
+    success: boolean;
+    security: SecurityPosture;
+    results: { validAccepted: boolean; replayBlockedCode?: string; expiredBlockedCode?: string };
+    message: string;
+  }> {
+    return httpClient.json('/api/v1/system/crypto/webhook-test', { method: 'POST' });
+  },
+
   async getTicketsPage(params: {
     page?: number;
     limit?: number;

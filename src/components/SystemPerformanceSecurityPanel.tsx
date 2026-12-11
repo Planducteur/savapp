@@ -57,6 +57,9 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
   const [clearingCache, setClearingCache] = useState(false);
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
   const [updatingBaseline, setUpdatingBaseline] = useState(false);
+  const [togglingInstallLock, setTogglingInstallLock] = useState(false);
+  const [resettingRateLimits, setResettingRateLimits] = useState(false);
+  const [testingWebhookReplay, setTestingWebhookReplay] = useState(false);
   const [integrityShowAll, setIntegrityShowAll] = useState(false);
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -176,6 +179,52 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       await loadLogs();
     } catch (err: any) {
       setBanner({ type: 'error', text: err?.message || 'Erreur lors de la purge des journaux.' });
+    }
+  };
+
+  const handleToggleInstallLock = async () => {
+    if (!posture) return;
+    setTogglingInstallLock(true);
+    setBanner(null);
+    try {
+      const res = await systemService.setInstallLock(!posture.installLocked);
+      setPosture(res.security);
+      setBanner({ type: 'success', text: res.message });
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || "Impossible de modifier le verrou d'installation." });
+    } finally {
+      setTogglingInstallLock(false);
+    }
+  };
+
+  const handleResetRateLimits = async () => {
+    setResettingRateLimits(true);
+    setBanner(null);
+    try {
+      const res = await systemService.resetRateLimits();
+      setPosture(res.security);
+      setBanner({ type: 'success', text: res.message });
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Erreur lors de la réinitialisation anti brute-force.' });
+    } finally {
+      setResettingRateLimits(false);
+    }
+  };
+
+  const handleTestWebhookAntiReplay = async () => {
+    setTestingWebhookReplay(true);
+    setBanner(null);
+    try {
+      const res = await systemService.testWebhookAntiReplay();
+      setPosture(res.security);
+      setBanner({ type: res.success ? 'success' : 'error', text: res.message });
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Erreur lors du test HMAC-SHA512 anti-rejeu.' });
+    } finally {
+      setTestingWebhookReplay(false);
     }
   };
 
@@ -338,77 +387,216 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 text-xs">
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {[
-              {
-                label: 'Protection .htaccess (/config, /var, /install/sql, /server)',
-                ok: Boolean(posture?.htaccessExists && posture?.configProtected && posture?.varProtected),
-                detail: posture?.htaccessExists ? 'Règles actives' : 'Manquant',
-              },
-              {
-                label: 'Jetons CSRF liés à la session (X-CSRF-Token)',
-                ok: Boolean(posture?.csrfEnabled),
-                detail: posture?.csrfEnabled ? 'HMAC-SHA256 actif' : 'Inactif',
-              },
-              {
-                label: 'Anti brute-force & limitation de débit par IP',
-                ok: Boolean(posture?.rateLimiterActive),
-                detail: posture ? `${posture.trackedRateBuckets} IP suivies` : '—',
-              },
-              {
-                label: 'En-têtes HTTP de sécurité (CSP, X-Frame, Nosniff)',
-                ok: Boolean(posture?.securityHeadersEnabled),
-                detail: posture?.securityHeadersEnabled ? 'Appliqués' : '—',
-              },
-            ].map((row) => (
-              <div key={row.label} className="flex items-center justify-between gap-3 px-5 py-3">
-                <span className="text-slate-700 dark:text-slate-300">{row.label}</span>
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                Protection .htaccess (/config, /var, /install/sql, /server)
+              </span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  posture?.htaccessExists && posture?.configProtected && posture?.varProtected
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.htaccessExists ? 'Règles actives' : 'Manquant'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                Jetons CSRF liés à la session (X-CSRF-Token)
+              </span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  posture?.csrfEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.csrfEnabled
+                  ? `HMAC-SHA256 actif${posture.csrfRejectedCount ? ` · ${posture.csrfRejectedCount} refus` : ''}`
+                  : 'Inactif'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                Anti brute-force &amp; limitation de débit par IP
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`font-mono font-medium shrink-0 ${
-                    row.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                  className={`font-mono font-medium ${
+                    posture?.rateLimiterActive
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
-                  {row.detail}
+                  {posture?.rateLimiterActive
+                    ? `${posture.trackedRateBuckets} IP suivie(s)${
+                        posture.blockedAttemptsSession ? ` · ${posture.blockedAttemptsSession} bloq.` : ''
+                      }`
+                    : 'Inactif'}
                 </span>
+                {posture?.rateLimiterActive && (posture.trackedRateBuckets > 0 || (posture.blockedAttemptsSession ?? 0) > 0) && (
+                  <button
+                    type="button"
+                    onClick={handleResetRateLimits}
+                    disabled={resettingRateLimits}
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {resettingRateLimits ? '…' : 'Réinitialiser'}
+                  </button>
+                )}
               </div>
-            ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                En-têtes HTTP de sécurité (CSP frame-ancestors, Nosniff, Referrer)
+              </span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  posture?.securityHeadersEnabled
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.securityHeadersEnabled ? 'Appliqués' : 'Inactifs'}
+              </span>
+            </div>
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {[
-              {
-                label: 'Compression HTTP (Brotli / Gzip)',
-                ok: Boolean(posture?.compressionEnabled),
-                detail: posture?.compressionEnabled ? 'Active (seuil 1 Ko)' : 'Inactive',
-              },
-              {
-                label: 'Contrôle d’accès par rôle (RBAC)',
-                ok: Boolean(posture?.rbacRoles?.length),
-                detail: posture?.rbacRoles?.join(' · ') || 'admin · technician · receptionist',
-              },
-              {
-                label: 'Verrouillage installeur (/install/install.lock)',
-                ok: Boolean(posture?.installLocked),
-                detail: posture?.installLocked ? 'Verrouillé' : 'Non verrouillé',
-              },
-              {
-                label: 'Secret de session serveur (SAVIO_SESSION_SECRET)',
-                ok: !posture?.sessionSecretEphemeral,
-                detail: posture?.sessionSecretEphemeral ? 'Éphémère (dev)' : 'Variable env dédiée',
-              },
-            ].map((row) => (
-              <div key={row.label} className="flex items-center justify-between gap-3 px-5 py-3">
-                <span className="text-slate-700 dark:text-slate-300">{row.label}</span>
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">Compression HTTP (Brotli / Gzip)</span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  posture?.compressionEnabled
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.compressionEnabled
+                  ? `Active (seuil 1 Ko${
+                      posture.compressedResponsesCount ? ` · ${posture.compressedResponsesCount} rép.` : ''
+                    })`
+                  : 'Inactive'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">Contrôle d’accès par rôle (RBAC)</span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  posture?.rbacRoles?.length
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.rbacRoles?.length
+                  ? `${posture.rbacRoles.join(' · ')}${posture.rbacRejectedCount ? ` · ${posture.rbacRejectedCount} refus` : ''}`
+                  : '—'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                Verrouillage installeur (/install/install.lock)
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`font-mono font-medium shrink-0 ${
-                    row.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                  className={`font-mono font-medium ${
+                    posture?.installLocked
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
-                  {row.detail}
+                  {posture?.installLocked ? 'Verrouillé' : 'Non verrouillé'}
                 </span>
+                {posture && (
+                  <button
+                    type="button"
+                    onClick={handleToggleInstallLock}
+                    disabled={togglingInstallLock}
+                    className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {togglingInstallLock ? '…' : posture.installLocked ? 'Déverrouiller' : 'Verrouiller'}
+                  </button>
+                )}
               </div>
-            ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-5 py-3">
+              <span className="text-slate-700 dark:text-slate-300">
+                Secret de session serveur (SAVIO_SESSION_SECRET)
+              </span>
+              <span
+                className={`font-mono font-medium shrink-0 ${
+                  !posture?.sessionSecretEphemeral
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {posture?.sessionSecretEphemeral
+                  ? 'Éphémère (dev)'
+                  : posture?.sessionSecretSource === 'keyfile'
+                  ? 'Clé persistée (/config/app-secret.key)'
+                  : 'Variable env dédiée'}
+              </span>
+            </div>
           </div>
         </div>
+
+        {posture?.cryptoArchitecture && (
+          <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Architecture Cryptographique Multi-Couches
+              </div>
+              <button
+                type="button"
+                onClick={handleTestWebhookAntiReplay}
+                disabled={testingWebhookReplay}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+              >
+                {testingWebhookReplay ? 'Test en cours…' : 'Tester HMAC-SHA512 + anti-rejeu (5 min)'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+              <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Client (.tsx)</div>
+                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.clientBoundary}>
+                  {posture.cryptoArchitecture.clientBoundary}
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Mots de passe</div>
+                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.passwords}>
+                  {posture.cryptoArchitecture.passwords}
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Sessions &amp; API</div>
+                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.sessions}>
+                  {posture.cryptoArchitecture.sessions}
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Données sensibles SQL</div>
+                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.dbEncryption}>
+                  {posture.cryptoArchitecture.dbEncryption}
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Webhooks &amp; Anti-rejeu</div>
+                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.webhooks}>
+                  {posture.cryptoArchitecture.webhooks}
+                  {posture.cryptoArchitecture.replayBlockedCount > 0
+                    ? ` · ${posture.cryptoArchitecture.replayBlockedCount} bloq.`
+                    : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Section 3 : Contrôle d'intégrité Core & Modules (SHA-256) */}

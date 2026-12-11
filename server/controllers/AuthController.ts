@@ -10,8 +10,10 @@ import {
   currentDbConfig,
   DbAdapter,
   ensureAllTables,
+  ensureEnvFileStillExists,
   formatDbDiagnostic,
   openConnection,
+  persistDbConfigToEnvFile,
   ph,
   qId,
   requireDbAuthIfUsersExist,
@@ -20,15 +22,19 @@ import {
 } from '../classes/DatabaseManager';
 import {
   createRateLimiter,
+  decryptDbField,
+  encryptDbField,
   extractClientIp,
   hashPassword,
+  isInstallLocked,
   issueAuthToken,
   issueCsrfToken,
+  needsPasswordRehash,
   requireCsrfToken,
-  resetRateLimiters,
   resolveCsrfSubject,
   verifyAuthToken,
   verifyPassword,
+  writeInstallLock,
 } from '../classes/SecurityGuard';
 import { logger } from '../classes/Logger';
 
@@ -94,7 +100,8 @@ async function readStoredPasskeys(db: DbAdapter, p: string): Promise<StoredPassk
     );
     const raw = rows[0]?.value;
     if (!raw) return [];
-    const parsed = JSON.parse(String(raw));
+    const decrypted = decryptDbField(String(raw));
+    const parsed = JSON.parse(decrypted);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -102,16 +109,30 @@ async function readStoredPasskeys(db: DbAdapter, p: string): Promise<StoredPassk
 }
 
 export function registerAuthRoutes(app: Express) {
-  app.get('/api/v1/auth/csrf', (req: Request, res: Response) => {
-    resetRateLimiters();
-    const subject = resolveCsrfSubject(req, res);
+  app.get('/api/v1/auth/csrf', async (req: Request, res: Response) => {
+    const subject = await resolveCsrfSubject(req, res);
     const csrfToken = issueCsrfToken(subject);
     res.json({ success: true, csrfToken });
   });
 
   app.post('/api/v1/auth/bootstrap', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
-      res.status(400).json({ success: false, message: "Connectez-vous d'abord à une base de données." });
+      res.status(400).json({ success: false, code: 'NO_DB', message: "Connectez-vous d'abord à une base de données." });
+      return;
+    }
+    const authHeaderEarly = req.headers.authorization || '';
+    const tokenEarly = authHeaderEarly.startsWith('Bearer ') ? authHeaderEarly.slice(7) : '';
+    const callerEarly = tokenEarly ? await verifyAuthToken(tokenEarly) : null;
+    if (isInstallLocked() && (!callerEarly || callerEarly.role !== 'admin')) {
+      logger.security('SECURITY', 'INSTALL_LOCK_BLOCK', 'Tentative /auth/bootstrap bloquée par install.lock', {
+        ip: extractClientIp(req),
+        status: 'blocked',
+      });
+      res.status(403).json({
+        success: false,
+        code: 'INSTALL_LOCKED',
+        message: "L'installeur est verrouillé (/install/install.lock). Connectez-vous en administrateur pour gérer l'instance.",
+      });
       return;
     }
     const { firstName, lastName, email, password, enablePasskey, shopInfo } = req.body || {};
@@ -134,7 +155,7 @@ export function registerAuthRoutes(app: Express) {
       if (existingUsersCount > 0) {
         const authHeader = req.headers.authorization || '';
         const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-        const caller = token ? verifyAuthToken(token) : null;
+        const caller = token ? await verifyAuthToken(token) : null;
         if (!caller || caller.role !== 'admin') {
           logger.security(
             'SECURITY',
@@ -162,7 +183,7 @@ export function registerAuthRoutes(app: Express) {
         createdAt: new Date().toISOString(),
       };
 
-      const passwordHash = hashPassword(String(password));
+      const passwordHash = await hashPassword(String(password));
       await upsertUserRecord(db, p, {
         id: adminUser.id,
         name: adminUser.name,
@@ -180,8 +201,17 @@ export function registerAuthRoutes(app: Express) {
         await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(shopInfo));
       }
 
-      const token = issueAuthToken(adminUser);
+      const token = await issueAuthToken(adminUser);
       const csrfToken = issueCsrfToken(`usr:${adminUser.id}`);
+      persistDbConfigToEnvFile(currentDbConfig);
+      writeInstallLock({
+        dbEngine: currentDbConfig.engine,
+        dbHost: currentDbConfig.host,
+        dbPort: currentDbConfig.port,
+        dbName: currentDbConfig.database,
+        dbPrefix: currentDbConfig.prefix,
+        lockedBy: adminUser.email,
+      });
       logger.security('WARN', 'ADMIN_BOOTSTRAP', `Compte administrateur initial créé : ${adminUser.email}`, {
         actorId: adminUser.id,
         actorRole: 'admin',
@@ -203,7 +233,7 @@ export function registerAuthRoutes(app: Express) {
   });
 
   app.post('/api/v1/auth/login', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
-    if (!currentDbConfig.connected) {
+    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
       res.status(400).json({
         success: false,
         code: 'NO_DB',
@@ -226,13 +256,26 @@ export function registerAuthRoutes(app: Express) {
       const sql = `SELECT id_user, name, email, password_hash, role, title, phone, has_passkey, has_totp_2fa FROM ${qId(db.engine, `${p}users`)} WHERE LOWER(email) = LOWER(${ph(db.engine, 1)}) LIMIT 1`;
       const rows = await db.query(sql, [String(email).trim()]);
       const row = rows[0];
-      if (!row || !row.password_hash || !verifyPassword(String(password), row.password_hash)) {
+      if (!row || !row.password_hash || !(await verifyPassword(String(password), row.password_hash))) {
         logger.security('WARN', 'LOGIN_FAILED', `Échec d'authentification pour ${String(email).trim()}`, {
           ip,
           status: 'blocked',
         });
         res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect.' });
         return;
+      }
+
+      // Transparent migration of legacy scrypt hashes to Argon2id on login
+      if (needsPasswordRehash(row.password_hash)) {
+        try {
+          const argonHash = await hashPassword(String(password));
+          await db.query(
+            `UPDATE ${qId(db.engine, `${p}users`)} SET ${qId(db.engine, 'password_hash')} = ${ph(db.engine, 1)} WHERE ${qId(db.engine, 'id_user')} = ${ph(db.engine, 2)}`,
+            [argonHash, row.id_user]
+          );
+        } catch {
+          // non-fatal migration
+        }
       }
 
       const user = {
@@ -245,7 +288,7 @@ export function registerAuthRoutes(app: Express) {
         hasPasskey: Boolean(row.has_passkey),
         has2FA: Boolean(row.has_totp_2fa),
       };
-      const token = issueAuthToken(user);
+      const token = await issueAuthToken(user);
       const csrfToken = issueCsrfToken(`usr:${user.id}`);
       logger.info('LOGIN_SUCCESS', `Connexion SQL réussie pour ${user.email} (${user.role})`, {
         actorId: user.id,
@@ -269,12 +312,19 @@ export function registerAuthRoutes(app: Express) {
   app.get('/api/v1/auth/session', async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    const session = verifyAuthToken(token);
-    const subject = session?.sub ? `usr:${session.sub}` : resolveCsrfSubject(req, res);
+    const session = await verifyAuthToken(token);
+    const subject = session?.sub ? `usr:${session.sub}` : await resolveCsrfSubject(req, res);
     const csrfToken = issueCsrfToken(subject);
 
-    if (!currentDbConfig.connected) {
-      res.json({ authenticated: Boolean(session), authRequired: false, user: session, csrfToken });
+    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
+      res.json({
+        authenticated: false,
+        authRequired: false,
+        dbConnected: false,
+        hasUsers: false,
+        user: null,
+        csrfToken,
+      });
       return;
     }
 
@@ -282,21 +332,60 @@ export function registerAuthRoutes(app: Express) {
     try {
       db = await openConnection(currentDbConfig);
       const p = validatePrefix(currentDbConfig.prefix);
-      let userCount = 0;
-      try {
-        const rows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
-        userCount = Number(rows[0]?.cnt || 0);
-      } catch {
-        userCount = 0;
+      const countRows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
+      const userCount = Number(countRows[0]?.cnt || 0);
+
+      if (userCount === 0) {
+        res.json({
+          authenticated: false,
+          authRequired: false,
+          dbConnected: true,
+          hasUsers: false,
+          user: null,
+          csrfToken,
+        });
+        return;
       }
+
+      let dbUser: Record<string, any> | null = null;
+      if (session?.sub) {
+        const userRows = await db.query(
+          `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+          [String(session.sub)]
+        );
+        const row = userRows[0];
+        if (row) {
+          dbUser = {
+            id: row.id_user,
+            name: row.name,
+            email: row.email,
+            role: row.role,
+            title: row.title || '',
+            phone: row.phone || '',
+            hasPasskey: Boolean(row.has_passkey),
+            has2FA: Boolean(row.has_totp_2fa),
+          };
+        }
+      }
+
       res.json({
-        authenticated: Boolean(session),
-        authRequired: userCount > 0,
-        user: session,
+        authenticated: Boolean(dbUser),
+        authRequired: true,
+        dbConnected: true,
+        hasUsers: true,
+        user: dbUser,
         csrfToken,
       });
     } catch {
-      res.json({ authenticated: Boolean(session), authRequired: true, user: session, csrfToken });
+      currentDbConfig.connected = false;
+      res.json({
+        authenticated: false,
+        authRequired: false,
+        dbConnected: false,
+        hasUsers: false,
+        user: null,
+        csrfToken,
+      });
     } finally {
       if (db) {
         try {
@@ -362,7 +451,7 @@ export function registerAuthRoutes(app: Express) {
           rpId: String(rpId || req.hostname || 'localhost'),
           createdAt: new Date().toISOString(),
         });
-        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', JSON.stringify(filtered));
+        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(filtered)));
         const registeredUserId = String(sessionUser?.sub || req.body?.userId || '');
         if (!registeredUserId) {
           res.status(401).json({ success: false, message: 'Session utilisateur requise pour enregistrer une Passkey.' });
@@ -394,7 +483,7 @@ export function registerAuthRoutes(app: Express) {
   );
 
   app.post('/api/v1/auth/passkey-login', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
-    if (!currentDbConfig.connected) {
+    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
       res.status(400).json({
         success: false,
         code: 'NO_DB',
@@ -496,7 +585,7 @@ export function registerAuthRoutes(app: Express) {
         hasPasskey: Boolean(row.has_passkey),
         has2FA: Boolean(row.has_totp_2fa),
       };
-      const token = issueAuthToken(user);
+      const token = await issueAuthToken(user);
       const csrfToken = issueCsrfToken(`usr:${user.id}`);
       logger.info('PASSKEY_LOGIN_SUCCESS', `Connexion FIDO2 cryptographique réussie pour ${user.email}`, {
         actorId: user.id,

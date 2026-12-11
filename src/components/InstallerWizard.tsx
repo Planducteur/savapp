@@ -11,8 +11,6 @@ import {
   SystemCheckItem,
   ShopPaymentMethod,
   PaymentMethodFamily,
-  ProjectZipInspection,
-  SystemArchitectureInfo,
 } from '../types';
 import { api, DEFAULT_DB_CONFIG, DEFAULT_PAYMENT_METHODS } from '../services/api';
 import { CompanySearchBox } from './CompanySearchBox';
@@ -43,8 +41,6 @@ import {
   Trash2,
   Image as ImageIcon,
   Upload,
-  Download,
-  FolderArchive,
   GripVertical,
   Wallet,
 } from 'lucide-react';
@@ -52,51 +48,6 @@ import {
 interface InstallerWizardProps {
   onInstallationFinished: () => void;
 }
-
-const SYSTEM_CHECKS: SystemCheckItem[] = [
-  {
-    id: 'node',
-    label: 'Moteur d\'exécution Node.js / TypeScript',
-    required: '>= 20.0.0',
-    current: 'v22.14.0 (Optimal)',
-    status: 'ok',
-  },
-  {
-    id: 'https',
-    label: 'Protocole de transport sécurisé HTTPS / HSTS',
-    required: 'Activé obligatoire',
-    current: 'TLS v1.3 Certifié',
-    status: 'ok',
-  },
-  {
-    id: 'crypto',
-    label: 'Module Cryptographique SHA-256 (NF525)',
-    required: 'OpenSSL / WebCrypto',
-    current: 'Support Matériel Actif',
-    status: 'ok',
-  },
-  {
-    id: 'fido2',
-    label: 'Support WebAuthn / Passkeys Biométriques',
-    required: 'Recommandé FIDO2',
-    current: 'Navigateur Compatible',
-    status: 'ok',
-  },
-  {
-    id: 'write_perm',
-    label: 'Permissions d\'écriture sur /data et /var/cache',
-    required: '0775 / Lecture-Écriture',
-    current: '0775 R/W Vérifié',
-    status: 'ok',
-  },
-  {
-    id: 'memory',
-    label: 'Limite mémoire PHP / Node (memory_limit)',
-    required: '>= 256 MB',
-    current: '1024 MB Alloués',
-    status: 'ok',
-  },
-];
 
 const PRESET_LOGOS = [
   {
@@ -166,85 +117,103 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
   const [currentStep, setCurrentStep] = useState<InstallerStep>('welcome');
   const [licenseAccepted, setLicenseAccepted] = useState(true);
 
-  // Project ZIP deploy / export state (PrestaShop-style project archive)
-  const [projectZipFile, setProjectZipFile] = useState<File | null>(null);
-  const [projectInspection, setProjectInspection] = useState<ProjectZipInspection | null>(null);
-  const [projectZipBusy, setProjectZipBusy] = useState(false);
-  const [projectZipStatus, setProjectZipStatus] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-  const [archInfo, setArchInfo] = useState<SystemArchitectureInfo | null>(null);
-  const projectZipInputRef = React.useRef<HTMLInputElement>(null);
+  const [systemChecks, setSystemChecks] = useState<SystemCheckItem[]>([]);
+  const [checksLoading, setChecksLoading] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
-    api.getSystemArchitecture().then((info) => {
-      if (mounted && info) {
-        setArchInfo(info);
-      }
-    });
-    return () => {
-      mounted = false;
-    };
+  const runLiveSystemChecks = React.useCallback(async () => {
+    setChecksLoading(true);
+    const browserSecure = typeof window !== 'undefined' && Boolean(window.isSecureContext);
+    const webCryptoReady = typeof window !== 'undefined' && Boolean(window.crypto?.subtle);
+    const passkeyReady = typeof window !== 'undefined' && Boolean(window.PublicKeyCredential);
+
+    const serverRes = await api.getSystemPrerequisites();
+    if (!serverRes || !serverRes.checks) {
+      setSystemChecks([
+        {
+          id: 'api_server',
+          label: 'Serveur API & Runtime Node.js',
+          required: 'Serveur joignable',
+          current: 'Serveur injoignable',
+          status: 'error',
+        },
+        {
+          id: 'browser_crypto',
+          label: 'Contexte sécurisé & WebCrypto navigateur',
+          required: 'HTTPS ou localhost',
+          current: browserSecure && webCryptoReady ? 'Actif' : 'Non sécurisé',
+          status: browserSecure && webCryptoReady ? 'ok' : 'warning',
+        },
+      ]);
+      setChecksLoading(false);
+      return;
+    }
+
+    const { node, sqlDrivers, crypto: srvCrypto, storage, transport } = serverRes.checks;
+    const sqlLabelParts = [
+      sqlDrivers.postgresql ? 'PostgreSQL' : null,
+      sqlDrivers.mysql ? 'MySQL' : null,
+    ].filter(Boolean);
+
+    setSystemChecks([
+      {
+        id: 'node',
+        label: 'Serveur API & Runtime Node.js',
+        required: 'Node.js >= v18',
+        current: node.ok ? `${node.version} (Actif)` : `${node.version} (Obsolète)`,
+        status: node.ok ? 'ok' : 'error',
+      },
+      {
+        id: 'sql_drivers',
+        label: 'Pilotes SQL (Supabase / PostgreSQL & MySQL)',
+        required: 'pg & mysql2 chargés',
+        current: sqlDrivers.ok
+          ? `${sqlLabelParts.join(' & ')} prêts`
+          : sqlLabelParts.length > 0
+          ? `${sqlLabelParts.join(', ')} uniquement`
+          : 'Pilotes manquants',
+        status: sqlDrivers.ok ? 'ok' : sqlLabelParts.length > 0 ? 'warning' : 'error',
+      },
+      {
+        id: 'crypto_https',
+        label: 'Cryptographie & Transport sécurisé',
+        required: 'SHA-256 / scrypt & HTTPS',
+        current:
+          srvCrypto.ok && (transport.ok || browserSecure)
+            ? transport.https
+              ? 'HTTPS + SHA-256 vérifiés'
+              : 'Localhost + SHA-256 vérifiés'
+            : !srvCrypto.ok
+            ? 'Crypto serveur indisponible'
+            : 'Contexte HTTP non sécurisé',
+        status: !srvCrypto.ok ? 'error' : transport.ok || browserSecure ? 'ok' : 'warning',
+      },
+      {
+        id: 'storage',
+        label: 'Journaux & cache serveur (/var/logs, /var/cache)',
+        required: 'Droits écriture R/W',
+        current: storage.ok
+          ? 'Écriture vérifiée'
+          : !storage.logsWritable && !storage.cacheWritable
+          ? 'Lecture seule'
+          : 'Écriture partielle',
+        status: storage.ok ? 'ok' : 'warning',
+      },
+      {
+        id: 'fido2',
+        label: 'Passkeys FIDO2 / WebAuthn (Optionnel)',
+        required: 'Support navigateur',
+        current: passkeyReady && browserSecure ? 'Disponible' : 'Non supporté (mot de passe actif)',
+        status: passkeyReady && browserSecure ? 'ok' : 'warning',
+      },
+    ]);
+    setChecksLoading(false);
   }, []);
 
-  const handleSelectProjectZip = async (file: File) => {
-    setProjectZipFile(file);
-    setProjectInspection(null);
-    setProjectZipStatus(null);
-    setProjectZipBusy(true);
-    const res = await api.inspectProjectZip(file);
-    setProjectZipBusy(false);
-    if (!res.success || !res.inspection) {
-      setProjectZipStatus({
-        type: 'error',
-        message: res.message || 'Package projet .zip invalide.',
-      });
-      return;
+  useEffect(() => {
+    if (currentStep === 'system_check') {
+      runLiveSystemChecks();
     }
-    setProjectInspection(res.inspection);
-  };
-
-  const handleDeployProjectZip = async () => {
-    if (!projectZipFile) return;
-    setProjectZipBusy(true);
-    setProjectZipStatus(null);
-    const res = await api.installProjectFromZip(projectZipFile, {
-      installModules: true,
-      applyCoreFiles: false,
-    });
-    setProjectZipBusy(false);
-    if (!res.success) {
-      setProjectZipStatus({
-        type: 'error',
-        message: res.message || 'Échec du déploiement du package .zip.',
-      });
-      return;
-    }
-    setProjectZipStatus({
-      type: 'success',
-      message: res.message || 'Package projet déployé avec succès.',
-    });
-  };
-
-  const handleExportProjectZip = async () => {
-    setProjectZipBusy(true);
-    setProjectZipStatus(null);
-    const res = await api.exportProjectAsZip('shared');
-    setProjectZipBusy(false);
-    if (!res.success) {
-      setProjectZipStatus({
-        type: 'error',
-        message: res.message || 'Impossible de compiler et exporter le package .zip mutualisé.',
-      });
-    } else {
-      setProjectZipStatus({
-        type: 'success',
-        message: 'Build compilé (HTML/JS/CSS + PHP + .htaccess, sans .tsx) téléchargé pour hébergement mutualisé.',
-      });
-    }
-  };
+  }, [currentStep, runLiveSystemChecks]);
 
   // Sub-tabs in step 4 (Shop info, Logo, Payment methods)
   const [shopSubTab, setShopSubTab] = useState<'details' | 'logo' | 'payments'>('details');
@@ -263,6 +232,15 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     seedDemoData: false,
   });
   const [useExistingDb, setUseExistingDb] = useState(false);
+  const [installLockDetected, setInstallLockDetected] = useState<{
+    lockedAt?: string;
+    dbEngine?: string;
+    dbHost?: string;
+    dbPort?: number;
+    dbName?: string;
+    dbPrefix?: string;
+  } | null>(null);
+  const [unlockingInstall, setUnlockingInstall] = useState(false);
 
   const [dbTesting, setDbTesting] = useState(false);
   const [dbTestResult, setDbTestResult] = useState<{
@@ -270,7 +248,36 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     message: string;
     latencyMs?: number;
     version?: string;
+    hasUsers?: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.refreshServerDatabaseStatus().then((status) => {
+      if (!active) return;
+      if (status.connected && status.hasUsers) {
+        onInstallationFinished();
+        return;
+      }
+      if (status.installLocked && status.installLockInfo) {
+        const info = status.installLockInfo;
+        setInstallLockDetected(info);
+        setUseExistingDb(true);
+        setDbConfig((prev) => ({
+          ...prev,
+          engine: (info.dbEngine as DatabaseEngine) || prev.engine,
+          host: info.dbHost || prev.host,
+          port: info.dbPort || prev.port,
+          database: info.dbName || prev.database,
+          prefix: info.dbPrefix || prev.prefix,
+        }));
+        setCurrentStep('database');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [onInstallationFinished]);
 
   // Shop info state (neutral empty defaults)
   const [shopInfo, setShopInfo] = useState<{
@@ -397,6 +404,9 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     try {
       const res = await api.testDatabaseConnection(dbConfig);
       setDbTestResult(res);
+      if (res.success && res.hasUsers) {
+        setUseExistingDb(true);
+      }
     } catch (e: any) {
       setDbTestResult({
         success: false,
@@ -407,9 +417,26 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     }
   };
 
+  const isConfirmedExistingDb = Boolean(dbTestResult?.hasUsers || installLockDetected);
+
+  const handleUnlockFreshInstall = async () => {
+    setUnlockingInstall(true);
+    try {
+      const ok = await api.unlockInstallLock();
+      if (ok) {
+        setInstallLockDetected(null);
+        setUseExistingDb(false);
+        setDbTestResult(null);
+        setCurrentStep('welcome');
+      }
+    } finally {
+      setUnlockingInstall(false);
+    }
+  };
+
   const handleStartInstallation = async () => {
     setAdminError(null);
-    if (!adminAccount.firstName.trim() || !adminAccount.lastName.trim()) {
+    if (!isConfirmedExistingDb && (!adminAccount.firstName.trim() || !adminAccount.lastName.trim())) {
       setAdminError('Veuillez saisir votre prénom et votre nom.');
       return;
     }
@@ -417,11 +444,15 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       setAdminError('Veuillez saisir une adresse e-mail valide.');
       return;
     }
-    if (adminAccount.password.length < 6) {
+    if (!isConfirmedExistingDb && adminAccount.password.length < 6) {
       setAdminError('Le mot de passe administrateur doit contenir au moins 6 caractères.');
       return;
     }
-    if (adminAccount.password !== adminAccount.confirmPassword) {
+    if (isConfirmedExistingDb && !adminAccount.password) {
+      setAdminError('Veuillez saisir le mot de passe du compte administrateur existant.');
+      return;
+    }
+    if (!isConfirmedExistingDb && adminAccount.password !== adminAccount.confirmPassword) {
       setAdminError('Les deux mots de passe ne correspondent pas.');
       return;
     }
@@ -460,7 +491,11 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
         ...shopInfo,
         name: shopInfo.name.trim() || 'Mon Atelier SAV',
       },
-      adminAccount,
+      adminAccount: {
+        ...adminAccount,
+        firstName: adminAccount.firstName.trim() || 'Admin',
+        lastName: adminAccount.lastName.trim() || 'SAV.IO',
+      },
       useExistingDb,
     });
 
@@ -515,16 +550,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                   Assistant d'Installation v2.4
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
-                Installation modulaire autonome (Architecture type PrestaShop / MariaDB)
-              </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] font-mono text-emerald-400 px-2.5 py-1 rounded bg-emerald-950/60 border border-emerald-900">
-              Base SQL Réelle · Zéro donnée factice
-            </span>
           </div>
         </div>
       </header>
@@ -576,7 +602,6 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
             <div className="pt-6 border-t border-slate-800/80 text-[11px] text-slate-500 space-y-1 font-mono">
               <div>Version Core : 2.4.0-stable</div>
-              <div>Conformité : NF525 / BOFIP / RGPD</div>
             </div>
           </div>
 
@@ -589,116 +614,6 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                   <h2 className="text-lg font-bold text-white tracking-tight">
                     Bienvenue dans l'assistant d'installation SAV.IO
                   </h2>
-                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                    Ce programme installe et configure votre plateforme de gestion d'atelier SAV, vos tables SQL, vos modules et votre conformité fiscale en quelques étapes.
-                  </p>
-                </div>
-
-                {/* PrestaShop-style Project ZIP Package Deploy / Export */}
-                <div className="p-4 bg-slate-900/80 rounded-xl border border-blue-900/60 text-xs space-y-3">
-                  <input
-                    ref={projectZipInputRef}
-                    type="file"
-                    accept=".zip,application/zip"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        handleSelectProjectZip(f);
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <FolderArchive className="w-4 h-4 text-blue-400 shrink-0" />
-                      <div>
-                        <div className="font-semibold text-white">
-                          Build Compilé Mutualisé (.zip) — Zéro .tsx requis
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          Compile le frontend en HTML/JS/CSS (<code className="font-mono text-slate-300">/dist</code> + <code className="font-mono text-slate-300">/assets</code>) avec PHP &amp; <code className="font-mono text-slate-300">.htaccess</code> pour OVH / Hostinger / cPanel, ou importez un <code className="font-mono text-slate-300">.zip</code>.
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={projectZipBusy}
-                        onClick={handleExportProjectZip}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-[11px] font-semibold transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{projectZipBusy ? 'Compilation...' : 'Compiler & Exporter (.zip)'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={projectZipBusy}
-                        onClick={() => projectZipInputRef.current?.click()}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 rounded-lg text-[11px] font-semibold transition-colors"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Importer un .zip</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {projectInspection && (
-                    <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-white">
-                          {projectInspection.name} · v{projectInspection.version}
-                        </span>
-                        <span className="font-mono text-[10px] text-blue-400">
-                          {projectInspection.totalFiles} fichiers · {projectInspection.modulesFound.length} module(s)
-                          {projectInspection.hasCompiledDist ? ' · Build HTML/JS/CSS' : ''}
-                          {projectInspection.hasPhpInstaller ? ' · /install/ PHP' : ''}
-                          {projectInspection.hasPhpApi ? ' · /api/index.php' : ''}
-                        </span>
-                      </div>
-                      {projectInspection.modulesFound.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {projectInspection.modulesFound.map((m) => (
-                            <span
-                              key={m.technicalName}
-                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800"
-                            >
-                              {m.technicalName} (v{m.version})
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          disabled={projectZipBusy}
-                          onClick={handleDeployProjectZip}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1.5"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>{projectZipBusy ? 'Déploiement...' : 'Déployer le package (.zip)'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {projectZipStatus && (
-                    <div
-                      className={`p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
-                        projectZipStatus.type === 'success'
-                          ? 'bg-emerald-950/60 border-emerald-800 text-emerald-300'
-                          : 'bg-rose-950/60 border-rose-800 text-rose-300'
-                      }`}
-                    >
-                      {projectZipStatus.type === 'success' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>{projectZipStatus.message}</span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 text-xs space-y-2">
@@ -740,78 +655,64 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
             {/* Step 2: System Check */}
             {currentStep === 'system_check' && (
               <div className="space-y-5">
-                <div>
-                  <h2 className="text-lg font-bold text-white tracking-tight">
-                    Vérification de la Compatibilité Système
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Analyse automatique des modules, drivers et prérequis du serveur d'hébergement.
-                  </p>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-white tracking-tight">
+                      Vérification des Prérequis Réels
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Contrôle en direct du serveur, des pilotes SQL et de votre navigateur.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={checksLoading}
+                    onClick={runLiveSystemChecks}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checksLoading ? 'animate-spin' : ''}`} />
+                    <span>Revérifier</span>
+                  </button>
                 </div>
 
-                <div className="space-y-2 border border-slate-800 rounded-xl overflow-hidden text-xs">
-                  {SYSTEM_CHECKS.map((check) => (
-                    <div
-                      key={check.id}
-                      className="flex items-center justify-between p-3 bg-slate-900/60 border-b border-slate-800/80 last:border-b-0"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <div>
-                          <div className="font-semibold text-slate-200">{check.label}</div>
-                          <div className="text-[11px] text-slate-500">Requis : {check.required}</div>
-                        </div>
-                      </div>
-                      <span className="font-mono text-emerald-400 text-xs font-semibold">
-                        {check.current}
-                      </span>
+                <div className="border border-slate-800 rounded-xl overflow-hidden text-xs divide-y divide-slate-800/80">
+                  {checksLoading && systemChecks.length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 flex items-center justify-center gap-2 bg-slate-900/60">
+                      <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />
+                      <span>Vérification en cours sur le serveur...</span>
                     </div>
-                  ))}
-                  {archInfo && (
-                    <>
-                      <div className="flex items-center justify-between p-3 bg-slate-900/60 border-b border-slate-800/80">
-                        <div className="flex items-center gap-2.5">
-                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${archInfo.directories.unpackModules.writable && archInfo.directories.unpackProject.writable ? 'text-emerald-400' : 'text-amber-400'}`} />
-                          <div>
-                            <div className="font-semibold text-slate-200">
-                              Dossiers de décompression (/var/unpack/modules &amp; /var/unpack/project)
-                            </div>
-                            <div className="text-[11px] text-slate-500">Requis : Lecture / Écriture pour extraction ZIP</div>
+                  ) : (
+                    systemChecks.map((check) => (
+                      <div
+                        key={check.id}
+                        className="flex items-center justify-between gap-3 p-3 bg-slate-900/60"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {check.status === 'ok' ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          ) : check.status === 'warning' ? (
+                            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                          ) : (
+                            <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-200">{check.label}</div>
+                            <div className="text-[11px] text-slate-500">Requis : {check.required}</div>
                           </div>
                         </div>
-                        <span className="font-mono text-emerald-400 text-xs font-semibold">
-                          {archInfo.directories.unpackModules.writable ? 'R/W Prêt' : 'Vérifier droits'}
+                        <span
+                          className={`font-mono text-xs font-semibold shrink-0 text-right ${
+                            check.status === 'ok'
+                              ? 'text-emerald-400'
+                              : check.status === 'warning'
+                              ? 'text-amber-400'
+                              : 'text-rose-400'
+                          }`}
+                        >
+                          {check.current}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between p-3 bg-slate-900/60 border-b border-slate-800/80">
-                        <div className="flex items-center gap-2.5">
-                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${archInfo.directories.install.phpInstaller && archInfo.directories.install.schemaSql ? 'text-emerald-400' : 'text-amber-400'}`} />
-                          <div>
-                            <div className="font-semibold text-slate-200">
-                              Dossier d'installation PHP (/install/index.php &amp; schema.sql)
-                            </div>
-                            <div className="text-[11px] text-slate-500">Requis : /install + /index.php + /config/</div>
-                          </div>
-                        </div>
-                        <span className="font-mono text-emerald-400 text-xs font-semibold">
-                          {archInfo.directories.install.phpInstaller ? 'Présent' : 'Absent'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between p-3 bg-slate-900/60">
-                        <div className="flex items-center gap-2.5">
-                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${archInfo.directories.api.exists ? 'text-emerald-400' : 'text-amber-400'}`} />
-                          <div>
-                            <div className="font-semibold text-slate-200">
-                              API Webservice PHP &amp; Modules (/api/index.php &amp; /modules/)
-                            </div>
-                            <div className="text-[11px] text-slate-500">Requis : {archInfo.directories.modules.count} modules Core détectés</div>
-                          </div>
-                        </div>
-                        <span className="font-mono text-emerald-400 text-xs font-semibold">
-                          {archInfo.directories.api.exists ? 'API PHP Prête' : 'Mode Node.js'}
-                        </span>
-                      </div>
-                    </>
+                    ))
                   )}
                 </div>
 
@@ -827,8 +728,9 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
                   <button
                     type="button"
+                    disabled={checksLoading || systemChecks.some((c) => c.status === 'error')}
                     onClick={() => setCurrentStep('database')}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
+                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
                   >
                     <span>Configurer la Base de Données</span>
                     <ArrowRight className="w-4 h-4" />
@@ -848,6 +750,30 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     Compatible <strong>Supabase (PostgreSQL)</strong>, MySQL & MariaDB (OVH, Hostinger, o2switch, VPS).
                   </p>
                 </div>
+
+                {installLockDetected && (
+                  <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-700/70 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <div className="font-semibold text-amber-300">
+                          Installation précédente détectée (<code className="font-mono">install.lock</code>)
+                        </div>
+                        <p className="text-[11px] text-amber-200/80 leading-relaxed">
+                          Base enregistrée : <strong className="font-mono">{installLockDetected.dbHost || 'SQL'} / {installLockDetected.dbName || 'postgres'}</strong>. Le fichier <code className="font-mono">.env</code> est manquant : saisissez simplement votre mot de passe SQL (ou URI) pour reconnecter l'atelier sans tout reconfigurer.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={unlockingInstall}
+                      onClick={handleUnlockFreshInstall}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-700/60 text-amber-200 text-[11px] font-semibold shrink-0 disabled:opacity-50"
+                    >
+                      {unlockingInstall ? 'Déverrouillage...' : 'Nouvelle installation'}
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-3 text-xs">
                   {/* Engine choice */}
@@ -1043,6 +969,11 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                             Latence : {dbTestResult.latencyMs} ms · Version : {dbTestResult.version}
                           </div>
                         )}
+                        {dbTestResult.success && dbTestResult.hasUsers && (
+                          <div className="text-[11px] text-blue-300 mt-1">
+                            Base déjà initialisée détectée : saisissez vos identifiants administrateur existants à l'étape 5 pour la reconnecter.
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1058,31 +989,47 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     <span>Retour</span>
                   </button>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDbConfig({ ...DEFAULT_DB_CONFIG, isConnected: false });
-                        setDbTestResult(null);
-                        setCurrentStep('shop_info');
-                      }}
-                      className="px-3 py-2 text-slate-400 hover:text-slate-200 border border-slate-800 rounded-lg text-xs font-medium transition-colors"
-                    >
-                      Passer (Mode local sans SQL)
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={
-                        !dbConfig.connectionString?.trim() &&
-                        (!dbConfig.host.trim() || !dbConfig.database.trim() || !dbConfig.username.trim())
-                      }
-                      onClick={() => setCurrentStep('shop_info')}
-                      className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
-                    >
-                      <span>Informations Atelier</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(useExistingDb || isConfirmedExistingDb) ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={
+                            !dbConfig.connectionString?.trim() &&
+                            (!dbConfig.host.trim() || !dbConfig.database.trim() || !dbConfig.username.trim())
+                          }
+                          onClick={() => setCurrentStep('shop_info')}
+                          className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-lg text-xs font-medium transition-colors"
+                        >
+                          <span>Atelier (optionnel)</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            !dbConfig.connectionString?.trim() &&
+                            (!dbConfig.host.trim() || !dbConfig.database.trim() || !dbConfig.username.trim())
+                          }
+                          onClick={() => setCurrentStep('admin_account')}
+                          className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
+                        >
+                          <span>Passer à l'authentification Admin</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={
+                          !dbConfig.connectionString?.trim() &&
+                          (!dbConfig.host.trim() || !dbConfig.database.trim() || !dbConfig.username.trim())
+                        }
+                        onClick={() => setCurrentStep('shop_info')}
+                        className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
+                      >
+                        <span>Informations Atelier</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1100,9 +1047,6 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                       Personnalisez l'enseigne légale, le logo de caisse et les moyens d'encaissement client.
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono px-2.5 py-1 rounded-md bg-blue-950 text-blue-400 border border-blue-800/60 self-start sm:self-auto">
-                    NF525 / BOFIP
-                  </span>
                 </div>
 
                 {/* 3 Sub-tabs Navigation */}
@@ -1654,42 +1598,49 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
               <div className="space-y-5">
                 <div>
                   <h2 className="text-lg font-bold text-white tracking-tight">
-                    Création du Compte Super-Administrateur
+                    {isConfirmedExistingDb || useExistingDb
+                      ? 'Connexion au Compte Administrateur Existant'
+                      : 'Création du Compte Super-Administrateur'}
                   </h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Cet utilisateur aura les droits complets sur les modules, la comptabilité et la gestion des accès.
+                    {isConfirmedExistingDb || useExistingDb
+                      ? 'Cette base contient déjà des comptes : saisissez les identifiants de votre compte administrateur pour régénérer .env et reconnecter vos données.'
+                      : 'Cet utilisateur aura les droits complets sur les modules, la comptabilité et la gestion des accès.'}
                   </p>
                 </div>
 
-                  <div className="space-y-3 text-xs">
+                <div className="space-y-3 text-xs">
                   {adminError && (
                     <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 text-xs flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                       <span>{adminError}</span>
                     </div>
                   )}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-slate-400 mb-1">Prénom *</label>
-                      <input
-                        type="text"
-                        value={adminAccount.firstName}
-                        onChange={(e) => setAdminAccount({ ...adminAccount, firstName: e.target.value })}
-                        placeholder="Prénom"
-                        className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white placeholder-slate-600"
-                      />
+
+                  {!isConfirmedExistingDb && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-400 mb-1">Prénom *</label>
+                        <input
+                          type="text"
+                          value={adminAccount.firstName}
+                          onChange={(e) => setAdminAccount({ ...adminAccount, firstName: e.target.value })}
+                          placeholder="Prénom"
+                          className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white placeholder-slate-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-400 mb-1">Nom de famille *</label>
+                        <input
+                          type="text"
+                          value={adminAccount.lastName}
+                          onChange={(e) => setAdminAccount({ ...adminAccount, lastName: e.target.value })}
+                          placeholder="Nom"
+                          className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white placeholder-slate-600"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-slate-400 mb-1">Nom de famille *</label>
-                      <input
-                        type="text"
-                        value={adminAccount.lastName}
-                        onChange={(e) => setAdminAccount({ ...adminAccount, lastName: e.target.value })}
-                        placeholder="Nom"
-                        className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white placeholder-slate-600"
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   <div>
                     <label className="block text-slate-400 mb-1">Adresse E-mail de Connexion (Login) *</label>
@@ -1702,49 +1653,53 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className={isConfirmedExistingDb ? '' : 'grid grid-cols-2 gap-3'}>
                     <div>
                       <label className="block text-slate-400 mb-1">Mot de passe Administrateur *</label>
                       <input
                         type="password"
                         value={adminAccount.password}
                         onChange={(e) => setAdminAccount({ ...adminAccount, password: e.target.value })}
-                        placeholder="Min. 6 caractères"
+                        placeholder={isConfirmedExistingDb ? 'Mot de passe actuel' : 'Min. 6 caractères'}
                         className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
                       />
                     </div>
-                    <div>
-                      <label className="block text-slate-400 mb-1">Confirmer mot de passe *</label>
-                      <input
-                        type="password"
-                        value={adminAccount.confirmPassword}
-                        onChange={(e) => setAdminAccount({ ...adminAccount, confirmPassword: e.target.value })}
-                        placeholder="Confirmer"
-                        className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
-                      />
-                    </div>
+                    {!isConfirmedExistingDb && (
+                      <div>
+                        <label className="block text-slate-400 mb-1">Confirmer mot de passe *</label>
+                        <input
+                          type="password"
+                          value={adminAccount.confirmPassword}
+                          onChange={(e) => setAdminAccount({ ...adminAccount, confirmPassword: e.target.value })}
+                          placeholder="Confirmer"
+                          className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  <div className="p-3 bg-blue-950/40 border border-blue-900/60 rounded-xl space-y-1">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-blue-300">
-                      <input
-                        type="checkbox"
-                        checked={adminAccount.enablePasskey}
-                        onChange={(e) => setAdminAccount({ ...adminAccount, enablePasskey: e.target.checked })}
-                        className="rounded bg-slate-800 border-slate-700 text-blue-600"
-                      />
-                      <span>Activer l'enrôlement WebAuthn / Passkey (Touch ID / Face ID / Clé FIDO2)</span>
-                    </label>
-                    <p className="text-[11px] text-slate-400 pl-6">
-                      Permet de vous connecter sans mot de passe depuis vos terminaux mobiles ou tablettes de comptoir.
-                    </p>
-                  </div>
+                  {!isConfirmedExistingDb && (
+                    <div className="p-3 bg-blue-950/40 border border-blue-900/60 rounded-xl space-y-1">
+                      <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-blue-300">
+                        <input
+                          type="checkbox"
+                          checked={adminAccount.enablePasskey}
+                          onChange={(e) => setAdminAccount({ ...adminAccount, enablePasskey: e.target.checked })}
+                          className="rounded bg-slate-800 border-slate-700 text-blue-600"
+                        />
+                        <span>Activer l'enrôlement WebAuthn / Passkey (Touch ID / Face ID / Clé FIDO2)</span>
+                      </label>
+                      <p className="text-[11px] text-slate-400 pl-6">
+                        Permet de vous connecter sans mot de passe depuis vos terminaux mobiles ou tablettes de comptoir.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between pt-4 border-t border-slate-800">
                   <button
                     type="button"
-                    onClick={() => setCurrentStep('shop_info')}
+                    onClick={() => setCurrentStep(isConfirmedExistingDb || useExistingDb ? 'database' : 'shop_info')}
                     className="flex items-center gap-2 px-4 py-2 text-slate-400 hover:text-white text-xs font-medium"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -1757,7 +1712,11 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-emerald-950/50 transition-colors"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>Lancer l'Installation de SAV.IO</span>
+                    <span>
+                      {isConfirmedExistingDb || useExistingDb
+                        ? 'Reconnecter SAV.IO'
+                        : "Lancer l'Installation de SAV.IO"}
+                    </span>
                   </button>
                 </div>
               </div>

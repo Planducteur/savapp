@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+config/settings.inc.php
+config/app-secret.key
+config/ed25519-private.pem
+config/ed25519-public.pem
+config/webhook-secret.key
+install/install.lock

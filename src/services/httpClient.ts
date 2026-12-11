@@ -5,6 +5,7 @@
 
 const LEGACY_AUTH_TOKEN_KEY = 'savio_auth_token_v1';
 const LEGACY_CSRF_TOKEN_KEY = 'savio_csrf_token_v1';
+const LEGACY_SESSION_TOKEN_KEY = 'savio_auth_token_session';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export interface HttpClientOptions extends RequestInit {
@@ -19,14 +20,19 @@ class HttpClientService {
   private csrfPromise: Promise<string | null> | null = null;
 
   constructor() {
+    this.wipeBrowserTokenStorage();
+  }
+
+  private wipeBrowserTokenStorage(): void {
     try {
       localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
       localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
       localStorage.removeItem('savio_auth_token');
-      const saved = sessionStorage.getItem('savio_auth_token_session');
-      if (saved) {
-        this.authToken = saved;
-      }
+    } catch {
+      // ignore storage restrictions
+    }
+    try {
+      sessionStorage.removeItem(LEGACY_SESSION_TOKEN_KEY);
     } catch {
       // ignore storage restrictions
     }
@@ -38,14 +44,8 @@ class HttpClientService {
 
   setAuthToken(token: string | null): void {
     this.authToken = token;
-    try {
-      if (token) {
-        sessionStorage.setItem('savio_auth_token_session', token);
-      } else {
-        sessionStorage.removeItem('savio_auth_token_session');
-      }
-    } catch {
-      // ignore
+    if (!token) {
+      this.wipeBrowserTokenStorage();
     }
   }
 
@@ -60,14 +60,7 @@ class HttpClientService {
   clearSessionTokens(): void {
     this.authToken = null;
     this.csrfToken = null;
-    try {
-      localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
-      localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
-      localStorage.removeItem('savio_auth_token');
-      sessionStorage.removeItem('savio_auth_token_session');
-    } catch {
-      // ignore
-    }
+    this.wipeBrowserTokenStorage();
   }
 
   async safeParseJson<T = any>(res: Response): Promise<T | null> {
@@ -192,8 +185,23 @@ class HttpClientService {
       }
     }
 
-    if (res.status === 401 && typeof window !== 'undefined') {
+    if (
+      res.status === 401 &&
+      !options.skipAuth &&
+      !url.includes('/api/v1/auth/login') &&
+      typeof window !== 'undefined'
+    ) {
       window.dispatchEvent(new CustomEvent('savio:auth-expired'));
+    } else if ((res.status === 400 || res.status === 503) && typeof window !== 'undefined') {
+      try {
+        const cloned = res.clone();
+        const errPayload = await this.safeParseJson<{ code?: string }>(cloned);
+        if (errPayload?.code === 'NO_DB') {
+          window.dispatchEvent(new CustomEvent('savio:auth-expired'));
+        }
+      } catch {
+        // ignore
+      }
     }
 
     return res;

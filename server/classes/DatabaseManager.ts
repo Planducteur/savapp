@@ -5,11 +5,22 @@
 
 import path from 'path';
 import fs from 'fs';
+import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { Request, Response, NextFunction } from 'express';
-import { CONFIG_DIR, validatePrefix } from '../config/constants';
-import { hashPassword, verifyAuthToken, extractClientIp } from './SecurityGuard';
+import { CONFIG_DIR, ENV_FILE_PATH, validatePrefix } from '../config/constants';
+import {
+  decryptDbField,
+  encryptDbField,
+  extractClientIp,
+  hasInstallLockFile,
+  hashPassword,
+  recordRbacRejection,
+  removeInstallLock,
+  verifyAuthToken,
+  writeInstallLock,
+} from './SecurityGuard';
 import { safeJsonParse } from './ZipUtils';
 import { logger } from './Logger';
 
@@ -159,41 +170,17 @@ export function resolveDbParams(input: any, fallback?: ActiveDbConfig): ActiveDb
 }
 
 function buildInitialEnvConfig(): ActiveDbConfig {
-  const candidates = [
-    process.env.DIRECT_URL,
-    process.env.DATABASE_URL,
-    process.env.SUPABASE_DB_URL,
-    process.env.POSTGRES_URL,
-  ].filter((v): v is string => Boolean(v && v.trim()));
-  const envUrl = candidates.find((u) => !u.includes('[YOUR-PASSWORD]')) || candidates[0] || '';
-  const envSsl =
-    process.env.DB_SSL === 'true' ? true : process.env.DB_SSL === 'false' ? false : undefined;
-
-  try {
-    return resolveDbParams({
-      connectionString: envUrl || undefined,
-      engine: process.env.DB_ENGINE || undefined,
-      host: process.env.DB_HOST || '',
-      port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : undefined,
-      user: process.env.DB_USER || '',
-      password: process.env.DB_PASSWORD || '',
-      database: process.env.DB_NAME || '',
-      prefix: process.env.DB_PREFIX || 'sav_',
-      ssl: envSsl,
-    });
-  } catch {
-    return {
-      engine: 'postgresql',
-      host: '',
-      port: 5432,
-      user: '',
-      password: '',
-      database: '',
-      prefix: 'sav_',
-      ssl: undefined,
-      connected: false,
-    };
-  }
+  return {
+    engine: 'postgresql',
+    host: '',
+    port: 5432,
+    user: '',
+    password: '',
+    database: '',
+    prefix: 'sav_',
+    ssl: undefined,
+    connected: false,
+  };
 }
 
 export let currentDbConfig: ActiveDbConfig = buildInitialEnvConfig();
@@ -419,6 +406,7 @@ export async function testDatabaseConnection(cfg: ActiveDbConfig) {
     const versionInfo = rows[0] || {};
 
     let tableCount = 0;
+    let hasUsers = false;
     try {
       const tblSql =
         db.engine === 'postgresql'
@@ -429,6 +417,13 @@ export async function testDatabaseConnection(cfg: ActiveDbConfig) {
       tableCount = Number(tblRows[0]?.cnt || 0);
     } catch {
       // non-fatal
+    }
+    try {
+      const p = validatePrefix(cfg.prefix);
+      const uRows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
+      hasUsers = Number(uRows[0]?.cnt || 0) > 0;
+    } catch {
+      hasUsers = false;
     }
 
     const latencyMs = Date.now() - startTime;
@@ -442,6 +437,7 @@ export async function testDatabaseConnection(cfg: ActiveDbConfig) {
       version: shortVersion,
       database: versionInfo.db || cfg.database,
       tableCount,
+      hasUsers,
       serverTime: versionInfo.server_now,
       message: `Connexion réelle établie (${db.engine === 'postgresql' ? 'PostgreSQL / Supabase' : 'MySQL'}) sur ${cfg.host}:${cfg.port}`,
     };
@@ -615,8 +611,91 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   return tableNames;
 }
 
+const SAVIO_TABLE_SHORT_NAMES = [
+  'configuration',
+  'users',
+  'clients',
+  'tickets',
+  'inventory',
+  'catalog_services',
+  'invoices',
+  'devis',
+  'credit_notes',
+  'vouchers',
+  'agenda_events',
+  'interventions',
+  'warranties',
+  'police_register',
+  'pos_sales',
+  'expenses',
+  'stock_movements',
+  'audit_trail_nf525',
+  'modules',
+] as const;
+
+export async function dropAllSavioTables(db: DbAdapter, prefix: string): Promise<string[]> {
+  const p = validatePrefix(prefix);
+  const dropped: string[] = [];
+  if (db.engine === 'mysql') {
+    await db.query('SET FOREIGN_KEY_CHECKS = 0');
+  }
+  try {
+    for (const shortName of [...SAVIO_TABLE_SHORT_NAMES].reverse()) {
+      const fullName = `${p}${shortName}`;
+      const cascade = db.engine === 'postgresql' ? ' CASCADE' : '';
+      await db.query(`DROP TABLE IF EXISTS ${qId(db.engine, fullName)}${cascade}`);
+      dropped.push(fullName);
+    }
+  } finally {
+    if (db.engine === 'mysql') {
+      try {
+        await db.query('SET FOREIGN_KEY_CHECKS = 1');
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return dropped;
+}
+
+const SENSITIVE_CLIENT_JSON_KEYS = [
+  'address',
+  'postalCode',
+  'city',
+  'email',
+  'phone',
+  'secondaryPhone',
+  'addressComplement',
+  'siret',
+  'internalNotes',
+] as const;
+
+export function encryptTicketClientJson(client: any): string {
+  if (!client || typeof client !== 'object') return JSON.stringify(client || {});
+  const clone: Record<string, any> = { ...client };
+  for (const key of SENSITIVE_CLIENT_JSON_KEYS) {
+    if (typeof clone[key] === 'string' && clone[key]) {
+      clone[key] = encryptDbField(clone[key]);
+    }
+  }
+  return JSON.stringify(clone);
+}
+
+export function decryptTicketClientJson(raw: any, fallback: any = {}): any {
+  const parsed = typeof raw === 'string' ? safeJsonParse<any>(raw, fallback) : raw || fallback;
+  if (!parsed || typeof parsed !== 'object') return fallback;
+  const clone: Record<string, any> = { ...parsed };
+  for (const key of SENSITIVE_CLIENT_JSON_KEYS) {
+    if (typeof clone[key] === 'string' && clone[key]) {
+      clone[key] = decryptDbField(clone[key]);
+    }
+  }
+  return clone;
+}
+
 export function mapClientRow(c: any) {
-  const extra = safeJsonParse<Record<string, any>>(c.extra_json, {});
+  const decryptedExtraRaw = decryptDbField(c.extra_json);
+  const extra = safeJsonParse<Record<string, any>>(decryptedExtraRaw, {});
   return {
     ...extra,
     id: c.id_client,
@@ -624,14 +703,14 @@ export function mapClientRow(c: any) {
     firstName: c.firstname,
     lastName: c.lastname,
     company: c.company || undefined,
-    email: c.email || '',
-    phone: c.phone || '',
-    address: c.address || '',
-    postalCode: c.postal_code || '',
-    city: c.city || '',
-    siret: c.siret || undefined,
+    email: decryptDbField(c.email || ''),
+    phone: decryptDbField(c.phone || ''),
+    address: decryptDbField(c.address || ''),
+    postalCode: decryptDbField(c.postal_code || ''),
+    city: decryptDbField(c.city || ''),
+    siret: c.siret ? decryptDbField(c.siret) : undefined,
     loyaltyPoints: Number(c.loyalty_points || 0),
-    internalNotes: c.internal_notes || undefined,
+    internalNotes: c.internal_notes ? decryptDbField(c.internal_notes) : undefined,
     rgpdConsentDate: c.rgpd_consent_date,
     anonymized: Boolean(c.is_anonymized),
     archived: Boolean(c.archived),
@@ -682,7 +761,7 @@ export function mapTicketRow(t: any, clientsById?: Map<string, any>) {
     id: t.id_ticket,
     code: t.code,
     clientId: t.id_client,
-    client: safeJsonParse(t.client_json, fallbackClient),
+    client: decryptTicketClientJson(t.client_json, fallbackClient),
     device: safeJsonParse(t.device_json, { category: '', brand: '', model: '', accessoriesLeft: [] }),
     reportedProblem: t.reported_problem,
     symptoms: safeJsonParse(t.symptoms_json, []),
@@ -823,7 +902,13 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     auditLogs,
     modules,
     shopInfo: safeJsonParse(configMap['SAV_SHOP_INFO_JSON'], null),
-    tiimeConfig: safeJsonParse(configMap['SAV_TIIME_CONFIG_JSON'], null),
+    tiimeConfig: (() => {
+      const parsed = safeJsonParse<any>(configMap['SAV_TIIME_CONFIG_JSON'], null);
+      if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey) {
+        parsed.apiKey = decryptDbField(parsed.apiKey);
+      }
+      return parsed;
+    })(),
     zReport: safeJsonParse(configMap['SAV_Z_REPORT_JSON'], null),
     zReportsHistory: safeJsonParse(configMap['SAV_Z_REPORTS_HISTORY_JSON'], null),
     heldCarts: safeJsonParse(configMap['SAV_POS_HELD_CARTS_JSON'], null),
@@ -948,17 +1033,17 @@ export async function upsertClientRecord(db: DbAdapter, prefix: string, c: any) 
     c.company ? String(c.company).slice(0, 191) : null,
     String(c.email || '').slice(0, 191),
     String(c.phone || '').slice(0, 64),
-    c.address || '',
+    c.address ? encryptDbField(String(c.address)) : '',
     c.postalCode ? String(c.postalCode).slice(0, 32) : null,
     c.city ? String(c.city).slice(0, 128) : null,
     c.siret ? String(c.siret).slice(0, 64) : null,
     Number(c.loyaltyPoints || 0),
-    c.internalNotes || null,
+    c.internalNotes ? encryptDbField(String(c.internalNotes)) : null,
     c.rgpdConsentDate || new Date().toISOString(),
     isPg ? Boolean(c.anonymized) : c.anonymized ? 1 : 0,
     isPg ? Boolean(c.archived) : c.archived ? 1 : 0,
     c.createdAt || new Date().toISOString(),
-    JSON.stringify(extra),
+    encryptDbField(JSON.stringify(extra)),
   ];
   if (isPg) {
     await db.query(
@@ -1052,7 +1137,13 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
       await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(state.shopInfo));
       await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'SAV.IO');
     }
-    if (state.tiimeConfig) await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(state.tiimeConfig));
+    if (state.tiimeConfig) {
+      const tiimePayload = {
+        ...state.tiimeConfig,
+        apiKey: state.tiimeConfig.apiKey ? encryptDbField(String(state.tiimeConfig.apiKey)) : '',
+      };
+      await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(tiimePayload));
+    }
     if (state.zReport) await upsertConfigEntry(db, p, 'SAV_Z_REPORT_JSON', JSON.stringify(state.zReport));
     if (Array.isArray(state.zReportsHistory)) {
       await upsertConfigEntry(db, p, 'SAV_Z_REPORTS_HISTORY_JSON', JSON.stringify(state.zReportsHistory));
@@ -1078,7 +1169,7 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           id: u.id,
           name: u.name || '',
           email: u.email,
-          passwordHash: u.password ? hashPassword(String(u.password)) : null,
+          passwordHash: u.password ? await hashPassword(String(u.password)) : null,
           role: u.role || 'technician',
           title: u.title || null,
           phone: u.phone || null,
@@ -1158,7 +1249,7 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           t.id,
           t.code,
           t.clientId || '',
-          JSON.stringify(t.client || {}),
+          encryptTicketClientJson(t.client || {}),
           t.status || 'received',
           t.urgency || 'standard',
           t.assignedTechnicianId || null,
@@ -1405,8 +1496,8 @@ export async function getDbTableCounts(db: DbAdapter, prefix: string): Promise<R
 }
 
 export async function requireDbAuthIfUsersExist(req: Request, res: Response, next: NextFunction) {
-  if (!currentDbConfig.connected) {
-    res.status(400).json({ success: false, message: 'Aucune base de données active connectée.' });
+  if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
+    res.status(400).json({ success: false, code: 'NO_DB', message: 'Aucune base de données active connectée.' });
     return;
   }
   let db: DbAdapter | null = null;
@@ -1424,8 +1515,16 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
     if (userCount > 0) {
       const authHeader = req.headers.authorization || '';
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-      const session = verifyAuthToken(token);
-      if (!session) {
+      const session = await verifyAuthToken(token);
+      let userExists = false;
+      if (session?.sub) {
+        const uRows = await db.query(
+          `SELECT id_user FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+          [String(session.sub)]
+        );
+        userExists = Boolean(uRows[0]?.id_user);
+      }
+      if (!session || !userExists) {
         logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès non authentifié refusé sur ${req.method} ${req.path}`, {
           ip: extractClientIp(req),
         });
@@ -1455,12 +1554,9 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
 export async function requireAuthIfDbUsersExistOptional(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const session = token ? verifyAuthToken(token) : null;
-  if (session) {
-    (req as any).sessionUser = session;
-  }
+  const session = token ? await verifyAuthToken(token) : null;
 
-  if (!currentDbConfig.connected) {
+  if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
     next();
     return;
   }
@@ -1475,16 +1571,27 @@ export async function requireAuthIfDbUsersExistOptional(req: Request, res: Respo
     } catch {
       userCount = 0;
     }
-    if (userCount > 0 && !session) {
-      logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès protégé refusé sur ${req.method} ${req.path}`, {
-        ip: extractClientIp(req),
-      });
-      res.status(401).json({
-        success: false,
-        code: 'AUTH_REQUIRED',
-        message: 'Authentification requise pour effectuer cette opération.',
-      });
-      return;
+    if (userCount > 0) {
+      let userExists = false;
+      if (session?.sub) {
+        const uRows = await db.query(
+          `SELECT id_user FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+          [String(session.sub)]
+        );
+        userExists = Boolean(uRows[0]?.id_user);
+      }
+      if (!session || !userExists) {
+        logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès protégé refusé sur ${req.method} ${req.path}`, {
+          ip: extractClientIp(req),
+        });
+        res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          message: 'Authentification requise pour effectuer cette opération.',
+        });
+        return;
+      }
+      (req as any).sessionUser = session;
     }
     next();
   } catch (err: any) {
@@ -1509,10 +1616,12 @@ export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'recept
         next();
         return;
       }
+      recordRbacRejection();
       res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: 'Session requise.' });
       return;
     }
     if (!allowedRoles.includes(sessionUser.role)) {
+      recordRbacRejection();
       logger.security(
         'SECURITY',
         'RBAC_FORBIDDEN',
@@ -1530,41 +1639,128 @@ export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'recept
   };
 }
 
-export async function autoConnectFromEnv() {
-  const configFile = path.join(CONFIG_DIR, 'settings.inc.php');
-  try {
-    if (fs.existsSync(configFile)) {
-      const content = fs.readFileSync(configFile, 'utf8');
-      const getDef = (name: string): string => {
-        const match =
-          content.match(new RegExp(`define\\('${name}',\\s*['"]([^'"]+)['"]\\)`, 'i')) ||
-          content.match(new RegExp(`define\\("${name}",\\s*['"]([^'"]+)['"]\\)`, 'i')) ||
-          content.match(new RegExp(`define\\('${name}',\\s*([0-9]+)\\)`, 'i'));
-        return match ? match[1] : '';
-      };
-      const dbServer = getDef('_DB_SERVER_');
-      const dbPort = parseInt(getDef('_DB_PORT_'), 10) || 3306;
-      const dbName = getDef('_DB_NAME_');
-      const dbUser = getDef('_DB_USER_');
-      const dbPass = getDef('_DB_PASSWD_');
-      const dbPrefix = getDef('_DB_PREFIX_') || 'sav_';
+const DB_ENV_KEYS = new Set([
+  'DATABASE_URL',
+  'DIRECT_URL',
+  'SUPABASE_DB_URL',
+  'POSTGRES_URL',
+  'DB_ENGINE',
+  'DB_HOST',
+  'DB_PORT',
+  'DB_USER',
+  'DB_PASSWORD',
+  'DB_NAME',
+  'DB_PREFIX',
+  'DB_SSL',
+]);
 
-      if (dbServer && dbName && dbUser) {
-        currentDbConfig = {
-          ...currentDbConfig,
-          engine: dbServer.includes('supabase') || dbPort === 5432 ? 'postgresql' : 'mysql',
-          host: dbServer,
-          port: dbPort,
-          database: dbName,
-          user: dbUser,
-          password: dbPass,
-          prefix: dbPrefix,
-          ssl: dbServer.includes('supabase') ? true : currentDbConfig.ssl,
-        };
-      }
+function formatEnvLineValue(val: string): string {
+  const sanitized = String(val ?? '').replace(/[\r\n\0]/g, '');
+  const escaped = sanitized.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
+  try {
+    const existingLines = fs.existsSync(ENV_FILE_PATH)
+      ? fs.readFileSync(ENV_FILE_PATH, 'utf8').split(/\r?\n/)
+      : [];
+
+    const preservedLines = existingLines.filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return false;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) return false;
+      const key = trimmed.slice(0, eqIdx).trim();
+      return !DB_ENV_KEYS.has(key);
+    });
+
+    const dbLines = [
+      '# Configuration Base de Données SAV.IO (gérée par l’assistant d’installation)',
+      `DB_ENGINE=${formatEnvLineValue(cfg.engine)}`,
+      `DB_HOST=${formatEnvLineValue(cfg.host)}`,
+      `DB_PORT=${formatEnvLineValue(String(Number(cfg.port) || (cfg.engine === 'postgresql' ? 5432 : 3306)))}`,
+      `DB_USER=${formatEnvLineValue(cfg.user)}`,
+      `DB_PASSWORD=${formatEnvLineValue(cfg.password ?? '')}`,
+      `DB_NAME=${formatEnvLineValue(cfg.database)}`,
+      `DB_PREFIX=${formatEnvLineValue(validatePrefix(cfg.prefix))}`,
+      `DB_SSL=${formatEnvLineValue(cfg.ssl ? 'true' : 'false')}`,
+    ];
+
+    const outputLines = preservedLines.length > 0 ? [...preservedLines, '', ...dbLines, ''] : [...dbLines, ''];
+    fs.writeFileSync(ENV_FILE_PATH, outputLines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+
+    const legacySettings = path.join(CONFIG_DIR, 'settings.inc.php');
+    if (fs.existsSync(legacySettings)) {
+      fs.unlinkSync(legacySettings);
     }
   } catch (err) {
-    console.warn('[SAV.IO] Failed to read /config/settings.inc.php:', err);
+    console.warn('[SAV.IO] Failed to write .env:', err);
+  }
+}
+
+export function deleteEnvDbFile(): void {
+  try {
+    if (fs.existsSync(ENV_FILE_PATH)) {
+      fs.unlinkSync(ENV_FILE_PATH);
+    }
+    const legacySettings = path.join(CONFIG_DIR, 'settings.inc.php');
+    if (fs.existsSync(legacySettings)) {
+      fs.unlinkSync(legacySettings);
+    }
+    removeInstallLock();
+  } catch (err) {
+    console.warn('[SAV.IO] Failed to delete .env:', err);
+  }
+}
+
+export function ensureEnvFileStillExists(): boolean {
+  if (!fs.existsSync(ENV_FILE_PATH)) {
+    currentDbConfig = buildInitialEnvConfig();
+    return false;
+  }
+  return true;
+}
+
+export async function autoConnectFromEnv() {
+  if (!fs.existsSync(ENV_FILE_PATH)) {
+    currentDbConfig = buildInitialEnvConfig();
+    return;
+  }
+
+  try {
+    const parsed = dotenv.parse(fs.readFileSync(ENV_FILE_PATH, 'utf8'));
+    const candidates = [
+      parsed.DIRECT_URL,
+      parsed.DATABASE_URL,
+      parsed.SUPABASE_DB_URL,
+      parsed.POSTGRES_URL,
+    ].filter((v): v is string => Boolean(v && v.trim()));
+    const envUrl = candidates.find((u) => !u.includes('[YOUR-PASSWORD]')) || candidates[0] || '';
+    const envSsl = parsed.DB_SSL === 'true' ? true : parsed.DB_SSL === 'false' ? false : undefined;
+
+    const resolved = resolveDbParams({
+      connectionString: envUrl || undefined,
+      engine: parsed.DB_ENGINE || undefined,
+      host: parsed.DB_HOST || '',
+      port: parsed.DB_PORT ? parseInt(parsed.DB_PORT, 10) : undefined,
+      user: parsed.DB_USER || '',
+      password: parsed.DB_PASSWORD || '',
+      database: parsed.DB_NAME || '',
+      prefix: parsed.DB_PREFIX || 'sav_',
+      ssl: envSsl,
+    });
+
+    if (resolved.host && resolved.database && resolved.user) {
+      currentDbConfig = resolved;
+    } else {
+      currentDbConfig = buildInitialEnvConfig();
+      return;
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Failed to read .env:', err);
+    currentDbConfig = buildInitialEnvConfig();
+    return;
   }
 
   if (currentDbConfig.host && currentDbConfig.database && currentDbConfig.user) {
@@ -1575,10 +1771,24 @@ export async function autoConnectFromEnv() {
         currentDbConfig.engine = res.engine as SqlDialect;
         currentDbConfig.version = res.version;
         currentDbConfig.lastConnectedAt = new Date().toISOString();
-        logger.sql('INFO', 'DB_AUTOCONNECT', `Auto-connected to ${res.engine} (${currentDbConfig.host}/${currentDbConfig.database}) via settings.inc.php`);
+        if (res.hasUsers && !hasInstallLockFile()) {
+          writeInstallLock({
+            dbEngine: currentDbConfig.engine,
+            dbHost: currentDbConfig.host,
+            dbPort: currentDbConfig.port,
+            dbName: currentDbConfig.database,
+            dbPrefix: currentDbConfig.prefix,
+            lockedBy: 'auto-verify',
+          });
+        }
+        logger.sql(
+          'INFO',
+          'DB_AUTOCONNECT',
+          `Auto-connected to ${res.engine} (${currentDbConfig.host}/${currentDbConfig.database}) via .env`
+        );
       }
     } catch (err) {
-      console.warn('[SAV.IO] Auto-connect test failed:', err);
+      console.warn('[SAV.IO] Auto-connect test via .env failed:', err);
     }
   }
 }

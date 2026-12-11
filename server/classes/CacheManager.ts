@@ -19,6 +19,8 @@ export interface CacheEntryEnvelope<T = any> {
   payload: T;
 }
 
+const NO_DISK_NAMESPACES = new Set(['sql_status', 'sql_lists', 'tracking']);
+
 class CacheManagerService {
   private memory = new Map<string, CacheEntryEnvelope>();
   private env: CacheEnv = process.env.NODE_ENV === 'production' ? 'prod' : 'dev';
@@ -36,22 +38,24 @@ class CacheManagerService {
     return dir;
   }
 
-  private getEntryPath(namespace: string, rawKey: string): { compositeKey: string; filePath: string } {
+  private getEntryPath(namespace: string, rawKey: string): { compositeKey: string; filePath: string; diskAllowed: boolean } {
     const cleanNs = namespace.replace(/[^a-zA-Z0-9_-]/g, '_');
     const hash = crypto.createHash('sha256').update(`${cleanNs}:${rawKey}`).digest('hex');
+    const diskAllowed = !NO_DISK_NAMESPACES.has(cleanNs);
     const nsDir = path.join(this.getEnvDir(), cleanNs);
-    if (!fs.existsSync(nsDir)) {
+    if (diskAllowed && !fs.existsSync(nsDir)) {
       fs.mkdirSync(nsDir, { recursive: true });
     }
     return {
       compositeKey: `${cleanNs}:${hash}`,
       filePath: path.join(nsDir, `${hash}.json`),
+      diskAllowed,
     };
   }
 
   get<T = any>(namespace: string, rawKey: string): CacheEntryEnvelope<T> | null {
     if (!this.enabled) return null;
-    const { compositeKey, filePath } = this.getEntryPath(namespace, rawKey);
+    const { compositeKey, filePath, diskAllowed } = this.getEntryPath(namespace, rawKey);
     const now = Date.now();
 
     const memHit = this.memory.get(compositeKey);
@@ -63,18 +67,20 @@ class CacheManagerService {
       this.memory.delete(compositeKey);
     }
 
-    try {
-      if (fs.existsSync(filePath)) {
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as CacheEntryEnvelope<T>;
-        if (parsed && parsed.expiresAt > now) {
-          this.memory.set(compositeKey, parsed);
-          this.hits++;
-          return parsed;
+    if (diskAllowed) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as CacheEntryEnvelope<T>;
+          if (parsed && parsed.expiresAt > now) {
+            this.memory.set(compositeKey, parsed);
+            this.hits++;
+            return parsed;
+          }
+          fs.unlinkSync(filePath);
         }
-        fs.unlinkSync(filePath);
+      } catch {
+        // Corrupted cache entry ignored safely
       }
-    } catch {
-      // Corrupted cache entry ignored safely
     }
 
     this.misses++;
@@ -96,17 +102,19 @@ class CacheManagerService {
 
     if (!this.enabled) return envelope;
 
-    const { compositeKey, filePath } = this.getEntryPath(namespace, rawKey);
+    const { compositeKey, filePath, diskAllowed } = this.getEntryPath(namespace, rawKey);
     this.memory.set(compositeKey, envelope);
     if (this.memory.size > 500) {
       const oldestKey = this.memory.keys().next().value;
       if (oldestKey) this.memory.delete(oldestKey);
     }
 
-    try {
-      fs.writeFileSync(filePath, JSON.stringify(envelope), 'utf8');
-    } catch {
-      // Non-fatal disk write skip
+    if (diskAllowed) {
+      try {
+        fs.writeFileSync(filePath, JSON.stringify(envelope), 'utf8');
+      } catch {
+        // Non-fatal disk write skip
+      }
     }
     return envelope;
   }

@@ -273,6 +273,124 @@ function savio_verify_bearer_token(string $rootDir, string $token): ?array {
     return $payload;
 }
 
+function savio_hash_password_argon2id(string $password): string {
+    $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    $options = defined('PASSWORD_ARGON2ID')
+        ? ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 1]
+        : [];
+    return password_hash($password, $algo, $options);
+}
+
+function savio_needs_password_rehash_argon2id(string $storedHash): bool {
+    if ($storedHash === '') return false;
+    $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+    return password_needs_rehash($storedHash, $algo);
+}
+
+function savio_derive_db_cipher_key(string $rootDir): string {
+    $secret = savio_resolve_php_secret($rootDir);
+    if ($secret === '') {
+        throw new RuntimeException('Clé de chiffrement serveur manquante.');
+    }
+    return hash_hkdf('sha256', $secret, 32, 'savio-pii-and-secrets-v1', 'savio-db-aes256gcm-salt');
+}
+
+function savio_encrypt_db_field(string $rootDir, string $plaintext): string {
+    if ($plaintext === '') return '';
+    if (str_starts_with($plaintext, 'enc:xchacha20:') || str_starts_with($plaintext, 'enc:aes256gcm:')) {
+        return $plaintext;
+    }
+    $key = savio_derive_db_cipher_key($rootDir);
+    if (function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_encrypt')) {
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $cipher = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plaintext, '', $nonce, $key);
+        return 'enc:xchacha20:' .
+            rtrim(strtr(base64_encode($nonce), '+/', '-_'), '=') . '.' .
+            rtrim(strtr(base64_encode($cipher), '+/', '-_'), '=');
+    }
+    $iv = random_bytes(12);
+    $tag = '';
+    $encrypted = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($encrypted === false || $tag === '') {
+        throw new RuntimeException('Échec du chiffrement AES-256-GCM.');
+    }
+    return 'enc:aes256gcm:' .
+        rtrim(strtr(base64_encode($iv), '+/', '-_'), '=') . '.' .
+        rtrim(strtr(base64_encode($tag), '+/', '-_'), '=') . '.' .
+        rtrim(strtr(base64_encode($encrypted), '+/', '-_'), '=');
+}
+
+function savio_decrypt_db_field(string $rootDir, string $encoded): string {
+    if ($encoded === '') return '';
+    $key = savio_derive_db_cipher_key($rootDir);
+    $b64UrlDecode = static function (string $val): string|false {
+        $pad = strlen($val) % 4;
+        if ($pad > 0) $val .= str_repeat('=', 4 - $pad);
+        return base64_decode(strtr($val, '-_', '+/'), true);
+    };
+    if (str_starts_with($encoded, 'enc:xchacha20:') && function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_decrypt')) {
+        $parts = explode('.', substr($encoded, strlen('enc:xchacha20:')));
+        if (count($parts) !== 2) return $encoded;
+        $nonce = $b64UrlDecode($parts[0]);
+        $cipher = $b64UrlDecode($parts[1]);
+        if ($nonce === false || $cipher === false) return $encoded;
+        $plain = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($cipher, '', $nonce, $key);
+        return $plain !== false ? $plain : $encoded;
+    }
+    if (str_starts_with($encoded, 'enc:aes256gcm:')) {
+        $parts = explode('.', substr($encoded, strlen('enc:aes256gcm:')));
+        if (count($parts) !== 3) return $encoded;
+        $iv = $b64UrlDecode($parts[0]);
+        $tag = $b64UrlDecode($parts[1]);
+        $data = $b64UrlDecode($parts[2]);
+        if ($iv === false || $tag === false || $data === false) return $encoded;
+        $plain = openssl_decrypt($data, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        return $plain !== false ? $plain : $encoded;
+    }
+    return $encoded;
+}
+
+function savio_verify_hmac_sha512_antireplay(
+    string $rootDir,
+    string $rawBody,
+    string $signatureHeader,
+    string $timestampHeader,
+    string $nonceHeader,
+    string $secret,
+    int $maxAgeSec = 300
+): array {
+    $nowSec = time();
+    if (!ctype_digit(trim($timestampHeader))) {
+        return ['valid' => false, 'code' => 'TIMESTAMP_MISSING', 'message' => 'Horodatage absent ou invalide.'];
+    }
+    $ts = (int)trim($timestampHeader);
+    if (($nowSec - $ts) > $maxAgeSec || ($ts - $nowSec) > 60) {
+        return ['valid' => false, 'code' => 'REPLAY_TIMESTAMP_EXPIRED', 'message' => 'Requête expirée (> 5 minutes).'];
+    }
+    $nonce = trim($nonceHeader);
+    if (strlen($nonce) < 8 || strlen($nonce) > 128) {
+        return ['valid' => false, 'code' => 'NONCE_MISSING', 'message' => 'Identifiant unique manquant.'];
+    }
+
+    $replayDir = $rootDir . '/var/cache/webhook_nonces';
+    if (!is_dir($replayDir)) @mkdir($replayDir, 0775, true);
+    $nonceFile = $replayDir . '/' . hash('sha256', $nonce) . '.lock';
+    if (file_exists($nonceFile) && ((int)@file_get_contents($nonceFile)) > $nowSec) {
+        return ['valid' => false, 'code' => 'REPLAY_ATTACK_DETECTED', 'message' => 'Attaque par rejeu bloquée.'];
+    }
+
+    $sigHex = str_starts_with($signatureHeader, 'sha512=') ? substr($signatureHeader, 7) : $signatureHeader;
+    if (!preg_match('/^[a-f0-9]{128}$/i', $sigHex)) {
+        return ['valid' => false, 'code' => 'WEBHOOK_SIGNATURE_INVALID', 'message' => 'Signature HMAC-SHA512 invalide.'];
+    }
+    $expected = hash_hmac('sha512', "{$ts}.{$nonce}.{$rawBody}", $secret);
+    if (!hash_equals(strtolower($expected), strtolower($sigHex))) {
+        return ['valid' => false, 'code' => 'WEBHOOK_SIGNATURE_INVALID', 'message' => 'Signature HMAC-SHA512 invalide.'];
+    }
+    @file_put_contents($nonceFile, (string)($nowSec + $maxAgeSec), LOCK_EX);
+    return ['valid' => true, 'timestamp' => $ts, 'nonce' => $nonce];
+}
+
 function savio_load_db_config(string $rootDir): array {
     $configFile = $rootDir . '/config/settings.inc.php';
     $cfg = ['host' => '', 'port' => 3306, 'database' => '', 'username' => '', 'password' => '', 'prefix' => 'sav_', 'configFileExists' => file_exists($configFile)];

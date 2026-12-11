@@ -632,16 +632,32 @@ export interface IntegrityReport {
 
 export interface SecurityPosture {
   csrfEnabled: boolean;
+  csrfRejectedCount?: number;
   rateLimiterActive: boolean;
   trackedRateBuckets: number;
+  blockedAttemptsSession?: number;
   securityHeadersEnabled: boolean;
   compressionEnabled: boolean;
+  compressedResponsesCount?: number;
   sessionSecretEphemeral: boolean;
+  sessionSecretSource?: 'env' | 'keyfile' | 'ephemeral';
   rbacRoles: string[];
+  rbacRejectedCount?: number;
   htaccessExists: boolean;
   configProtected: boolean;
   varProtected: boolean;
   installLocked: boolean;
+  installLockInfo?: { lockedAt?: string; dbHost?: string; dbName?: string; lockedBy?: string } | null;
+  cryptoArchitecture?: {
+    passwords: string;
+    sessions: string;
+    dbEncryption: string;
+    webhooks: string;
+    clientBoundary: string;
+    replayBlockedCount: number;
+    activeReplayNonces: number;
+    maxReplayWindowSec: number;
+  };
 }
 
 export interface PaginatedResult<T> {

@@ -32,7 +32,14 @@ async function startServer() {
   await autoConnectFromEnv();
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '15mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(securityHeadersAndPathGuard(isProduction));
   app.use('/api', apiCompressionMiddleware);
 

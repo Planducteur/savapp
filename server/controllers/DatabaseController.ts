@@ -6,17 +6,21 @@
 import path from 'path';
 import fs from 'fs';
 import { Express, Request, Response } from 'express';
-import { ROOT_DIR, validatePrefix } from '../config/constants';
+import { ENV_FILE_PATH, ROOT_DIR, validatePrefix } from '../config/constants';
 import {
   currentDbConfig,
   DbAdapter,
+  deleteEnvDbFile,
+  dropAllSavioTables,
   ensureAllTables,
+  ensureEnvFileStillExists,
   formatDbDiagnostic,
   getDbTableCounts,
   mapClientRow,
   mapInventoryRow,
   mapTicketRow,
   openConnection,
+  persistDbConfigToEnvFile,
   ph,
   pullFullStateFromDb,
   qId,
@@ -34,40 +38,69 @@ import {
 } from '../classes/DatabaseManager';
 import { cacheManager } from '../classes/CacheManager';
 import { logger } from '../classes/Logger';
-import { extractClientIp, requireCsrfToken, verifyAuthToken } from '../classes/SecurityGuard';
+import {
+  extractClientIp,
+  hasInstallLockFile,
+  isInstallLocked,
+  readInstallLockInfo,
+  removeInstallLock,
+  requireCsrfToken,
+  verifyAuthToken,
+  writeInstallLock,
+} from '../classes/SecurityGuard';
+
+function blockIfInstallLocked(req: Request, res: Response): boolean {
+  const sessionUser = (req as any).sessionUser;
+  if (isInstallLocked() && (!sessionUser || sessionUser.role !== 'admin')) {
+    logger.security('SECURITY', 'INSTALL_LOCK_BLOCK', `Opération d'installation bloquée par install.lock sur ${req.path}`, {
+      ip: extractClientIp(req),
+      status: 'blocked',
+    });
+    res.status(403).json({
+      success: false,
+      code: 'INSTALL_LOCKED',
+      message: "L'installeur est verrouillé (/install/install.lock). Déverrouillez-le depuis la console Système.",
+    });
+    return true;
+  }
+  return false;
+}
 
 export function registerDatabaseRoutes(app: Express) {
   app.get('/api/v1/database/status', async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    const caller = token ? verifyAuthToken(token) : null;
+    const caller = token ? await verifyAuthToken(token) : null;
     const isAdminCaller = Boolean(caller && caller.role === 'admin');
 
-    if (!currentDbConfig.connected) {
+    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
+      const lockPresent = hasInstallLockFile();
+      const lockInfo = lockPresent ? readInstallLockInfo() : null;
       if (!isAdminCaller) {
         res.json({
           connected: false,
           configured: Boolean(currentDbConfig.host && currentDbConfig.database && currentDbConfig.user),
           hasUsers: false,
+          installLocked: lockPresent,
+          installLockInfo: lockInfo
+            ? {
+                lockedAt: lockInfo.lockedAt,
+                dbEngine: lockInfo.dbEngine,
+                dbHost: lockInfo.dbHost,
+                dbPort: lockInfo.dbPort,
+                dbName: lockInfo.dbName,
+                dbPrefix: lockInfo.dbPrefix,
+              }
+            : null,
         });
         return;
       }
-      res.json(sanitizePublicDbStatus(currentDbConfig));
-      return;
-    }
-
-    const cached = cacheManager.get<any>('sql_status', 'current_status');
-    if (cached) {
-      res.setHeader('X-SAVIO-Cache', 'HIT');
-      if (!isAdminCaller) {
-        res.json({
-          connected: Boolean(cached.payload?.connected),
-          configured: Boolean(cached.payload?.configured),
-          hasUsers: Boolean(cached.payload?.hasUsers),
-        });
-        return;
-      }
-      res.json(cached.payload);
+      res.json(
+        sanitizePublicDbStatus(currentDbConfig, {
+          installLocked: lockPresent,
+          installLockInfo: lockInfo,
+        })
+      );
       return;
     }
 
@@ -78,17 +111,29 @@ export function registerDatabaseRoutes(app: Express) {
       await db.query('SELECT 1');
       const latencyMs = Date.now() - start;
       const tableCounts = await getDbTableCounts(db, currentDbConfig.prefix);
+      const hasUsers = (tableCounts.users || 0) > 0;
+      if (hasUsers && !hasInstallLockFile()) {
+        writeInstallLock({
+          dbEngine: currentDbConfig.engine,
+          dbHost: currentDbConfig.host,
+          dbPort: currentDbConfig.port,
+          dbName: currentDbConfig.database,
+          dbPrefix: currentDbConfig.prefix,
+          lockedBy: 'status-verify',
+        });
+      }
       const statusPayload: Record<string, any> = sanitizePublicDbStatus(currentDbConfig, {
         latencyMs,
         tableCounts,
-        hasUsers: (tableCounts.users || 0) > 0,
+        hasUsers,
+        installLocked: hasInstallLockFile(),
       });
-      cacheManager.set('sql_status', 'current_status', statusPayload, 20);
       if (!isAdminCaller) {
         res.json({
           connected: Boolean(statusPayload.connected),
           configured: Boolean(statusPayload.configured),
           hasUsers: Boolean(statusPayload.hasUsers),
+          installLocked: Boolean(statusPayload.installLocked),
         });
         return;
       }
@@ -125,6 +170,7 @@ export function registerDatabaseRoutes(app: Express) {
     requireRole(['admin']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+      if (blockIfInstallLocked(req, res)) return;
       try {
         const configToTest = resolveDbParams(req.body || {}, currentDbConfig);
         const result = await testDatabaseConnection(configToTest);
@@ -141,6 +187,7 @@ export function registerDatabaseRoutes(app: Express) {
     requireRole(['admin']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+    if (blockIfInstallLocked(req, res)) return;
     let db: DbAdapter | null = null;
     try {
       const candidate = resolveDbParams(req.body || {}, currentDbConfig);
@@ -173,6 +220,11 @@ export function registerDatabaseRoutes(app: Express) {
         version: shortVersion,
         lastConnectedAt: new Date().toISOString(),
       });
+      const shouldDeferEnv =
+        Boolean(req.body?.deferEnvPersist) && !fs.existsSync(ENV_FILE_PATH) && !isInstallLocked();
+      if (!shouldDeferEnv) {
+        persistDbConfigToEnvFile(currentDbConfig);
+      }
 
       cacheManager.invalidateNamespace('sql_status');
       cacheManager.invalidateNamespace('sql_lists');
@@ -224,15 +276,154 @@ export function registerDatabaseRoutes(app: Express) {
     requireCsrfToken,
     (_req: Request, res: Response) => {
       setCurrentDbConfig({
-        ...currentDbConfig,
+        engine: 'postgresql',
+        host: '',
+        port: 5432,
+        user: '',
         password: '',
+        database: '',
+        prefix: 'sav_',
+        ssl: undefined,
         connected: false,
-        version: undefined,
       });
-      cacheManager.invalidateNamespace('sql_status');
-      cacheManager.invalidateNamespace('sql_lists');
+      deleteEnvDbFile();
+      cacheManager.clearAll();
       logger.sql('INFO', 'DB_DISCONNECT', 'Déconnexion manuelle de la base de données.');
       res.json({ success: true, message: 'Déconnecté de la base de données.' });
+    }
+  );
+
+  app.post(
+    '/api/v1/database/commit-install-env',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      if (!currentDbConfig.connected) {
+        res.status(400).json({ success: false, message: 'Aucune connexion SQL active à enregistrer.' });
+        return;
+      }
+      persistDbConfigToEnvFile(currentDbConfig);
+      writeInstallLock({
+        dbEngine: currentDbConfig.engine,
+        dbHost: currentDbConfig.host,
+        dbPort: currentDbConfig.port,
+        dbName: currentDbConfig.database,
+        dbPrefix: currentDbConfig.prefix,
+        lockedBy: (req as any).sessionUser?.email || 'installer',
+      });
+      cacheManager.invalidateNamespace('architecture');
+      res.json({ success: true, message: 'Configuration .env et verrouillage /install/install.lock enregistrés.' });
+    }
+  );
+
+  app.post('/api/v1/database/unlock-install', requireCsrfToken, (_req: Request, res: Response) => {
+    if (fs.existsSync(ENV_FILE_PATH) && currentDbConfig.connected) {
+      res.status(403).json({
+        success: false,
+        message: 'Déverrouillage refusé : une base connectée existe déjà. Utilisez la console Système.',
+      });
+      return;
+    }
+    removeInstallLock();
+    cacheManager.invalidateNamespace('architecture');
+    res.json({ success: true, message: 'Verrou /install/install.lock supprimé pour nouvelle installation.' });
+  });
+
+  app.post(
+    '/api/v1/database/abort-install',
+    requireCsrfToken,
+    (_req: Request, res: Response) => {
+      // Only allowed before .env is persisted and before install.lock exists
+      if (fs.existsSync(ENV_FILE_PATH) || isInstallLocked()) {
+        res.status(403).json({
+          success: false,
+          code: 'INSTALL_ALREADY_COMMITTED',
+          message: 'Réinitialisation impossible : une configuration active existe déjà.',
+        });
+        return;
+      }
+      setCurrentDbConfig({
+        engine: 'postgresql',
+        host: '',
+        port: 5432,
+        user: '',
+        password: '',
+        database: '',
+        prefix: 'sav_',
+        ssl: undefined,
+        connected: false,
+      });
+      cacheManager.invalidateNamespace('sql_status');
+      res.json({ success: true });
+    }
+  );
+
+  app.post(
+    '/api/v1/database/reset',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      if (req.body?.confirmReset !== 'RESET_ALL_SQL_TABLES') {
+        res.status(400).json({
+          success: false,
+          message: 'Confirmation explicite requise pour réinitialiser la base SQL.',
+        });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const droppedTables = await dropAllSavioTables(db, currentDbConfig.prefix);
+        const targetHost = currentDbConfig.host;
+        const targetDb = currentDbConfig.database;
+
+        setCurrentDbConfig({
+          engine: 'postgresql',
+          host: '',
+          port: 5432,
+          user: '',
+          password: '',
+          database: '',
+          prefix: 'sav_',
+          ssl: undefined,
+          connected: false,
+        });
+        deleteEnvDbFile();
+        cacheManager.clearAll();
+        logger.security(
+          'WARN',
+          'DB_RESET_ALL',
+          `Réinitialisation complète de la base SQL (${targetHost}/${targetDb}) : ${droppedTables.length} tables supprimées.`,
+          {
+            actorId: (req as any).sessionUser?.sub,
+            actorRole: (req as any).sessionUser?.role,
+            ip: extractClientIp(req),
+            status: 'ok',
+          }
+        );
+
+        res.json({
+          success: true,
+          droppedTables,
+          message: `${droppedTables.length} tables supprimées sur '${targetDb}'. L'application va redémarrer sur l'assistant d'installation.`,
+        });
+      } catch (err: any) {
+        res.status(500).json({
+          success: false,
+          message: `Erreur lors de la réinitialisation SQL : ${formatDbDiagnostic(err, currentDbConfig)}`,
+        });
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
   );
 
@@ -242,6 +433,7 @@ export function registerDatabaseRoutes(app: Express) {
     requireRole(['admin']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+    if (blockIfInstallLocked(req, res)) return;
     let db: DbAdapter | null = null;
     try {
       const cfg = resolveDbParams(req.body || {}, currentDbConfig);
@@ -254,6 +446,7 @@ export function registerDatabaseRoutes(app: Express) {
         connected: true,
         lastConnectedAt: new Date().toISOString(),
       });
+      persistDbConfigToEnvFile(currentDbConfig);
       cacheManager.invalidateNamespace('sql_status');
       cacheManager.invalidateNamespace('sql_lists');
       logger.sql('INFO', 'DB_INIT_SCHEMA', `${tables.length} tables initialisées (${cfg.prefix}*)`);
@@ -286,22 +479,13 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/database/pull', requireDbAuthIfUsersExist, async (req: Request, res: Response) => {
+  app.get(
+    '/api/v1/database/pull',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
       res.status(400).json({ success: false, message: 'Aucune base de données active connectée.' });
-      return;
-    }
-
-    const cacheKey = `pull:${currentDbConfig.engine}:${currentDbConfig.database}:${currentDbConfig.prefix}`;
-    const cached = cacheManager.get<any>('sql_lists', cacheKey);
-    if (cached) {
-      res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
-      if (req.headers['if-none-match'] === cached.etag) {
-        res.status(304).end();
-        return;
-      }
-      res.json(cached.payload);
       return;
     }
 
@@ -315,9 +499,7 @@ export function registerDatabaseRoutes(app: Express) {
         data,
         pulledAt: new Date().toISOString(),
       };
-      const env = cacheManager.set('sql_lists', cacheKey, payload, 20);
-      res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.setHeader('Cache-Control', 'no-store');
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
@@ -332,7 +514,12 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.post('/api/v1/database/sync', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+  app.post(
+    '/api/v1/database/sync',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
     let db: DbAdapter | null = null;
     try {
       db = await openConnection(currentDbConfig);
@@ -619,7 +806,12 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.post('/api/v1/clients', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+  app.post(
+    '/api/v1/clients',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
     const client = req.body?.client || req.body;
     if (!client?.id) {
       res.status(400).json({ success: false, message: 'ID client manquant.' });
@@ -680,7 +872,12 @@ export function registerDatabaseRoutes(app: Express) {
     }
   );
 
-  app.post('/api/v1/invoices', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+  app.post(
+    '/api/v1/invoices',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
     const invoice = req.body?.invoice || req.body;
     const ticket = req.body?.ticket;
     if (!invoice?.id) {

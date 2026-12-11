@@ -249,32 +249,11 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
         return;
       }
 
-      // Fallback to localStorage if DB is offline or ticket hasn't synced yet
-      const localMatch = api
-        .getTickets()
-        .find((t) => t.code.toLowerCase() === clean.toLowerCase());
-      if (localMatch) {
-        setTicket(mapLocalTicketToPublic(localMatch));
-        const info = api.getShopInfo();
-        if (info?.name) setShop(info);
-        setLastRefreshed(new Date());
-        setLoading(false);
-        return;
-      }
-
       setTicket(null);
       setError(data?.message || `Aucun dossier trouvé pour « ${clean} ».`);
     } catch {
-      const localMatch = api
-        .getTickets()
-        .find((t) => t.code.toLowerCase() === clean.toLowerCase());
-      if (localMatch) {
-        setTicket(mapLocalTicketToPublic(localMatch));
-        setLastRefreshed(new Date());
-      } else {
-        setTicket(null);
-        setError('Impossible de récupérer le dossier pour le moment.');
-      }
+      setTicket(null);
+      setError('Impossible de récupérer le dossier pour le moment.');
     } finally {
       setLoading(false);
     }
@@ -384,24 +363,11 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
         return;
       }
     } catch {
-      // Fall back to localStorage below if offline
+      // ignore network error
     }
 
-    // Also sync local storage if running on same device
-    let signedLocally = false;
-    const localMatch = api
-      .getTickets()
-      .find((t) => t.code.toLowerCase() === ticket.code.toLowerCase());
-    if (localMatch) {
-      if (!localMatch.devis) {
-        api.generateDevis(localMatch.id);
-      }
-      api.signDevis(localMatch.id, signatureData);
-      signedLocally = true;
-    }
-
-    if (!signedRemotely && !signedLocally) {
-      setSignDevisError('Impossible d’enregistrer la signature pour le moment.');
+    if (!signedRemotely) {
+      setSignDevisError('Impossible d’enregistrer la signature dans la base de données pour le moment.');
       setIsSigningDevis(false);
       return;
     }

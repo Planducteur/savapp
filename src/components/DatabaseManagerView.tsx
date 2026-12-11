@@ -388,19 +388,25 @@ export const DatabaseManagerView: React.FC = () => {
     setDbConfig(api.getDatabaseConfig());
     setSyncFeedback({
       type: 'success',
-      message: 'Base de données déconnectée. Passage en mode stockage local.',
+      message: 'Base de données déconnectée. Reconnectez une base SQL pour utiliser l’application.',
     });
   };
 
-  const handlePurgeLocal = () => {
-    api.purgeAllLocalData();
-    setTables(api.getDatabaseTables());
-    setSyncTick((t) => t + 1);
-    setConfirmPurge(false);
-    setSyncFeedback({
-      type: 'success',
-      message: 'Cache local vidé (clients, tickets, stocks et journaux remis à zéro).',
-    });
+  const handleResetRemoteDb = async () => {
+    setIsSyncing(true);
+    setSyncFeedback(null);
+    try {
+      const res = await api.resetRemoteDatabase();
+      if (!res.success) {
+        setConfirmPurge(false);
+        setSyncFeedback({
+          type: 'error',
+          message: res.message || 'Impossible de réinitialiser la base SQL.',
+        });
+      }
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const handleInitializeSchema = async () => {
@@ -1304,7 +1310,7 @@ export const DatabaseManagerView: React.FC = () => {
                   <span className="font-bold text-sm">
                     {dbConfig.isConnected
                       ? `Connecté à ${dbConfig.database} (${dbConfig.host}:${dbConfig.port})`
-                      : 'Aucune base de données SQL connectée (Mode local)'}
+                      : 'Aucune base de données SQL connectée'}
                   </span>
                   {dbConfig.isConnected && (
                     <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -1359,36 +1365,36 @@ export const DatabaseManagerView: React.FC = () => {
                     <Unplug className="w-3.5 h-3.5" />
                     <span>Déconnecter</span>
                   </button>
+                  {!confirmPurge ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPurge(true)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-300 rounded-lg text-xs font-semibold transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Réinitialiser la BDD</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 bg-rose-100 border border-rose-300 px-2.5 py-1.5 rounded-lg text-xs">
+                      <span className="font-semibold text-rose-900">Tout effacer dans Supabase/SQL ?</span>
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={handleResetRemoteDb}
+                        className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold disabled:opacity-50"
+                      >
+                        Oui
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPurge(false)}
+                        className="px-2 py-0.5 bg-white text-slate-700 rounded border border-slate-300"
+                      >
+                        Non
+                      </button>
+                    </div>
+                  )}
                 </>
-              )}
-
-              {!confirmPurge ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmPurge(true)}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-300 rounded-lg text-xs font-semibold transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Vider cache local</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-1.5 bg-rose-100 border border-rose-300 px-2.5 py-1.5 rounded-lg text-xs">
-                  <span className="font-semibold text-rose-900">Confirmer purge locale ?</span>
-                  <button
-                    type="button"
-                    onClick={handlePurgeLocal}
-                    className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold"
-                  >
-                    Oui
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmPurge(false)}
-                    className="px-2 py-0.5 bg-white text-slate-700 rounded border border-slate-300"
-                  >
-                    Non
-                  </button>
-                </div>
               )}
             </div>
           </div>

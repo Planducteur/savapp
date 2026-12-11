@@ -5,6 +5,9 @@
 
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
+import pg from 'pg';
+import mysql from 'mysql2/promise';
 import { Express, Request, Response } from 'express';
 import {
   API_DIR,
@@ -22,8 +25,19 @@ import { cacheManager } from '../classes/CacheManager';
 import { logger, LogChannel, LogLevel } from '../classes/Logger';
 import { buildAndSaveIntegrityBaseline, runIntegrityCheck } from '../classes/IntegrityChecker';
 import { isPathWritable, readFilesystemModules } from '../classes/ZipUtils';
-import { requireAuthIfDbUsersExistOptional, requireRole } from '../classes/DatabaseManager';
-import { extractClientIp, getSecurityPostureSummary, requireCsrfToken } from '../classes/SecurityGuard';
+import { currentDbConfig, requireAuthIfDbUsersExistOptional, requireRole } from '../classes/DatabaseManager';
+import {
+  extractClientIp,
+  getSecurityPostureSummary,
+  isInstallLocked,
+  removeInstallLock,
+  requireCsrfToken,
+  resetRateLimiters,
+  signWebhookHmacSha512,
+  verifyWebhookHmacSha512AntiReplay,
+  WEBHOOK_MAX_AGE_SEC,
+  writeInstallLock,
+} from '../classes/SecurityGuard';
 
 export function registerSystemRoutes(app: Express) {
   app.get('/api/v1/system/architecture', (_req: Request, res: Response) => {
@@ -97,6 +111,49 @@ export function registerSystemRoutes(app: Express) {
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ success: false, message: err?.message || 'Erreur lecture architecture.' });
+    }
+  });
+
+  app.get('/api/v1/system/prerequisites', (req: Request, res: Response) => {
+    try {
+      const nodeVersion = process.version;
+      const nodeMajor = Number((process.versions?.node || '0').split('.')[0] || 0);
+      const nodeOk = nodeMajor >= 18;
+
+      const pgReady = typeof pg?.Client === 'function';
+      const mysqlReady = typeof mysql?.createConnection === 'function';
+
+      let cryptoReady = false;
+      try {
+        const digest = crypto.createHash('sha256').update('savio-check').digest('hex');
+        const derived = crypto.scryptSync('savio-check', 'salt', 16);
+        cryptoReady = digest.length === 64 && derived.length === 16;
+      } catch {
+        cryptoReady = false;
+      }
+
+      const cacheWritable = isPathWritable(VAR_CACHE_DIR);
+      const logsWritable = isPathWritable(VAR_LOGS_DIR);
+
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const hostname = String(req.hostname || '').toLowerCase();
+      const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
+      const secureTransport = Boolean(req.secure || forwardedProto === 'https' || isLocalhost);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        success: true,
+        checkedAt: new Date().toISOString(),
+        checks: {
+          node: { ok: nodeOk, version: nodeVersion },
+          sqlDrivers: { ok: pgReady && mysqlReady, postgresql: pgReady, mysql: mysqlReady },
+          crypto: { ok: cryptoReady },
+          storage: { ok: cacheWritable && logsWritable, cacheWritable, logsWritable },
+          transport: { ok: secureTransport, https: Boolean(req.secure || forwardedProto === 'https'), localhost: isLocalhost },
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err?.message || 'Erreur vérification prérequis.' });
     }
   });
 
@@ -202,16 +259,158 @@ export function registerSystemRoutes(app: Express) {
     }
   );
 
+  const buildSecurityPayload = () => ({
+    ...getSecurityPostureSummary(),
+    htaccessExists: fs.existsSync(path.join(ROOT_DIR, '.htaccess')),
+    configProtected: fs.existsSync(path.join(CONFIG_DIR, '.htaccess')),
+    varProtected: fs.existsSync(path.join(ROOT_DIR, 'var', '.htaccess')),
+    installLocked: isInstallLocked(),
+  });
+
   app.get('/api/v1/system/security-status', requireAuthIfDbUsersExistOptional, requireRole(['admin']), (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       success: true,
-      security: {
-        ...getSecurityPostureSummary(),
-        htaccessExists: fs.existsSync(path.join(ROOT_DIR, '.htaccess')),
-        configProtected: fs.existsSync(path.join(CONFIG_DIR, '.htaccess')),
-        varProtected: fs.existsSync(path.join(ROOT_DIR, 'var', '.htaccess')),
-        installLocked: fs.existsSync(path.join(INSTALL_DIR, 'install.lock')),
-      },
+      security: buildSecurityPayload(),
     });
   });
+
+  app.post(
+    '/api/v1/system/install-lock',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      const shouldLock = Boolean(req.body?.locked);
+      if (shouldLock) {
+        const ok = writeInstallLock({
+          dbEngine: currentDbConfig.engine,
+          dbHost: currentDbConfig.host,
+          dbPort: currentDbConfig.port,
+          dbName: currentDbConfig.database,
+          dbPrefix: currentDbConfig.prefix,
+          lockedBy: (req as any).sessionUser?.email || 'admin',
+        });
+        if (!ok) {
+          res.status(500).json({ success: false, message: 'Impossible de créer /install/install.lock.' });
+          return;
+        }
+        logger.security('SECURITY', 'INSTALL_LOCK_ENABLED', 'Installeur verrouillé manuellement (/install/install.lock).', {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
+      } else {
+        removeInstallLock();
+        logger.security('WARN', 'INSTALL_LOCK_DISABLED', 'Installeur déverrouillé manuellement (/install/install.lock supprimé).', {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
+      }
+      cacheManager.invalidateNamespace('architecture');
+      res.json({
+        success: true,
+        security: buildSecurityPayload(),
+        message: shouldLock
+          ? 'Installeur verrouillé (/install/install.lock créé).'
+          : 'Installeur déverrouillé (/install/install.lock supprimé).',
+      });
+    }
+  );
+
+  app.post(
+    '/api/v1/system/rate-limit/reset',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      const cleared = resetRateLimiters();
+      logger.security('SECURITY', 'RATE_LIMIT_RESET', `Compteurs anti brute-force réinitialisés (${cleared} IP suivies).`, {
+        actorId: (req as any).sessionUser?.sub,
+        actorRole: (req as any).sessionUser?.role,
+        ip: extractClientIp(req),
+        status: 'ok',
+      });
+      res.json({
+        success: true,
+        cleared,
+        security: buildSecurityPayload(),
+        message: `Compteurs anti brute-force réinitialisés (${cleared} entrée(s) purgée(s)).`,
+      });
+    }
+  );
+
+  app.post(
+    '/api/v1/system/crypto/webhook-test',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      const payload = JSON.stringify({
+        event: 'payment.verification.self_test',
+        amountCents: 4990,
+        currency: 'EUR',
+        issuedAt: new Date().toISOString(),
+      });
+
+      const signed = signWebhookHmacSha512(payload);
+      const firstPass = verifyWebhookHmacSha512AntiReplay({
+        rawBody: payload,
+        signatureHeader: signed.signature,
+        timestampHeader: String(signed.timestamp),
+        nonceHeader: signed.nonce,
+      });
+
+      const replayAttempt = verifyWebhookHmacSha512AntiReplay({
+        rawBody: payload,
+        signatureHeader: signed.signature,
+        timestampHeader: String(signed.timestamp),
+        nonceHeader: signed.nonce,
+      });
+
+      const expiredTs = Math.floor(Date.now() / 1000) - (WEBHOOK_MAX_AGE_SEC + 60);
+      const expiredSigned = signWebhookHmacSha512(payload, undefined, expiredTs);
+      const expiredAttempt = verifyWebhookHmacSha512AntiReplay({
+        rawBody: payload,
+        signatureHeader: expiredSigned.signature,
+        timestampHeader: String(expiredSigned.timestamp),
+        nonceHeader: expiredSigned.nonce,
+      });
+
+      const allPassed =
+        firstPass.valid &&
+        !replayAttempt.valid &&
+        replayAttempt.code === 'REPLAY_ATTACK_DETECTED' &&
+        !expiredAttempt.valid &&
+        expiredAttempt.code === 'REPLAY_TIMESTAMP_EXPIRED';
+
+      logger.security(
+        'SECURITY',
+        'WEBHOOK_ANTIREPLAY_SELFTEST',
+        `Test HMAC-SHA512 + anti-rejeu (<= ${WEBHOOK_MAX_AGE_SEC}s) : valide=${firstPass.valid}, rejeu_bloqué=${replayAttempt.code}, expiré_bloqué=${expiredAttempt.code}`,
+        {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: allPassed ? 'ok' : 'failed',
+        }
+      );
+
+      res.json({
+        success: allPassed,
+        security: buildSecurityPayload(),
+        results: {
+          validAccepted: firstPass.valid,
+          replayBlockedCode: replayAttempt.code,
+          expiredBlockedCode: expiredAttempt.code,
+        },
+        message: allPassed
+          ? `HMAC-SHA512 & anti-rejeu (5 min) vérifiés : requête signée acceptée, rejeu immédiat bloqué (${replayAttempt.code}) et requête expirée rejetée (${expiredAttempt.code}).`
+          : 'Échec de vérification du test HMAC-SHA512 anti-rejeu.',
+      });
+    }
+  );
 }
