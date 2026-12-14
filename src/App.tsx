@@ -14,7 +14,14 @@ const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
   loader: () => Promise<M>,
   exportName: K
 ): React.LazyExoticComponent<M[K]> =>
-  React.lazy(async () => ({ default: (await loader())[exportName] }));
+  React.lazy(async () => {
+    try {
+      return { default: (await loader())[exportName] };
+    } catch {
+      await new Promise((r) => setTimeout(r, 600));
+      return { default: (await loader())[exportName] };
+    }
+  });
 
 const TicketsView = lazyNamed(() => import('./components/TicketsView'), 'TicketsView');
 const InventoryView = lazyNamed(() => import('./components/InventoryView'), 'InventoryView');
@@ -52,6 +59,29 @@ export default function App() {
   const [installationChecked, setInstallationChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => api.isAuthenticated());
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [pendingAuthTokens, setPendingAuthTokens] = useState<{
+    magicToken?: string;
+    resetToken?: string;
+    ssoCode?: string;
+    ssoError?: string;
+  }>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const extracted = {
+      magicToken: params.get('magic_token') || undefined,
+      resetToken: params.get('reset_token') || undefined,
+      ssoCode: params.get('sso_code') || undefined,
+      ssoError: params.get('sso_error') || undefined,
+    };
+    if (extracted.magicToken || extracted.resetToken || extracted.ssoCode || extracted.ssoError) {
+      params.delete('magic_token');
+      params.delete('reset_token');
+      params.delete('sso_code');
+      params.delete('sso_error');
+      const qs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    }
+    return extracted;
+  });
 
   // Public QR code tracking route (?track=SAV-...)
   const [trackingCode, setTrackingCode] = useState<string | null>(() => {
@@ -271,12 +301,14 @@ export default function App() {
     );
   }
 
-  // 3. If installed but not authenticated, display the Login Screen
-  if (!isAuthenticated) {
+  // 3. If installed but not authenticated (or confirming a password reset), display the Login Screen
+  if (!isAuthenticated || Boolean(pendingAuthTokens.resetToken)) {
     return (
       <Suspense fallback={<PageLoadingSkeleton />}>
         <LoginScreen
           sessionNotice={authNotice}
+          initialAuthTokens={pendingAuthTokens}
+          onClearAuthTokens={() => setPendingAuthTokens({})}
           onRequireInstall={() => {
             setIsInstalled(false);
             setIsAuthenticated(false);
@@ -284,6 +316,7 @@ export default function App() {
           }}
           onLoginSuccess={(user) => {
             setAuthNotice(null);
+            setPendingAuthTokens({});
             setCurrentUser(user);
             setIsAuthenticated(true);
             reloadData();

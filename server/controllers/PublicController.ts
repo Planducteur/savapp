@@ -8,7 +8,13 @@ import { validatePrefix } from '../config/constants';
 import { currentDbConfig, DbAdapter, decryptTicketClientJson, formatDbDiagnostic, openConnection, qId } from '../classes/DatabaseManager';
 import { safeJsonParse } from '../classes/ZipUtils';
 import { cacheManager } from '../classes/CacheManager';
-import { createRateLimiter, extractClientIp, verifyWebhookHmacSha512AntiReplay } from '../classes/SecurityGuard';
+import {
+  createRateLimiter,
+  extractClientIp,
+  safeFetchOutbound,
+  sanitizeInlineSvgDataUrl,
+  verifyWebhookHmacSha512AntiReplay,
+} from '../classes/SecurityGuard';
 import { logger } from '../classes/Logger';
 
 const publicLimiter = createRateLimiter({
@@ -129,19 +135,15 @@ export function registerPublicRoutes(app: Express) {
           if (waitGap > 0) await sleepMs(waitGap);
           lastCompanyUpstreamAt = Date.now();
 
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 7000);
-          try {
-            return await fetch(url, {
-              headers: {
-                Accept: 'application/json',
-                'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
-              },
-              signal: controller.signal,
-            });
-          } finally {
-            clearTimeout(timeoutId);
-          }
+          return await safeFetchOutbound(url, {
+            allowedHosts: ['recherche-entreprises.api.gouv.fr'],
+            allowHttp: false,
+            timeoutMs: 7000,
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
+            },
+          });
         };
 
         try {
@@ -281,32 +283,28 @@ export function registerPublicRoutes(app: Express) {
 
     // 1. Try official French BAN API (api-adresse.data.gouv.fr)
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      try {
-        const banResp = await fetch(
-          `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(clean)}&limit=1`,
-          {
-            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
-            signal: controller.signal,
-          }
-        );
-        if (banResp.ok) {
-          const banData: any = await banResp.json();
-          const feat = Array.isArray(banData?.features) ? banData.features[0] : null;
-          const coords = feat?.geometry?.coordinates;
-          if (Array.isArray(coords) && coords.length >= 2) {
-            const result = {
-              lon: Number(coords[0]),
-              lat: Number(coords[1]),
-              label: String(feat?.properties?.label || clean),
-            };
-            cacheManager.set('geo_addr', cacheKey, result, 3600);
-            return result;
-          }
+      const banResp = await safeFetchOutbound(
+        `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(clean)}&limit=1`,
+        {
+          allowedHosts: ['api-adresse.data.gouv.fr'],
+          allowHttp: false,
+          timeoutMs: 5000,
+          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
         }
-      } finally {
-        clearTimeout(timeoutId);
+      );
+      if (banResp.ok) {
+        const banData: any = await banResp.json();
+        const feat = Array.isArray(banData?.features) ? banData.features[0] : null;
+        const coords = feat?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const result = {
+            lon: Number(coords[0]),
+            lat: Number(coords[1]),
+            label: String(feat?.properties?.label || clean),
+          };
+          cacheManager.set('geo_addr', cacheKey, result, 3600);
+          return result;
+        }
       }
     } catch {
       // Fall through to Nominatim
@@ -314,31 +312,27 @@ export function registerPublicRoutes(app: Express) {
 
     // 2. Fallback to OpenStreetMap Nominatim
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      try {
-        const nomResp = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(clean)}`,
-          {
-            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
-            signal: controller.signal,
-          }
-        );
-        if (nomResp.ok) {
-          const nomData: any = await nomResp.json();
-          const first = Array.isArray(nomData) ? nomData[0] : null;
-          if (first?.lat && first?.lon) {
-            const result = {
-              lat: Number(first.lat),
-              lon: Number(first.lon),
-              label: String(first.display_name || clean),
-            };
-            cacheManager.set('geo_addr', cacheKey, result, 3600);
-            return result;
-          }
+      const nomResp = await safeFetchOutbound(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(clean)}`,
+        {
+          allowedHosts: ['nominatim.openstreetmap.org'],
+          allowHttp: false,
+          timeoutMs: 5000,
+          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
         }
-      } finally {
-        clearTimeout(timeoutId);
+      );
+      if (nomResp.ok) {
+        const nomData: any = await nomResp.json();
+        const first = Array.isArray(nomData) ? nomData[0] : null;
+        if (first?.lat && first?.lon) {
+          const result = {
+            lat: Number(first.lat),
+            lon: Number(first.lon),
+            label: String(first.display_name || clean),
+          };
+          cacheManager.set('geo_addr', cacheKey, result, 3600);
+          return result;
+        }
       }
     } catch {
       // ignore
@@ -401,25 +395,21 @@ export function registerPublicRoutes(app: Express) {
 
       // Try OSRM road route first
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
-        try {
-          const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originGeo.lon},${originGeo.lat};${destGeo.lon},${destGeo.lat}?overview=false`;
-          const osrmResp = await fetch(osrmUrl, {
-            headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
-            signal: controller.signal,
-          });
-          if (osrmResp.ok) {
-            const osrmData: any = await osrmResp.json();
-            const route = Array.isArray(osrmData?.routes) ? osrmData.routes[0] : null;
-            if (route && typeof route.distance === 'number') {
-              distanceKm = Math.round((route.distance / 1000) * 10) / 10;
-              durationMinutes = Math.max(1, Math.round((Number(route.duration) || 0) / 60));
-              source = 'route';
-            }
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${originGeo.lon},${originGeo.lat};${destGeo.lon},${destGeo.lat}?overview=false`;
+        const osrmResp = await safeFetchOutbound(osrmUrl, {
+          allowedHosts: ['router.project-osrm.org'],
+          allowHttp: false,
+          timeoutMs: 5000,
+          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+        });
+        if (osrmResp.ok) {
+          const osrmData: any = await osrmResp.json();
+          const route = Array.isArray(osrmData?.routes) ? osrmData.routes[0] : null;
+          if (route && typeof route.distance === 'number') {
+            distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+            durationMinutes = Math.max(1, Math.round((Number(route.duration) || 0) / 60));
+            source = 'route';
           }
-        } finally {
-          clearTimeout(timeoutId);
         }
       } catch {
         // Fallback to Haversine below
@@ -614,9 +604,10 @@ export function registerPublicRoutes(app: Express) {
       res.setHeader('X-SAVIO-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
+      logger.sql('ERROR', 'PUBLIC_TRACK_ERROR', formatDbDiagnostic(err, currentDbConfig));
       res.status(500).json({
         success: false,
-        message: formatDbDiagnostic(err, currentDbConfig),
+        message: 'Service de suivi momentanément indisponible.',
       });
     } finally {
       if (db) {
@@ -645,6 +636,16 @@ export function registerPublicRoutes(app: Express) {
       (!signatureSvg.startsWith('data:image/png;base64,') && !signatureSvg.startsWith('data:image/svg+xml'))
     ) {
       res.status(400).json({ success: false, message: 'Signature invalide ou manquante.' });
+      return;
+    }
+
+    const svgSecurity = sanitizeInlineSvgDataUrl(signatureSvg);
+    if (!svgSecurity.safe) {
+      logger.security('SECURITY', 'SVG_XSS_BLOCKED', `Signature SVG suspecte bloquée sur ${rawCode}`, {
+        ip: extractClientIp(req),
+        status: 'blocked',
+      });
+      res.status(400).json({ success: false, message: svgSecurity.reason || 'Contenu de signature non autorisé.' });
       return;
     }
 
@@ -729,9 +730,10 @@ export function registerPublicRoutes(app: Express) {
         devis: updatedDevis,
       });
     } catch (err: any) {
+      logger.sql('ERROR', 'PUBLIC_SIGN_DEVIS_ERROR', formatDbDiagnostic(err, currentDbConfig));
       res.status(500).json({
         success: false,
-        message: formatDbDiagnostic(err, currentDbConfig),
+        message: 'Impossible d’enregistrer la signature pour le moment.',
       });
     } finally {
       if (db) {

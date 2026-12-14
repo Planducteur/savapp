@@ -91,7 +91,7 @@ class LoggerService {
   }
 
   security(
-    level: 'WARN' | 'SECURITY' | 'ERROR',
+    level: LogLevel,
     action: string,
     details: string,
     meta?: { actorId?: string; actorRole?: string; ip?: string; status?: string }

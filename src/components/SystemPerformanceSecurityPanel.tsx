@@ -9,12 +9,25 @@ import {
   CheckCircle2,
   Database,
   FileWarning,
+  Globe,
+  KeyRound,
+  MonitorSmartphone,
   RefreshCw,
   ShieldCheck,
   Trash2,
   Zap,
 } from 'lucide-react';
-import { CacheStats, IntegrityReport, SecurityPosture, SystemLogEntry } from '../types';
+import {
+  CacheStats,
+  IntegrityReport,
+  ScopedApiKeyItem,
+  SecretRotationTarget,
+  SecurityPosture,
+  SecuritySessionItem,
+  SsoConfigInfo,
+  SystemLogEntry,
+  UserRole,
+} from '../types';
 import { systemService } from '../services/systemService';
 import { PaginationBar } from './common/PaginationBar';
 
@@ -60,21 +73,49 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
   const [togglingInstallLock, setTogglingInstallLock] = useState(false);
   const [resettingRateLimits, setResettingRateLimits] = useState(false);
   const [testingWebhookReplay, setTestingWebhookReplay] = useState(false);
+  const [rotatingSecrets, setRotatingSecrets] = useState(false);
   const [integrityShowAll, setIntegrityShowAll] = useState(false);
+
+  const [sessions, setSessions] = useState<SecuritySessionItem[]>([]);
+  const [apiKeys, setApiKeys] = useState<ScopedApiKeyItem[]>([]);
+  const [newApiKeyName, setNewApiKeyName] = useState('');
+  const [newApiKeyRole, setNewApiKeyRole] = useState<UserRole>('technician');
+  const [newApiKeyScopes, setNewApiKeyScopes] = useState<string[]>(['tickets:read']);
+  const [newApiKeyDays, setNewApiKeyDays] = useState(90);
+  const [createdRawApiKey, setCreatedRawApiKey] = useState<string | null>(null);
+  const [creatingApiKey, setCreatingApiKey] = useState(false);
+
+  const [ssoConfig, setSsoConfig] = useState<SsoConfigInfo>({
+    enabled: false,
+    providerName: 'SSO Entreprise (OIDC)',
+    issuer: '',
+    clientId: '',
+    hasClientSecret: false,
+    redirectUri: '',
+    scopes: 'openid email profile',
+  });
+  const [ssoClientSecretInput, setSsoClientSecretInput] = useState('');
+  const [savingSso, setSavingSso] = useState(false);
 
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadOverview = useCallback(async (forceIntegrity = false) => {
     setLoadingOverview(true);
     try {
-      const [cacheRes, postureRes, integrityRes] = await Promise.all([
+      const [cacheRes, postureRes, integrityRes, sessRes, keysRes, ssoRes] = await Promise.all([
         systemService.getCacheStats(),
         systemService.getSecurityPosture(),
         systemService.getIntegrityReport(forceIntegrity),
+        systemService.listSessions().catch(() => []),
+        systemService.listApiKeys().catch(() => []),
+        systemService.getSsoConfig().catch(() => null),
       ]);
       setCache(cacheRes);
       setPosture(postureRes);
       setIntegrity(integrityRes);
+      setSessions(sessRes);
+      setApiKeys(keysRes);
+      if (ssoRes) setSsoConfig(ssoRes);
     } catch (err: any) {
       setBanner({ type: 'error', text: err?.message || 'Impossible de charger les diagnostics système.' });
     } finally {
@@ -225,6 +266,106 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       setBanner({ type: 'error', text: err?.message || 'Erreur lors du test HMAC-SHA512 anti-rejeu.' });
     } finally {
       setTestingWebhookReplay(false);
+    }
+  };
+
+  const handleRotateSecrets = async (targets: 'all' | SecretRotationTarget[]) => {
+    setRotatingSecrets(true);
+    setBanner(null);
+    try {
+      const res = await systemService.rotateSecrets(targets);
+      setPosture(res.security);
+      setBanner({ type: 'success', text: res.message });
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Erreur lors de la rotation des secrets.' });
+    } finally {
+      setRotatingSecrets(false);
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    setBanner(null);
+    try {
+      const res = await systemService.revokeSession(sessionId);
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setBanner({ type: 'success', text: res.message });
+      await loadOverview(false);
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Impossible de révoquer la session.' });
+    }
+  };
+
+  const handleToggleScope = (scope: string) => {
+    setNewApiKeyScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]
+    );
+  };
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newApiKeyName.trim()) return;
+    setCreatingApiKey(true);
+    setBanner(null);
+    setCreatedRawApiKey(null);
+    try {
+      const res = await systemService.createApiKey({
+        name: newApiKeyName.trim(),
+        role: newApiKeyRole,
+        scopes: newApiKeyScopes.length > 0 ? newApiKeyScopes : ['tickets:read'],
+        expiresInDays: newApiKeyDays,
+      });
+      setCreatedRawApiKey(res.rawSecretOnce);
+      setNewApiKeyName('');
+      const nextList = await systemService.listApiKeys();
+      setApiKeys(nextList);
+      await loadOverview(false);
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Erreur lors de la création de la clé API.' });
+    } finally {
+      setCreatingApiKey(false);
+    }
+  };
+
+  const handleRevokeApiKey = async (keyId: string) => {
+    setBanner(null);
+    try {
+      const res = await systemService.revokeApiKey(keyId);
+      const nextList = await systemService.listApiKeys();
+      setApiKeys(nextList);
+      setBanner({ type: 'success', text: res.message });
+      await loadOverview(false);
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Impossible de révoquer la clé API.' });
+    }
+  };
+
+  const handleSaveSsoConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSso(true);
+    setBanner(null);
+    try {
+      const res = await systemService.saveSsoConfig({
+        enabled: ssoConfig.enabled,
+        providerName: ssoConfig.providerName,
+        issuer: ssoConfig.issuer,
+        clientId: ssoConfig.clientId,
+        clientSecret: ssoClientSecretInput.trim() || undefined,
+        redirectUri: ssoConfig.redirectUri,
+        scopes: ssoConfig.scopes,
+      });
+      setSsoClientSecretInput('');
+      const fresh = await systemService.getSsoConfig();
+      setSsoConfig(fresh);
+      setBanner({ type: 'success', text: res.message });
+      await loadLogs();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Erreur sauvegarde configuration SSO OIDC.' });
+    } finally {
+      setSavingSso(false);
     }
   };
 
@@ -597,6 +738,370 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             </div>
           </div>
         )}
+      </section>
+
+      {/* Section 2B : Trousseau de Secrets & Rotation à Chaud (/config/secrets-keyring.json) */}
+      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Trousseau de Secrets Versionné &amp; Rotation à Chaud (<span className="font-mono">/config/secrets-keyring.json</span>)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rotation sans coupure avec période de grâce multi-clés ·{' '}
+                {posture?.keyring
+                  ? `v${posture.keyring.version} · ${posture.keyring.rotationCount} rotation(s) · dernière : ${formatDateFr(posture.keyring.lastRotatedAt)}`
+                  : 'Chargement…'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={rotatingSecrets}
+            onClick={() => handleRotateSecrets('all')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${rotatingSecrets ? 'animate-spin' : ''}`} />
+            <span>{rotatingSecrets ? 'Rotation…' : 'Rotation complète des secrets'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 text-xs">
+          {[
+            { target: 'jwt' as SecretRotationTarget, label: 'Clé Signature JWT Ed25519', info: posture?.keyring?.jwt },
+            { target: 'session' as SecretRotationTarget, label: 'Secret CSRF & Sessions', info: posture?.keyring?.session },
+            { target: 'webhook' as SecretRotationTarget, label: 'Clé HMAC-SHA512 Webhooks', info: posture?.keyring?.webhook },
+            { target: 'db_kek' as SecretRotationTarget, label: 'Clé Maître Chiffrement BDD', info: posture?.keyring?.dbKek },
+          ].map((item) => (
+            <div key={item.target} className="p-4 flex flex-col justify-between gap-2">
+              <div>
+                <div className="text-slate-500 dark:text-slate-400">{item.label}</div>
+                <div className="mt-1 font-mono font-semibold text-slate-900 dark:text-white truncate">
+                  kid: {item.info?.currentKid || '—'}
+                </div>
+                <div className="text-[11px] font-mono text-slate-500">
+                  {item.info ? `${item.info.activeCount} clé(s) active(s) en grâce` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={rotatingSecrets}
+                onClick={() => handleRotateSecrets([item.target])}
+                className="self-start px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                Faire tourner
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {posture?.dbMetrics && (
+          <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex flex-wrap gap-x-6 gap-y-1 text-xs font-mono text-slate-600 dark:text-slate-400">
+            <span>Sessions actives : <strong className="text-slate-900 dark:text-white">{posture.dbMetrics.activeSessions}</strong></span>
+            <span>Clés API actives : <strong className="text-slate-900 dark:text-white">{posture.dbMetrics.activeApiKeys}</strong></span>
+            <span>Comptes 2FA : <strong className="text-slate-900 dark:text-white">{posture.dbMetrics.usersWith2FA}/{posture.dbMetrics.totalUsers}</strong></span>
+            <span>Comptes verrouillés : <strong className={posture.dbMetrics.lockedAccounts > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}>{posture.dbMetrics.lockedAccounts}</strong></span>
+            <span>RLS SQL : <strong className="text-emerald-600">{posture.rlsEnabled ? 'Actif' : 'Inactif'}</strong></span>
+          </div>
+        )}
+      </section>
+
+      {/* Section 2C : Sessions Actives & Révocation */}
+      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <MonitorSmartphone className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Sessions Actives &amp; Refresh Tokens Persistés ({sessions.length})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Access Token Ed25519 (15 min) + Refresh Token rotatif HttpOnly (30 jours) avec détection de réutilisation
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          {sessions.length === 0 ? (
+            <div className="px-5 py-5 text-xs text-slate-500">Aucune session persistée active dans la base SQL.</div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 text-slate-500">
+                  <th className="py-2.5 px-4 font-medium">Utilisateur</th>
+                  <th className="py-2.5 px-3 font-medium">IP</th>
+                  <th className="py-2.5 px-3 font-medium">Dernière activité</th>
+                  <th className="py-2.5 px-3 font-medium">Expiration</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {sessions.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-2 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <span>{s.userEmail || s.userId}</span>
+                        {s.isCurrent && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono">
+                            Actuelle
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate max-w-xs" title={s.userAgent}>
+                        {s.userAgent || 'Navigateur inconnu'}
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-600 dark:text-slate-300">{s.ipAddress || '—'}</td>
+                    <td className="py-2 px-3 font-mono text-slate-500">{formatDateFr(s.lastUsedAt)}</td>
+                    <td className="py-2 px-3 font-mono text-slate-500">{formatDateFr(s.expiresAt)}</td>
+                    <td className="py-2 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeSession(s.id)}
+                        className="px-2.5 py-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-semibold"
+                      >
+                        Révoquer
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {/* Section 2D : Clés API Scopées (Moindre Privilège) */}
+      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Clés API Scopées (<span className="font-mono">X-API-Key</span> · Moindre Privilège)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Clés hachées SHA-256 côté serveur pour intégrations tierces et caisses externes
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5 space-y-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/20 text-xs">
+          {createdRawApiKey && (
+            <div className="p-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-950 space-y-1.5">
+              <div className="font-semibold">
+                Clé API générée (affichée une seule fois — copiez-la maintenant) :
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={createdRawApiKey}
+                  className="flex-1 px-2.5 py-1.5 rounded border border-emerald-300 bg-white font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(createdRawApiKey)}
+                  className="px-3 py-1.5 rounded bg-slate-900 text-white font-semibold"
+                >
+                  Copier
+                </button>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleCreateApiKey} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                value={newApiKeyName}
+                onChange={(e) => setNewApiKeyName(e.target.value)}
+                placeholder="Nom de l’intégration (ex: ERP Facturation)"
+                className="px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+              <select
+                value={newApiKeyRole}
+                onChange={(e) => setNewApiKeyRole(e.target.value as UserRole)}
+                className="px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="technician">Rôle Technicien</option>
+                <option value="receptionist">Rôle Réceptionniste</option>
+                <option value="admin">Rôle Administrateur</option>
+              </select>
+              <select
+                value={newApiKeyDays}
+                onChange={(e) => setNewApiKeyDays(Number(e.target.value))}
+                className="px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value={30}>Expire dans 30 jours</option>
+                <option value={90}>Expire dans 90 jours</option>
+                <option value={365}>Expire dans 1 an</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {['tickets:read', 'tickets:write', 'clients:read', 'clients:write', 'inventory:read', 'invoices:read'].map(
+                  (scope) => (
+                    <label key={scope} className="inline-flex items-center gap-1.5 cursor-pointer font-mono text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={newApiKeyScopes.includes(scope)}
+                        onChange={() => handleToggleScope(scope)}
+                      />
+                      <span>{scope}</span>
+                    </label>
+                  )
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={creatingApiKey}
+                className="px-3.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold disabled:opacity-50"
+              >
+                {creatingApiKey ? 'Création…' : 'Créer une clé API'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="overflow-x-auto">
+          {apiKeys.length === 0 ? (
+            <div className="px-5 py-4 text-xs text-slate-500">Aucune clé API configurée.</div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 text-slate-500">
+                  <th className="py-2 px-4 font-medium">Nom / Préfixe</th>
+                  <th className="py-2 px-3 font-medium">Rôle &amp; Scopes</th>
+                  <th className="py-2 px-3 font-medium">Expiration</th>
+                  <th className="py-2 px-4 font-medium text-right">Statut</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {apiKeys.map((k) => (
+                  <tr key={k.id}>
+                    <td className="py-2 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-white">{k.name}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{k.keyPrefix}…</div>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[11px]">
+                      <span className="font-semibold">{k.role}</span> · {k.scopes.join(', ')}
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-500">{formatDateFr(k.expiresAt)}</td>
+                    <td className="py-2 px-4 text-right">
+                      {k.revokedAt ? (
+                        <span className="font-mono text-slate-400">Révoquée</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeApiKey(k.id)}
+                          className="px-2.5 py-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-semibold"
+                        >
+                          Révoquer
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {/* Section 2E : SSO OIDC Entreprise (PKCE S256) */}
+      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <Globe className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                SSO Entreprise OpenID Connect (OAuth2 PKCE S256)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Connexion fédérée Keycloak, Microsoft Entra ID, Google Workspace ou Authentik
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveSsoConfig} className="p-5 space-y-4 text-xs">
+          <div className="flex items-center justify-between">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ssoConfig.enabled}
+                onChange={(e) => setSsoConfig({ ...ssoConfig, enabled: e.target.checked })}
+              />
+              <span>Activer le bouton SSO OIDC sur l’écran de connexion</span>
+            </label>
+            <span className="font-mono text-[11px] text-slate-500">
+              Callback : {typeof window !== 'undefined' ? `${window.location.origin}/api/v1/auth/sso/callback` : '/api/v1/auth/sso/callback'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">Nom du fournisseur</label>
+              <input
+                type="text"
+                value={ssoConfig.providerName}
+                onChange={(e) => setSsoConfig({ ...ssoConfig, providerName: e.target.value })}
+                placeholder="Microsoft Entra / Keycloak"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">Issuer OIDC (HTTPS)</label>
+              <input
+                type="url"
+                value={ssoConfig.issuer}
+                onChange={(e) => setSsoConfig({ ...ssoConfig, issuer: e.target.value })}
+                placeholder="https://idp.entreprise.fr/realms/savio"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">Client ID</label>
+              <input
+                type="text"
+                value={ssoConfig.clientId}
+                onChange={(e) => setSsoConfig({ ...ssoConfig, clientId: e.target.value })}
+                placeholder="savio-web-client"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Client Secret {ssoConfig.hasClientSecret ? '(configuré — laisser vide pour conserver)' : '(optionnel en PKCE)'}
+              </label>
+              <input
+                type="password"
+                value={ssoClientSecretInput}
+                onChange={(e) => setSsoClientSecretInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingSso}
+              className="px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50"
+            >
+              {savingSso ? 'Validation OIDC…' : 'Enregistrer la configuration SSO'}
+            </button>
+          </div>
+        </form>
       </section>
 
       {/* Section 3 : Contrôle d'intégrité Core & Modules (SHA-256) */}

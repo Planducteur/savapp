@@ -25,17 +25,26 @@ export const CONFIG_DIR = path.resolve(ROOT_DIR, 'config');
 export const CLASSES_DIR = path.resolve(ROOT_DIR, 'classes');
 export const ENV_FILE_PATH = path.resolve(ROOT_DIR, '.env');
 export const INSTALL_LOCK_PATH = path.resolve(INSTALL_DIR, 'install.lock');
+export const SECRETS_KEYRING_PATH = path.resolve(CONFIG_DIR, 'secrets-keyring.json');
+export const OIDC_SSO_CONFIG_PATH = path.resolve(CONFIG_DIR, 'oidc-sso.json');
 
 export const SAFE_TECH_NAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/;
 export const PREFIX_REGEX = /^[a-zA-Z][a-zA-Z0-9_]{0,19}$/;
 
 export const SECRET_FILENAMES = new Set([
+  '.env',
+  '.env.local',
+  '.env.production',
+  '.env.development',
   'settings.inc.php',
   'install.lock',
   'core-checksums.json',
   'ed25519-private.pem',
+  'ed25519-public.pem',
   'webhook-secret.key',
   'app-secret.key',
+  'secrets-keyring.json',
+  'oidc-sso.json',
 ]);
 
 export const ALLOWED_MODULE_CATEGORIES = new Set([
@@ -60,6 +69,96 @@ export const FORBIDDEN_TOP_SEGMENTS = new Set([
 
 export type SessionSecretSource = 'env' | 'keyfile' | 'ephemeral';
 
+export interface KeyVersion {
+  kid: string;
+  createdAt: string;
+  source: SessionSecretSource;
+  secret?: string;
+  privateKeyPem?: string;
+  publicKeyPem?: string;
+}
+
+export interface SecretsKeyring {
+  version: number;
+  updatedAt: string;
+  lastRotatedAt: string | null;
+  rotationCount: number;
+  jwt: { current: KeyVersion; previous: KeyVersion[] };
+  session: { current: KeyVersion; previous: KeyVersion[] };
+  webhook: { current: KeyVersion; previous: KeyVersion[] };
+  dbKek: { current: KeyVersion; previous: KeyVersion[] };
+}
+
+function makeKid(prefix: string): string {
+  return `${prefix}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+export function generateEd25519PairKeyVersion(): KeyVersion {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  return {
+    kid: makeKid('ed'),
+    createdAt: new Date().toISOString(),
+    source: 'keyfile',
+    privateKeyPem: privateKey,
+    publicKeyPem: publicKey,
+  };
+}
+
+export function generateSymmetricKeyVersion(prefix: string, bytes = 32): KeyVersion {
+  return {
+    kid: makeKid(prefix),
+    createdAt: new Date().toISOString(),
+    source: 'keyfile',
+    secret: crypto.randomBytes(bytes).toString('hex'),
+  };
+}
+
+function getWorkspaceOwnerIds(): { uid: number; gid: number } | null {
+  try {
+    if (typeof process.getuid === 'function' && process.getuid() === 0) {
+      const rootStat = fs.statSync(ROOT_DIR);
+      if (rootStat.uid !== 0) {
+        return { uid: rootStat.uid, gid: rootStat.gid };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function alignOwnershipWithWorkspace(targetPath: string): void {
+  try {
+    const owner = getWorkspaceOwnerIds();
+    if (!owner || !fs.existsSync(targetPath)) return;
+    const st = fs.statSync(targetPath);
+    if (st.uid === 0) {
+      fs.chownSync(targetPath, owner.uid, owner.gid);
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+export function writeProtectedFile(filePath: string, content: string, mode = 0o600): void {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    alignOwnershipWithWorkspace(dir);
+  }
+  fs.writeFileSync(filePath, content, { encoding: 'utf8', mode });
+  try {
+    fs.chmodSync(filePath, mode);
+  } catch {
+    // ignore on platforms without POSIX chmod
+  }
+  alignOwnershipWithWorkspace(dir);
+  alignOwnershipWithWorkspace(filePath);
+}
+
 export function resolveSessionSecretInfo(): { secret: string; source: SessionSecretSource; ephemeral: boolean } {
   const envSecret = (process.env.SAVIO_SESSION_SECRET || process.env.SESSION_SECRET || '').trim();
   if (envSecret.length >= 16) {
@@ -68,26 +167,19 @@ export function resolveSessionSecretInfo(): { secret: string; source: SessionSec
   const secretFile = path.join(CONFIG_DIR, 'app-secret.key');
   try {
     if (fs.existsSync(secretFile)) {
+      alignOwnershipWithWorkspace(secretFile);
       const saved = fs.readFileSync(secretFile, 'utf8').trim();
       if (saved.length >= 16) {
         return { secret: saved, source: 'keyfile', ephemeral: false };
       }
     }
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    }
     const fresh = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(secretFile, fresh, { encoding: 'utf8', mode: 0o600 });
+    writeProtectedFile(secretFile, fresh, 0o600);
     return { secret: fresh, source: 'keyfile', ephemeral: false };
   } catch {
     return { secret: crypto.randomBytes(32).toString('hex'), source: 'ephemeral', ephemeral: true };
   }
 }
-
-const sessionSecretInfo = resolveSessionSecretInfo();
-export const SESSION_SECRET = sessionSecretInfo.secret;
-export const SESSION_SECRET_SOURCE = sessionSecretInfo.source;
-export const SESSION_SECRET_IS_EPHEMERAL = sessionSecretInfo.ephemeral;
 
 export function resolveEd25519KeyPair(): {
   privateKeyPem: string;
@@ -104,21 +196,20 @@ export function resolveEd25519KeyPair(): {
   const pubFile = path.join(CONFIG_DIR, 'ed25519-public.pem');
   try {
     if (fs.existsSync(privFile) && fs.existsSync(pubFile)) {
+      alignOwnershipWithWorkspace(privFile);
+      alignOwnershipWithWorkspace(pubFile);
       const savedPriv = fs.readFileSync(privFile, 'utf8').trim();
       const savedPub = fs.readFileSync(pubFile, 'utf8').trim();
       if (savedPriv.includes('BEGIN PRIVATE KEY') && savedPub.includes('BEGIN PUBLIC KEY')) {
         return { privateKeyPem: savedPriv, publicKeyPem: savedPub, source: 'keyfile' };
       }
     }
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    }
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519', {
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
       publicKeyEncoding: { type: 'spki', format: 'pem' },
     });
-    fs.writeFileSync(privFile, privateKey, { encoding: 'utf8', mode: 0o600 });
-    fs.writeFileSync(pubFile, publicKey, { encoding: 'utf8', mode: 0o644 });
+    writeProtectedFile(privFile, privateKey, 0o600);
+    writeProtectedFile(pubFile, publicKey, 0o644);
     return { privateKeyPem: privateKey, publicKeyPem: publicKey, source: 'keyfile' };
   } catch {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519', {
@@ -129,11 +220,6 @@ export function resolveEd25519KeyPair(): {
   }
 }
 
-const ed25519Keys = resolveEd25519KeyPair();
-export const ED25519_PRIVATE_KEY_PEM = ed25519Keys.privateKeyPem;
-export const ED25519_PUBLIC_KEY_PEM = ed25519Keys.publicKeyPem;
-export const ED25519_KEY_SOURCE = ed25519Keys.source;
-
 export function resolveWebhookHmacSecret(): string {
   const envWebhook = (process.env.SAVIO_WEBHOOK_SECRET || '').trim();
   if (envWebhook.length >= 24) {
@@ -142,21 +228,118 @@ export function resolveWebhookHmacSecret(): string {
   const secretFile = path.join(CONFIG_DIR, 'webhook-secret.key');
   try {
     if (fs.existsSync(secretFile)) {
+      alignOwnershipWithWorkspace(secretFile);
       const saved = fs.readFileSync(secretFile, 'utf8').trim();
       if (saved.length >= 24) return saved;
     }
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    }
     const fresh = crypto.randomBytes(48).toString('hex');
-    fs.writeFileSync(secretFile, fresh, { encoding: 'utf8', mode: 0o600 });
+    writeProtectedFile(secretFile, fresh, 0o600);
     return fresh;
   } catch {
-    return crypto.createHmac('sha512', SESSION_SECRET).update('savio-webhook-hmac512').digest('hex');
+    return crypto.randomBytes(48).toString('hex');
   }
 }
 
-export const WEBHOOK_HMAC_SECRET = resolveWebhookHmacSecret();
+export function saveSecretsKeyring(keyring: SecretsKeyring): boolean {
+  try {
+    keyring.updatedAt = new Date().toISOString();
+    writeProtectedFile(SECRETS_KEYRING_PATH, JSON.stringify(keyring, null, 2), 0o600);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadOrInitSecretsKeyring(): SecretsKeyring {
+  try {
+    alignOwnershipWithWorkspace(CONFIG_DIR);
+    if (fs.existsSync(SECRETS_KEYRING_PATH)) {
+      alignOwnershipWithWorkspace(SECRETS_KEYRING_PATH);
+      const parsed = JSON.parse(fs.readFileSync(SECRETS_KEYRING_PATH, 'utf8')) as SecretsKeyring;
+      if (
+        parsed?.jwt?.current?.privateKeyPem &&
+        parsed?.jwt?.current?.publicKeyPem &&
+        parsed?.session?.current?.secret &&
+        parsed?.webhook?.current?.secret &&
+        parsed?.dbKek?.current?.secret
+      ) {
+        return {
+          version: parsed.version || 2,
+          updatedAt: parsed.updatedAt || new Date().toISOString(),
+          lastRotatedAt: parsed.lastRotatedAt || null,
+          rotationCount: Number(parsed.rotationCount || 0),
+          jwt: { current: parsed.jwt.current, previous: Array.isArray(parsed.jwt.previous) ? parsed.jwt.previous : [] },
+          session: { current: parsed.session.current, previous: Array.isArray(parsed.session.previous) ? parsed.session.previous : [] },
+          webhook: { current: parsed.webhook.current, previous: Array.isArray(parsed.webhook.previous) ? parsed.webhook.previous : [] },
+          dbKek: { current: parsed.dbKek.current, previous: Array.isArray(parsed.dbKek.previous) ? parsed.dbKek.previous : [] },
+        };
+      }
+    }
+  } catch {
+    // Recreate keyring cleanly below
+  }
+
+  const sessInfo = resolveSessionSecretInfo();
+  const edKeys = resolveEd25519KeyPair();
+  const webhookSecret = resolveWebhookHmacSecret();
+  const nowIso = new Date().toISOString();
+
+  const initial: SecretsKeyring = {
+    version: 2,
+    updatedAt: nowIso,
+    lastRotatedAt: null,
+    rotationCount: 0,
+    jwt: {
+      current: {
+        kid: makeKid('ed'),
+        createdAt: nowIso,
+        source: edKeys.source,
+        privateKeyPem: edKeys.privateKeyPem,
+        publicKeyPem: edKeys.publicKeyPem,
+      },
+      previous: [],
+    },
+    session: {
+      current: {
+        kid: makeKid('sess'),
+        createdAt: nowIso,
+        source: sessInfo.source,
+        secret: sessInfo.secret,
+      },
+      previous: [],
+    },
+    webhook: {
+      current: {
+        kid: makeKid('wh'),
+        createdAt: nowIso,
+        source: (process.env.SAVIO_WEBHOOK_SECRET || '').trim().length >= 24 ? 'env' : 'keyfile',
+        secret: webhookSecret,
+      },
+      previous: [],
+    },
+    dbKek: {
+      current: {
+        kid: makeKid('kek'),
+        createdAt: nowIso,
+        source: sessInfo.source,
+        secret: sessInfo.secret,
+      },
+      previous: [],
+    },
+  };
+
+  saveSecretsKeyring(initial);
+  return initial;
+}
+
+const initialKeyring = loadOrInitSecretsKeyring();
+export const SESSION_SECRET = initialKeyring.session.current.secret || crypto.randomBytes(32).toString('hex');
+export const SESSION_SECRET_SOURCE = initialKeyring.session.current.source;
+export const SESSION_SECRET_IS_EPHEMERAL = initialKeyring.session.current.source === 'ephemeral';
+export const ED25519_PRIVATE_KEY_PEM = initialKeyring.jwt.current.privateKeyPem || '';
+export const ED25519_PUBLIC_KEY_PEM = initialKeyring.jwt.current.publicKeyPem || '';
+export const ED25519_KEY_SOURCE = initialKeyring.jwt.current.source;
+export const WEBHOOK_HMAC_SECRET = initialKeyring.webhook.current.secret || crypto.randomBytes(48).toString('hex');
 
 export function validatePrefix(prefix?: string): string {
   const p = (prefix || 'sav_').trim();

@@ -18,6 +18,7 @@ class HttpClientService {
   private authToken: string | null = null;
   private csrfToken: string | null = null;
   private csrfPromise: Promise<string | null> | null = null;
+  private refreshPromise: Promise<{ token: string | null; user?: any } | null> | null = null;
 
   constructor() {
     this.wipeBrowserTokenStorage();
@@ -73,6 +74,37 @@ class HttpClientService {
     }
   }
 
+  async refreshAccessToken(): Promise<{ token: string | null; user?: any } | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+    this.refreshPromise = (async () => {
+      try {
+        const res = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        if (!res.ok) return null;
+        const data = await this.safeParseJson<{ success?: boolean; token?: string; csrfToken?: string; user?: any }>(res);
+        if (data?.success && data?.token) {
+          this.setAuthToken(String(data.token));
+          if (data.csrfToken) {
+            this.setCsrfToken(String(data.csrfToken));
+          }
+          return { token: String(data.token), user: data.user };
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
+  }
+
   async ensureCsrfToken(forceRefresh = false, skipAuth = false): Promise<string | null> {
     const existing = this.getCsrfToken();
     const existingMode = existing ? existing.split('.')[2] : null;
@@ -121,7 +153,20 @@ class HttpClientService {
     return this.csrfPromise;
   }
 
-  async request(url: string, options: HttpClientOptions = {}): Promise<Response> {
+  private isAuthRefreshExcludedUrl(url: string): boolean {
+    return (
+      url.includes('/api/v1/auth/login') ||
+      url.includes('/api/v1/auth/refresh') ||
+      url.includes('/api/v1/auth/2fa/challenge') ||
+      url.includes('/api/v1/auth/magic-link/') ||
+      url.includes('/api/v1/auth/password-reset/') ||
+      url.includes('/api/v1/auth/sso/') ||
+      url.includes('/api/v1/auth/passkey-login') ||
+      url.includes('/api/v1/auth/logout')
+    );
+  }
+
+  async request(url: string, options: HttpClientOptions = {}, _retriedRefresh = false): Promise<Response> {
     const method = (options.method || 'GET').toUpperCase();
     const headers = new Headers(options.headers || {});
     const skipAuth = Boolean(options.skipAuth);
@@ -182,6 +227,26 @@ class HttpClientService {
         }
       } catch {
         // non-json error response
+      }
+    }
+
+    if (
+      res.status === 401 &&
+      !skipAuth &&
+      !_retriedRefresh &&
+      !this.isAuthRefreshExcludedUrl(url)
+    ) {
+      const refreshed = await this.refreshAccessToken();
+      if (refreshed?.token) {
+        const retryHeaders = new Headers(options.headers || {});
+        if (!isFormData && !isBinary && options.body !== undefined && !retryHeaders.has('Content-Type')) {
+          retryHeaders.set('Content-Type', 'application/json');
+        }
+        retryHeaders.set('Authorization', `Bearer ${refreshed.token}`);
+        if (!options.skipCsrf && !SAFE_METHODS.has(method) && this.getCsrfToken()) {
+          retryHeaders.set('X-CSRF-Token', this.getCsrfToken()!);
+        }
+        return this.request(url, { ...options, headers: retryHeaders }, true);
       }
     }
 

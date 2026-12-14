@@ -7,6 +7,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { User, ShopInfo, ShopPaymentMethod, PaymentMethodFamily } from '../types';
 import { api, DEFAULT_PAYMENT_METHODS } from '../services/api';
 import { httpClient } from '../services/httpClient';
+import { systemService } from '../services/systemService';
 import { CompanySearchBox } from './CompanySearchBox';
 import { DeviceCatalogSettings } from './DeviceCatalogSettings';
 import { EMAIL_PROVIDER_PRESETS, EmailTransportMode } from '../utils/emailPresets';
@@ -152,8 +153,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   });
   const [showPasswordFields, setShowPasswordFields] = useState(false);
   const [showPassRaw, setShowPassRaw] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
   const [profileErrorMsg, setProfileErrorMsg] = useState<string | null>(null);
+
+  // Real TOTP 2FA State
+  const [totpSetupData, setTotpSetupData] = useState<{ secret: string; otpauthUri: string; qrDataUrl: string } | null>(null);
+  const [totpVerifyCode, setTotpVerifyCode] = useState('');
+  const [totpBackupCodes, setTotpBackupCodes] = useState<string[] | null>(null);
+  const [showDisable2FA, setShowDisable2FA] = useState(false);
+  const [totpDisableCode, setTotpDisableCode] = useState('');
+  const [totpDisablePassword, setTotpDisablePassword] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
 
   useEffect(() => {
     setProfileForm((prev) => ({
@@ -272,6 +283,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userSuccessMsg, setUserSuccessMsg] = useState<string | null>(null);
   const [userErrorMsg, setUserErrorMsg] = useState<string | null>(null);
+  const [adminResetLinkInfo, setAdminResetLinkInfo] = useState<{ email: string; url: string; expiresAt: string } | null>(null);
+  const [userActionBusyId, setUserActionBusyId] = useState<string | null>(null);
 
   // New user form state
   const [newUserForm, setNewUserForm] = useState({
@@ -286,19 +299,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   });
 
   // --- Handlers: Profile & Credentials Update ---
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileSuccessMsg(null);
     setProfileErrorMsg(null);
 
     if (!profileForm.name.trim() || !profileForm.email.trim()) {
-      setProfileErrorMsg('Le nom et l\'adresse email sont obligatoires.');
+      setProfileErrorMsg("Le nom et l'adresse email sont obligatoires.");
       return;
     }
 
     if (showPasswordFields && profileForm.newPassword) {
-      if (profileForm.newPassword.length < 6) {
-        setProfileErrorMsg('Le nouveau mot de passe doit comporter au moins 6 caractères.');
+      if (!profileForm.currentPassword) {
+        setProfileErrorMsg('Veuillez saisir votre mot de passe actuel pour confirmer le changement.');
+        return;
+      }
+      if (profileForm.newPassword.length < 10) {
+        setProfileErrorMsg('Le nouveau mot de passe doit comporter au moins 10 caractères (majuscule, minuscule, chiffre).');
         return;
       }
       if (profileForm.newPassword !== profileForm.confirmNewPassword) {
@@ -307,22 +324,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
     }
 
+    setProfileSaving(true);
     try {
-      const updates: Partial<User> = {
+      await api.updateMyProfileAsync({
         name: profileForm.name.trim(),
-        email: profileForm.email.trim(),
         title: profileForm.title.trim(),
         phone: profileForm.phone.trim(),
-        hasPasskey: profileForm.hasPasskey,
-        has2FA: profileForm.has2FA,
-      };
-
-      if (showPasswordFields && profileForm.newPassword) {
-        updates.password = profileForm.newPassword;
-      }
-
-      api.updateUser(currentUser.id, updates);
-      setProfileSuccessMsg('Vos informations personnelles et identifiants de connexion ont été mis à jour avec succès !');
+        currentPassword: showPasswordFields && profileForm.newPassword ? profileForm.currentPassword : undefined,
+        password: showPasswordFields && profileForm.newPassword ? profileForm.newPassword : undefined,
+      });
+      setProfileSuccessMsg('Vos informations personnelles et identifiants ont été enregistrés sur le serveur.');
       setShowPasswordFields(false);
       setProfileForm((prev) => ({
         ...prev,
@@ -332,7 +343,68 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }));
       onUserDataUpdated();
     } catch (err: any) {
-      setProfileErrorMsg(err.message || 'Erreur lors de la mise à jour du profil.');
+      setProfileErrorMsg(err?.message || 'Erreur lors de la mise à jour du profil.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleStart2FASetup = async () => {
+    setProfileErrorMsg(null);
+    setProfileSuccessMsg(null);
+    setTotpBusy(true);
+    try {
+      const res = await systemService.setup2FA();
+      setTotpSetupData({ secret: res.secret, otpauthUri: res.otpauthUri, qrDataUrl: res.qrDataUrl });
+      setTotpVerifyCode('');
+      setTotpBackupCodes(null);
+    } catch (err: any) {
+      setProfileErrorMsg(err?.message || "Impossible d'initialiser la 2FA TOTP.");
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleConfirm2FAVerify = async () => {
+    if (!totpVerifyCode.trim()) return;
+    setProfileErrorMsg(null);
+    setTotpBusy(true);
+    try {
+      const res = await systemService.verify2FA(totpVerifyCode.trim());
+      setTotpSetupData(null);
+      setTotpVerifyCode('');
+      setTotpBackupCodes(res.backupCodes || []);
+      setProfileForm((prev) => ({ ...prev, has2FA: true }));
+      api.updateUser(currentUser.id, { has2FA: true });
+      setProfileSuccessMsg(res.message || 'Double authentification 2FA activée.');
+      onUserDataUpdated();
+    } catch (err: any) {
+      setProfileErrorMsg(err?.message || 'Code à 6 chiffres invalide.');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleConfirmDisable2FA = async () => {
+    setProfileErrorMsg(null);
+    setTotpBusy(true);
+    try {
+      const res = await systemService.disable2FA({
+        code: totpDisableCode.trim() || undefined,
+        password: totpDisablePassword || undefined,
+      });
+      setShowDisable2FA(false);
+      setTotpDisableCode('');
+      setTotpDisablePassword('');
+      setTotpBackupCodes(null);
+      setProfileForm((prev) => ({ ...prev, has2FA: false }));
+      api.updateUser(currentUser.id, { has2FA: false });
+      setProfileSuccessMsg(res.message || 'Double authentification désactivée.');
+      onUserDataUpdated();
+    } catch (err: any) {
+      setProfileErrorMsg(err?.message || 'Impossible de désactiver la 2FA.');
+    } finally {
+      setTotpBusy(false);
     }
   };
 
@@ -478,29 +550,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          setShopForm((prev) => ({ ...prev, logoUrl: event.target!.result as string }));
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setShopErrorMsg('Le logo ne doit pas dépasser 2 Mo.');
+      return;
     }
+    if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+      const textReader = new FileReader();
+      textReader.onload = (ev) => {
+        const svgText = String(ev.target?.result || '');
+        if (/<script|<foreignObject|<iframe|<object|<embed|\bon[a-z]+\s*=|javascript:|vbscript:|data:text\/html/i.test(svgText)) {
+          setShopErrorMsg('Fichier SVG refusé : contenu actif ou script détecté.');
+          return;
+        }
+        const b64 = btoa(unescape(encodeURIComponent(svgText)));
+        setShopForm((prev) => ({ ...prev, logoUrl: `data:image/svg+xml;base64,${b64}` }));
+      };
+      textReader.readAsText(file);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      if (event.target?.result) {
+        setShopForm((prev) => ({ ...prev, logoUrl: event.target!.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   // --- Handlers: Add User (Admin) ---
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setUserSuccessMsg(null);
     setUserErrorMsg(null);
 
     if (!newUserForm.name.trim() || !newUserForm.email.trim()) {
-      setUserErrorMsg('Veuillez renseigner le nom complet et l\'adresse email du collaborateur.');
+      setUserErrorMsg("Veuillez renseigner le nom complet et l'adresse email du collaborateur.");
+      return;
+    }
+    if (!newUserForm.password || newUserForm.password.length < 10) {
+      setUserErrorMsg('Le mot de passe initial doit contenir au moins 10 caractères (majuscule, minuscule, chiffre).');
       return;
     }
 
-    // Check email uniqueness
     const exists = usersList.some((u) => u.email.toLowerCase() === newUserForm.email.trim().toLowerCase());
     if (exists) {
       setUserErrorMsg('Un utilisateur existe déjà avec cette adresse email.');
@@ -508,15 +600,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
 
     try {
-      const created = api.createUser({
+      const created = await api.createUserAsync({
         name: newUserForm.name.trim(),
         email: newUserForm.email.trim().toLowerCase(),
         role: newUserForm.role,
         title: newUserForm.title.trim(),
         phone: newUserForm.phone.trim(),
-        password: newUserForm.password || 'Savio2026!',
-        has2FA: newUserForm.has2FA,
-        hasPasskey: newUserForm.hasPasskey,
+        password: newUserForm.password,
       });
 
       setUsersList(api.getUsers());
@@ -531,10 +621,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         has2FA: false,
         hasPasskey: false,
       });
-      setUserSuccessMsg(`Utilisateur "${created.name}" ajouté avec succès avec le rôle ${created.role.toUpperCase()} !`);
+      setUserSuccessMsg(`Utilisateur "${created.name}" créé avec succès (${created.role.toUpperCase()}).`);
       onUserDataUpdated();
     } catch (err: any) {
-      setUserErrorMsg(err.message || 'Erreur lors de la création de l\'utilisateur.');
+      setUserErrorMsg(err?.message || "Erreur lors de la création de l'utilisateur.");
     }
   };
 
@@ -552,17 +642,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   // --- Handlers: Delete user (Admin) ---
-  const handleDeleteUser = (userId: string, userName: string) => {
+  const handleDeleteUser = async (userId: string, userName: string) => {
     if (!window.confirm(`Confirmez-vous la suppression du compte de ${userName} ?`)) {
       return;
     }
     try {
-      api.deleteUser(userId);
+      await api.deleteUserAsync(userId);
       setUsersList(api.getUsers());
       setUserSuccessMsg(`Le compte utilisateur ${userName} a été supprimé.`);
       onUserDataUpdated();
     } catch (err: any) {
-      setUserErrorMsg(err.message || 'Impossible de supprimer cet utilisateur.');
+      setUserErrorMsg(err?.message || 'Impossible de supprimer cet utilisateur.');
+    }
+  };
+
+  const handleUnlockUser = async (user: User) => {
+    setUserActionBusyId(user.id);
+    setUserErrorMsg(null);
+    setUserSuccessMsg(null);
+    try {
+      const res = await systemService.unlockAccount(user.id);
+      await api.pullFromDatabase({ mergePending: false });
+      setUsersList(api.getUsers());
+      setUserSuccessMsg(res.message || `Compte de ${user.name} déverrouillé.`);
+      onUserDataUpdated();
+    } catch (err: any) {
+      setUserErrorMsg(err?.message || 'Impossible de déverrouiller ce compte.');
+    } finally {
+      setUserActionBusyId(null);
+    }
+  };
+
+  const handleCreateAdminResetLink = async (user: User) => {
+    setUserActionBusyId(user.id);
+    setUserErrorMsg(null);
+    setUserSuccessMsg(null);
+    try {
+      const res = await systemService.adminCreateResetLink(user.id);
+      setAdminResetLinkInfo({ email: user.email, url: res.resetUrl, expiresAt: res.expiresAt });
+    } catch (err: any) {
+      setUserErrorMsg(err?.message || 'Impossible de générer le lien de réinitialisation.');
+    } finally {
+      setUserActionBusyId(null);
     }
   };
 
@@ -1629,6 +1750,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
 
+          {adminResetLinkInfo && (
+            <div className="p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-950 text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span>Lien unique de réinitialisation généré pour {adminResetLinkInfo.email} (valide 20 min) :</span>
+                <button
+                  type="button"
+                  onClick={() => setAdminResetLinkInfo(null)}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-900"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={adminResetLinkInfo.url}
+                  className="flex-1 px-2.5 py-1.5 rounded border border-amber-300 bg-white font-mono text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(adminResetLinkInfo.url)}
+                  className="px-3 py-1.5 rounded bg-slate-900 text-white font-semibold hover:bg-slate-800 shrink-0"
+                >
+                  Copier
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Users Table Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1659,13 +1810,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <th className="py-3 px-4">Collaborateur</th>
                     <th className="py-3 px-4">Email & Connexion</th>
                     <th className="py-3 px-4">Rôle & Permissions</th>
-                    <th className="py-3 px-4">Sécurité & 2FA</th>
+                    <th className="py-3 px-4">Sécurité & Statut</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {usersList.map((user) => {
                     const isSelf = user.id === currentUser.id;
+                    const isLocked = Boolean(user.lockedUntil && Date.now() < Date.parse(String(user.lockedUntil)));
                     return (
                       <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
@@ -1718,7 +1870,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </td>
 
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isLocked && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-semibold border border-rose-200">
+                                <Lock className="w-3 h-3" />
+                                <span>Verrouillé</span>
+                              </span>
+                            )}
                             {user.hasPasskey && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200">
                                 <Fingerprint className="w-3 h-3" />
@@ -1731,11 +1889,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 <span>2FA</span>
                               </span>
                             )}
+                            {!isLocked && !user.hasPasskey && !user.has2FA && (
+                              <span className="text-[11px] text-slate-400">Standard</span>
+                            )}
                           </div>
                         </td>
 
                         <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            {isLocked && (
+                              <button
+                                type="button"
+                                disabled={userActionBusyId === user.id}
+                                onClick={() => handleUnlockUser(user)}
+                                className="px-2 py-1 text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 rounded-md transition-colors"
+                              >
+                                Déverrouiller
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={userActionBusyId === user.id}
+                              onClick={() => handleCreateAdminResetLink(user)}
+                              className="px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-md transition-colors"
+                              title="Générer un lien de réinitialisation de mot de passe à usage unique"
+                            >
+                              Lien Reset
+                            </button>
                             <button
                               type="button"
                               onClick={() => setEditingUser(user)}
@@ -1858,13 +2038,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Mot de passe initial
+                        Mot de passe initial *
                       </label>
                       <input
-                        type="text"
+                        type="password"
+                        required
                         value={newUserForm.password}
                         onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                        placeholder="Savio2026! (ou personnalisé)"
+                        placeholder="Min. 10 car. (Maj, min, chiffre)"
                         className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300"
                       />
                     </div>
@@ -1883,27 +2064,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newUserForm.hasPasskey}
-                        onChange={(e) => setNewUserForm({ ...newUserForm, hasPasskey: e.target.checked })}
-                        className="w-4 h-4 text-blue-600 rounded"
-                      />
-                      <span>Passkey FIDO2</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newUserForm.has2FA}
-                        onChange={(e) => setNewUserForm({ ...newUserForm, has2FA: e.target.checked })}
-                        className="w-4 h-4 text-blue-600 rounded"
-                      />
-                      <span>2FA TOTP</span>
-                    </label>
-                  </div>
+                  {userErrorMsg && (
+                    <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                      {userErrorMsg}
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-end gap-2 pt-3 border-t">
                     <button
@@ -2167,6 +2332,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {showPasswordFields && (
                 <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Mot de passe actuel *
+                    </label>
+                    <input
+                      type={showPassRaw ? 'text' : 'password'}
+                      value={profileForm.currentPassword}
+                      onChange={(e) => setProfileForm({ ...profileForm, currentPassword: e.target.value })}
+                      placeholder="Saisissez votre mot de passe actuel"
+                      className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2177,7 +2354,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type={showPassRaw ? 'text' : 'password'}
                           value={profileForm.newPassword}
                           onChange={(e) => setProfileForm({ ...profileForm, newPassword: e.target.value })}
-                          placeholder="Au moins 6 caractères"
+                          placeholder="Min. 10 car. (Maj, min, chiffre)"
                           className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white"
                         />
                         <button
@@ -2207,10 +2384,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
 
-            {/* Biometric WebAuthn Passkeys & 2FA */}
+            {/* Biometric WebAuthn Passkeys & 2FA TOTP */}
             <div className="pt-4 border-t border-slate-100 space-y-3">
               <span className="font-bold text-xs text-slate-900 block">
-                Sécurité & Authentification Renforcée (FIDO2)
+                Sécurité & Authentification Renforcée (FIDO2 &amp; TOTP RFC 6238)
               </span>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2219,7 +2396,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <Fingerprint className={`w-4 h-4 mt-0.5 ${profileForm.hasPasskey ? 'text-emerald-600' : 'text-blue-600'}`} />
                     <div className="flex-1">
                       <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                        <Fingerprint className="w-3.5 h-3.5 text-blue-600" />
                         <span>Passkey FIDO2 (Empreinte / Touch ID / Face ID)</span>
                       </span>
                       <span className="text-[11px] text-slate-500 block mt-0.5">
@@ -2229,16 +2405,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   {profileForm.hasPasskey ? (
                     <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                      ✓ Passkey déjà activée. Utilisez cette authentification pour vos prochaines connexions.
+                      Passkey FIDO2 active sur ce compte.
                     </div>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        // Ouverture du modal WebAuthn
-                        const modalEvent = new CustomEvent('openWebAuthnModal');
-                        window.dispatchEvent(modalEvent);
-                      }}
+                      onClick={() => window.dispatchEvent(new CustomEvent('openWebAuthnModal'))}
                       className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
                     >
                       <Fingerprint className="w-3.5 h-3.5" />
@@ -2247,33 +2419,152 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
 
-                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={profileForm.has2FA}
-                    onChange={(e) => setProfileForm({ ...profileForm, has2FA: e.target.checked })}
-                    className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
-                  />
-                  <div>
-                    <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Double Authentification (TOTP)</span>
-                    </span>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">
-                      Code temporaire à 6 chiffres via Google Authenticator.
-                    </span>
+                <div className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className={`w-4 h-4 mt-0.5 ${profileForm.has2FA ? 'text-emerald-600' : 'text-slate-600'}`} />
+                    <div className="flex-1">
+                      <span className="text-xs font-semibold text-slate-800 block">
+                        Double Authentification (2FA TOTP)
+                      </span>
+                      <span className="text-[11px] text-slate-500 block mt-0.5">
+                        Code à 6 chiffres (Google Authenticator, Authy, 1Password) + 8 codes de secours.
+                      </span>
+                    </div>
                   </div>
-                </label>
+
+                  {profileForm.has2FA ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                        <span className="font-semibold">2FA TOTP active</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowDisable2FA((v) => !v)}
+                          className="text-rose-600 hover:underline font-semibold"
+                        >
+                          {showDisable2FA ? 'Annuler' : 'Désactiver'}
+                        </button>
+                      </div>
+                      {showDisable2FA && (
+                        <div className="p-2.5 rounded-lg border border-slate-200 bg-white space-y-2">
+                          <input
+                            type="text"
+                            value={totpDisableCode}
+                            onChange={(e) => setTotpDisableCode(e.target.value)}
+                            placeholder="Code TOTP à 6 chiffres (ou mot de passe ci-dessous)"
+                            className="w-full text-xs font-mono p-2 rounded border border-slate-300"
+                          />
+                          <input
+                            type="password"
+                            value={totpDisablePassword}
+                            onChange={(e) => setTotpDisablePassword(e.target.value)}
+                            placeholder="Ou votre mot de passe actuel"
+                            className="w-full text-xs font-mono p-2 rounded border border-slate-300"
+                          />
+                          <button
+                            type="button"
+                            disabled={totpBusy}
+                            onClick={handleConfirmDisable2FA}
+                            className="w-full py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs font-semibold disabled:opacity-50"
+                          >
+                            {totpBusy ? 'Désactivation...' : 'Confirmer la désactivation'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : !totpSetupData ? (
+                    <button
+                      type="button"
+                      disabled={totpBusy}
+                      onClick={handleStart2FASetup}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{totpBusy ? 'Initialisation...' : 'Configurer la 2FA TOTP'}</span>
+                    </button>
+                  ) : null}
+                </div>
               </div>
+
+              {totpSetupData && (
+                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/60 space-y-3">
+                  <div className="text-xs font-bold text-slate-900">
+                    Scannez ce QR Code dans votre application d’authentification :
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <img
+                      src={totpSetupData.qrDataUrl}
+                      alt="QR Code 2FA"
+                      className="w-36 h-36 rounded-lg border border-slate-200 bg-white p-1.5"
+                    />
+                    <div className="flex-1 space-y-2.5 w-full">
+                      <div className="text-[11px] text-slate-600">
+                        Clé manuelle Base32 :{' '}
+                        <code className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono text-slate-900 select-all">
+                          {totpSetupData.secret}
+                        </code>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={totpVerifyCode}
+                          onChange={(e) => setTotpVerifyCode(e.target.value)}
+                          placeholder="Code à 6 chiffres"
+                          className="w-40 text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white text-center tracking-widest"
+                        />
+                        <button
+                          type="button"
+                          disabled={totpBusy}
+                          onClick={handleConfirm2FAVerify}
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+                        >
+                          {totpBusy ? 'Validation...' : 'Activer la 2FA'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTotpSetupData(null)}
+                          className="px-2.5 py-2 text-xs text-slate-600 hover:text-slate-900"
+                        >
+                          Annuler
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {totpBackupCodes && totpBackupCodes.length > 0 && (
+                <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-950">
+                      Codes de secours 2FA à usage unique (enregistrez-les immédiatement) :
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard?.writeText(totpBackupCodes.join('\n'))}
+                      className="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold"
+                    >
+                      Copier
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs text-slate-900">
+                    {totpBackupCodes.map((c) => (
+                      <div key={c} className="px-2 py-1 rounded bg-white border border-amber-200 text-center">
+                        {c}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end pt-4 border-t border-slate-100">
               <button
                 type="submit"
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+                disabled={profileSaving}
+                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>Enregistrer mes Modifications</span>
+                <span>{profileSaving ? 'Enregistrement...' : 'Enregistrer mes Modifications'}</span>
               </button>
             </div>
           </div>

@@ -4,9 +4,13 @@
  */
 
 import crypto from 'crypto';
+import fs from 'fs';
 import { Express, Request, Response } from 'express';
-import { SESSION_SECRET, validatePrefix } from '../config/constants';
+import QRCode from 'qrcode';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { OIDC_SSO_CONFIG_PATH, SESSION_SECRET, validatePrefix, writeProtectedFile } from '../config/constants';
 import {
+  AuthenticatedActor,
   currentDbConfig,
   DbAdapter,
   ensureAllTables,
@@ -17,26 +21,51 @@ import {
   ph,
   qId,
   requireDbAuthIfUsersExist,
+  requireRole,
   upsertConfigEntry,
   upsertUserRecord,
 } from '../classes/DatabaseManager';
 import {
+  assertSafeOutboundUrl,
+  buildOtpAuthUri,
+  clearAuthCookies,
   createRateLimiter,
   decryptDbField,
   encryptDbField,
+  extractAccessTokenFromRequest,
   extractClientIp,
+  extractRefreshTokenFromRequest,
+  generateBackupCodes,
+  generateRefreshToken,
+  generateTotpSecret,
+  getAccessTokenTtlSeconds,
+  getRefreshTokenTtlDays,
   hashPassword,
+  hashSecretToken,
   isInstallLocked,
   issueAuthToken,
   issueCsrfToken,
+  issueTwoFactorChallengeToken,
   needsPasswordRehash,
+  parseRefreshTokenSid,
+  pickAllowedFields,
   requireCsrfToken,
   resolveCsrfSubject,
+  revokeSessionIdInMemory,
+  safeFetchOutbound,
+  sanitizeSafeRedirectUrl,
+  setAuthCookies,
+  stripPrototypePollution,
+  validatePasswordStrength,
   verifyAuthToken,
+  verifyBackupCode,
   verifyPassword,
+  verifyTotpCode,
+  verifyTwoFactorChallengeToken,
   writeInstallLock,
 } from '../classes/SecurityGuard';
 import { logger } from '../classes/Logger';
+import { sendTransactionalEmail } from './EmailController';
 
 const authRateLimiter = createRateLimiter({
   name: 'auth_login',
@@ -44,6 +73,9 @@ const authRateLimiter = createRateLimiter({
   maxRequests: 10,
   blockDurationMs: 5 * 60 * 1000,
 });
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
 interface StoredPasskeyCred {
   credentialId: string;
@@ -53,7 +85,107 @@ interface StoredPasskeyCred {
   createdAt: string;
 }
 
+interface OidcSsoConfig {
+  enabled: boolean;
+  providerName: string;
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  scopes: string;
+}
+
+interface PendingOidcFlow {
+  codeVerifier: string;
+  nonce: string;
+  redirectAfter: string;
+  exp: number;
+}
+
+interface PendingSsoExchange {
+  userId: string;
+  exp: number;
+}
+
 const issuedPasskeyChallenges = new Map<string, number>();
+const pendingOidcFlows = new Map<string, PendingOidcFlow>();
+const pendingSsoExchanges = new Map<string, PendingSsoExchange>();
+
+function getAppBaseUrl(req: Request): string {
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?$/.test(envUrl)) {
+    return envUrl;
+  }
+  const proto = req.headers['x-forwarded-proto'] === 'https' || req.secure ? 'https' : 'http';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+function loadOidcSsoConfig(): OidcSsoConfig {
+  const envIssuer = (process.env.SSO_OIDC_ISSUER || '').trim();
+  const envClientId = (process.env.SSO_OIDC_CLIENT_ID || '').trim();
+  const envClientSecret = (process.env.SSO_OIDC_CLIENT_SECRET || '').trim();
+  const envRedirect = (process.env.SSO_OIDC_REDIRECT_URI || '').trim();
+
+  if (envIssuer && envClientId) {
+    return {
+      enabled: true,
+      providerName: 'Enterprise OIDC SSO',
+      issuer: envIssuer.replace(/\/+$/, ''),
+      clientId: envClientId,
+      clientSecret: envClientSecret,
+      redirectUri: envRedirect,
+      scopes: 'openid email profile',
+    };
+  }
+
+  try {
+    if (fs.existsSync(OIDC_SSO_CONFIG_PATH)) {
+      const raw = fs.readFileSync(OIDC_SSO_CONFIG_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: Boolean(parsed.enabled && parsed.issuer && parsed.clientId),
+        providerName: String(parsed.providerName || 'SSO OIDC'),
+        issuer: String(parsed.issuer || '').replace(/\/+$/, ''),
+        clientId: String(parsed.clientId || ''),
+        clientSecret: parsed.clientSecretEnc ? decryptDbField(String(parsed.clientSecretEnc)) : String(parsed.clientSecret || ''),
+        redirectUri: String(parsed.redirectUri || ''),
+        scopes: String(parsed.scopes || 'openid email profile'),
+      };
+    }
+  } catch {
+    // ignore corrupted config
+  }
+
+  return {
+    enabled: false,
+    providerName: 'SSO OIDC',
+    issuer: '',
+    clientId: '',
+    clientSecret: '',
+    redirectUri: '',
+    scopes: 'openid email profile',
+  };
+}
+
+function saveOidcSsoConfig(cfg: OidcSsoConfig): boolean {
+  try {
+    const payload = {
+      enabled: Boolean(cfg.enabled),
+      providerName: cfg.providerName || 'SSO OIDC',
+      issuer: cfg.issuer.replace(/\/+$/, ''),
+      clientId: cfg.clientId,
+      clientSecretEnc: cfg.clientSecret ? encryptDbField(cfg.clientSecret) : '',
+      redirectUri: cfg.redirectUri || '',
+      scopes: cfg.scopes || 'openid email profile',
+      updatedAt: new Date().toISOString(),
+    };
+    writeProtectedFile(OIDC_SSO_CONFIG_PATH, JSON.stringify(payload, null, 2), 0o600);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function issuePasskeyChallenge(): { challenge: string; challengeToken: string } {
   const now = Date.now();
@@ -64,13 +196,7 @@ function issuePasskeyChallenge(): { challenge: string; challengeToken: string } 
   const jti = crypto.randomBytes(12).toString('base64url');
   const exp = now + 2 * 60 * 1000;
   issuedPasskeyChallenges.set(jti, exp);
-  const payload = Buffer.from(
-    JSON.stringify({
-      challenge: nonce,
-      jti,
-      exp,
-    })
-  ).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ challenge: nonce, jti, exp })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(`pk:${payload}`).digest('base64url');
   return { challenge: nonce, challengeToken: `${payload}.${sig}` };
 }
@@ -108,6 +234,65 @@ async function readStoredPasskeys(db: DbAdapter, p: string): Promise<StoredPassk
   }
 }
 
+async function createPersistedSessionAndTokens(
+  db: DbAdapter,
+  p: string,
+  req: Request,
+  res: Response,
+  user: { id: string; email: string; role: string }
+): Promise<{ token: string; csrfToken: string; sid: string }> {
+  const sid = `sid_${crypto.randomBytes(12).toString('hex')}`;
+  const refreshToken = generateRefreshToken(sid);
+  const refreshHash = hashSecretToken(refreshToken);
+  const nowIso = new Date().toISOString();
+  const refreshTtlDays = getRefreshTokenTtlDays();
+  const expiresAtIso = new Date(Date.now() + refreshTtlDays * 86400 * 1000).toISOString();
+  const ua = String(req.headers['user-agent'] || '').slice(0, 250);
+  const ip = extractClientIp(req);
+
+  try {
+    await db.query(
+      `INSERT INTO ${qId(db.engine, `${p}auth_sessions`)} (id_session, id_user, refresh_token_hash, prev_refresh_hash, user_agent, ip_address, expires_at, revoked_at, last_used_at, created_at)
+       VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, ${ph(db.engine, 3)}, NULL, ${ph(db.engine, 4)}, ${ph(db.engine, 5)}, ${ph(db.engine, 6)}, NULL, ${ph(db.engine, 7)}, ${ph(db.engine, 8)})`,
+      [sid, user.id, refreshHash, ua, ip, expiresAtIso, nowIso, nowIso]
+    );
+  } catch {
+    await ensureAllTables(db, p);
+    await db.query(
+      `INSERT INTO ${qId(db.engine, `${p}auth_sessions`)} (id_session, id_user, refresh_token_hash, prev_refresh_hash, user_agent, ip_address, expires_at, revoked_at, last_used_at, created_at)
+       VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, ${ph(db.engine, 3)}, NULL, ${ph(db.engine, 4)}, ${ph(db.engine, 5)}, ${ph(db.engine, 6)}, NULL, ${ph(db.engine, 7)}, ${ph(db.engine, 8)})`,
+      [sid, user.id, refreshHash, ua, ip, expiresAtIso, nowIso, nowIso]
+    );
+  }
+
+  const token = await issueAuthToken({ ...user, sid });
+  const csrfToken = issueCsrfToken(`usr:${user.id}`);
+  setAuthCookies(req, res, {
+    accessToken: token,
+    refreshToken,
+    accessTtlSec: getAccessTokenTtlSeconds(),
+    refreshTtlSec: refreshTtlDays * 86400,
+  });
+
+  return { token, csrfToken, sid };
+}
+
+function mapUserRowPublic(row: any) {
+  return {
+    id: row.id_user,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    title: row.title || '',
+    phone: row.phone || '',
+    hasPasskey: Boolean(row.has_passkey),
+    has2FA: Boolean(row.has_totp_2fa),
+    failedLoginAttempts: Number(row.failed_login_attempts || 0),
+    lockedUntil: row.locked_until || undefined,
+    createdAt: row.created_at || undefined,
+  };
+}
+
 export function registerAuthRoutes(app: Express) {
   app.get('/api/v1/auth/csrf', async (req: Request, res: Response) => {
     const subject = await resolveCsrfSubject(req, res);
@@ -115,13 +300,15 @@ export function registerAuthRoutes(app: Express) {
     res.json({ success: true, csrfToken });
   });
 
+  // --------------------------------------------------------------------------
+  // Bootstrap Initial Admin
+  // --------------------------------------------------------------------------
   app.post('/api/v1/auth/bootstrap', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
       res.status(400).json({ success: false, code: 'NO_DB', message: "Connectez-vous d'abord à une base de données." });
       return;
     }
-    const authHeaderEarly = req.headers.authorization || '';
-    const tokenEarly = authHeaderEarly.startsWith('Bearer ') ? authHeaderEarly.slice(7) : '';
+    const tokenEarly = extractAccessTokenFromRequest(req);
     const callerEarly = tokenEarly ? await verifyAuthToken(tokenEarly) : null;
     if (isInstallLocked() && (!callerEarly || callerEarly.role !== 'admin')) {
       logger.security('SECURITY', 'INSTALL_LOCK_BLOCK', 'Tentative /auth/bootstrap bloquée par install.lock', {
@@ -135,11 +322,12 @@ export function registerAuthRoutes(app: Express) {
       });
       return;
     }
-    const { firstName, lastName, email, password, enablePasskey, shopInfo } = req.body || {};
-    if (!email || !password || String(password).length < 6) {
+
+    const { firstName, lastName, email, password, enablePasskey, shopInfo } = stripPrototypePollution(req.body || {});
+    if (!email || !password || String(password).length < 8) {
       res.status(400).json({
         success: false,
-        message: 'Email valide et mot de passe (6 caractères minimum) obligatoires.',
+        message: 'Email valide et mot de passe robuste (8 caractères minimum) obligatoires.',
       });
       return;
     }
@@ -153,10 +341,7 @@ export function registerAuthRoutes(app: Express) {
       const countRows = await db.query(`SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}users`)}`);
       const existingUsersCount = Number(countRows[0]?.cnt || 0);
       if (existingUsersCount > 0) {
-        const authHeader = req.headers.authorization || '';
-        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-        const caller = token ? await verifyAuthToken(token) : null;
-        if (!caller || caller.role !== 'admin') {
+        if (!callerEarly || callerEarly.role !== 'admin') {
           logger.security(
             'SECURITY',
             'BOOTSTRAP_BLOCKED',
@@ -201,8 +386,7 @@ export function registerAuthRoutes(app: Express) {
         await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(shopInfo));
       }
 
-      const token = await issueAuthToken(adminUser);
-      const csrfToken = issueCsrfToken(`usr:${adminUser.id}`);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, adminUser);
       persistDbConfigToEnvFile(currentDbConfig);
       writeInstallLock({
         dbEngine: currentDbConfig.engine,
@@ -222,16 +406,13 @@ export function registerAuthRoutes(app: Express) {
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });
     } finally {
-      if (db) {
-        try {
-          await db.end();
-        } catch {
-          // ignore
-        }
-      }
+      if (db) await db.end().catch(() => {});
     }
   });
 
+  // --------------------------------------------------------------------------
+  // Login avec Verrouillage de Compte (Account Lockout) + Gate 2FA TOTP
+  // --------------------------------------------------------------------------
   app.post('/api/v1/auth/login', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
     if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
       res.status(400).json({
@@ -242,7 +423,7 @@ export function registerAuthRoutes(app: Express) {
       return;
     }
 
-    const { email, password } = req.body || {};
+    const { email, password } = stripPrototypePollution(req.body || {});
     if (!email || !password) {
       res.status(400).json({ success: false, message: 'Email et mot de passe requis.' });
       return;
@@ -253,10 +434,53 @@ export function registerAuthRoutes(app: Express) {
     try {
       db = await openConnection(currentDbConfig);
       const p = validatePrefix(currentDbConfig.prefix);
-      const sql = `SELECT id_user, name, email, password_hash, role, title, phone, has_passkey, has_totp_2fa FROM ${qId(db.engine, `${p}users`)} WHERE LOWER(email) = LOWER(${ph(db.engine, 1)}) LIMIT 1`;
+      await ensureAllTables(db, p);
+
+      const sql = `SELECT id_user, name, email, password_hash, role, title, phone, has_passkey, has_totp_2fa, failed_login_attempts, locked_until, totp_secret_enc FROM ${qId(
+        db.engine,
+        `${p}users`
+      )} WHERE LOWER(email) = LOWER(${ph(db.engine, 1)}) LIMIT 1`;
       const rows = await db.query(sql, [String(email).trim()]);
       const row = rows[0];
+
+      if (row?.locked_until) {
+        const lockedMs = Date.parse(String(row.locked_until));
+        if (Number.isFinite(lockedMs) && lockedMs > Date.now()) {
+          const waitMin = Math.max(1, Math.ceil((lockedMs - Date.now()) / 60000));
+          logger.security('SECURITY', 'LOGIN_LOCKED_ACCOUNT', `Tentative sur compte verrouillé (${row.email})`, {
+            actorId: row.id_user,
+            ip,
+            status: 'blocked',
+          });
+          res.status(423).json({
+            success: false,
+            code: 'ACCOUNT_LOCKED',
+            message: `Compte temporairement verrouillé suite à plusieurs échecs. Réessayez dans ${waitMin} min ou contactez un administrateur.`,
+          });
+          return;
+        }
+      }
+
       if (!row || !row.password_hash || !(await verifyPassword(String(password), row.password_hash))) {
+        if (row?.id_user) {
+          const attempts = Number(row.failed_login_attempts || 0) + 1;
+          const shouldLock = attempts >= MAX_FAILED_ATTEMPTS;
+          const lockedUntil = shouldLock ? new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString() : null;
+          await db.query(
+            `UPDATE ${qId(db.engine, `${p}users`)} SET failed_login_attempts = ${ph(db.engine, 1)}, locked_until = ${ph(
+              db.engine,
+              2
+            )}, last_failed_login_at = ${ph(db.engine, 3)} WHERE id_user = ${ph(db.engine, 4)}`,
+            [attempts, lockedUntil, new Date().toISOString(), row.id_user]
+          );
+          if (shouldLock) {
+            logger.security('SECURITY', 'ACCOUNT_LOCKED', `Compte verrouillé (15 min) après ${attempts} échecs : ${row.email}`, {
+              actorId: row.id_user,
+              ip,
+              status: 'blocked',
+            });
+          }
+        }
         logger.security('WARN', 'LOGIN_FAILED', `Échec d'authentification pour ${String(email).trim()}`, {
           ip,
           status: 'blocked',
@@ -265,31 +489,39 @@ export function registerAuthRoutes(app: Express) {
         return;
       }
 
+      // Reset lockout counters on valid password
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}users`)} SET failed_login_attempts = 0, locked_until = NULL WHERE id_user = ${ph(db.engine, 1)}`,
+        [row.id_user]
+      );
+
       // Transparent migration of legacy scrypt hashes to Argon2id on login
       if (needsPasswordRehash(row.password_hash)) {
         try {
           const argonHash = await hashPassword(String(password));
           await db.query(
-            `UPDATE ${qId(db.engine, `${p}users`)} SET ${qId(db.engine, 'password_hash')} = ${ph(db.engine, 1)} WHERE ${qId(db.engine, 'id_user')} = ${ph(db.engine, 2)}`,
+            `UPDATE ${qId(db.engine, `${p}users`)} SET password_hash = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
             [argonHash, row.id_user]
           );
         } catch {
-          // non-fatal migration
+          // non-fatal
         }
       }
 
-      const user = {
-        id: row.id_user,
-        name: row.name,
-        email: row.email,
-        role: row.role,
-        title: row.title || '',
-        phone: row.phone || '',
-        hasPasskey: Boolean(row.has_passkey),
-        has2FA: Boolean(row.has_totp_2fa),
-      };
-      const token = await issueAuthToken(user);
-      const csrfToken = issueCsrfToken(`usr:${user.id}`);
+      // If TOTP 2FA is enabled on account, require 2FA challenge before issuing session
+      if (Boolean(row.has_totp_2fa) && Boolean(row.totp_secret_enc)) {
+        const challengeToken = issueTwoFactorChallengeToken({ userId: String(row.id_user), method: 'password' });
+        res.json({
+          success: true,
+          requires2FA: true,
+          challengeToken,
+          emailMasked: String(row.email).replace(/(^.).+(@.*$)/, '$1***$2'),
+        });
+        return;
+      }
+
+      const user = mapUserRowPublic(row);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, user);
       logger.info('LOGIN_SUCCESS', `Connexion SQL réussie pour ${user.email} (${user.role})`, {
         actorId: user.id,
         actorRole: user.role,
@@ -299,20 +531,145 @@ export function registerAuthRoutes(app: Express) {
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
     } finally {
-      if (db) {
-        try {
-          await db.end();
-        } catch {
-          // ignore
-        }
-      }
+      if (db) await db.end().catch(() => {});
     }
   });
 
+  // --------------------------------------------------------------------------
+  // Refresh Token Rotation + Détection de Réutilisation
+  // --------------------------------------------------------------------------
+  app.post('/api/v1/auth/refresh', authRateLimiter, async (req: Request, res: Response) => {
+    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
+      res.status(400).json({ success: false, code: 'NO_DB', message: 'Base non connectée.' });
+      return;
+    }
+    const rawRefresh = extractRefreshTokenFromRequest(req, req.body?.refreshToken);
+    if (!rawRefresh) {
+      res.status(401).json({ success: false, code: 'REFRESH_MISSING', message: 'Jeton de rafraîchissement manquant.' });
+      return;
+    }
+    const sid = parseRefreshTokenSid(rawRefresh);
+    if (!sid) {
+      res.status(401).json({ success: false, code: 'REFRESH_INVALID', message: 'Format de jeton invalide.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const sRows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_session = ${ph(db.engine, 1)} LIMIT 1`,
+        [sid]
+      );
+      const sess = sRows[0];
+      if (!sess || sess.revoked_at || Date.now() > Date.parse(String(sess.expires_at))) {
+        res.status(401).json({ success: false, code: 'SESSION_EXPIRED', message: 'Session expirée ou révoquée.' });
+        return;
+      }
+
+      const incomingHash = hashSecretToken(rawRefresh);
+      // Token reuse detection: if an already-rotated previous hash is presented again, revoke the session immediately!
+      if (sess.prev_refresh_hash && incomingHash === sess.prev_refresh_hash) {
+        const nowIso = new Date().toISOString();
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_session = ${ph(db.engine, 2)}`,
+          [nowIso, sid]
+        );
+        revokeSessionIdInMemory(sid);
+        clearAuthCookies(req, res);
+        logger.security('SECURITY', 'REFRESH_TOKEN_REUSE_DETECTED', `Réutilisation suspecte du refresh token révoquée (${sid})`, {
+          actorId: sess.id_user,
+          ip: extractClientIp(req),
+          status: 'blocked',
+        });
+        res.status(401).json({ success: false, code: 'TOKEN_REUSE_REVOKED', message: 'Session révoquée pour sécurité.' });
+        return;
+      }
+
+      if (incomingHash !== sess.refresh_token_hash) {
+        res.status(401).json({ success: false, code: 'REFRESH_INVALID', message: 'Jeton de rafraîchissement invalide.' });
+        return;
+      }
+
+      const uRows = await db.query(
+        `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [sess.id_user]
+      );
+      const uRow = uRows[0];
+      if (!uRow || (uRow.locked_until && Date.now() < Date.parse(String(uRow.locked_until)))) {
+        res.status(401).json({ success: false, code: 'USER_UNAVAILABLE', message: 'Compte indisponible.' });
+        return;
+      }
+
+      const nextRefresh = generateRefreshToken(sid);
+      const nextRefreshHash = hashSecretToken(nextRefresh);
+      const nowIso = new Date().toISOString();
+      const nextExpiresIso = new Date(Date.now() + getRefreshTokenTtlDays() * 86400 * 1000).toISOString();
+
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET refresh_token_hash = ${ph(db.engine, 1)}, prev_refresh_hash = ${ph(
+          db.engine,
+          2
+        )}, last_used_at = ${ph(db.engine, 3)}, expires_at = ${ph(db.engine, 4)} WHERE id_session = ${ph(db.engine, 5)}`,
+        [nextRefreshHash, sess.refresh_token_hash, nowIso, nextExpiresIso, sid]
+      );
+
+      const user = mapUserRowPublic(uRow);
+      const accessToken = await issueAuthToken({ ...user, sid });
+      const csrfToken = issueCsrfToken(`usr:${user.id}`);
+      setAuthCookies(req, res, {
+        accessToken,
+        refreshToken: nextRefresh,
+        accessTtlSec: getAccessTokenTtlSeconds(),
+        refreshTtlSec: getRefreshTokenTtlDays() * 86400,
+      });
+
+      res.json({ success: true, user, token: accessToken, csrfToken });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err?.message || 'Erreur lors du rafraîchissement de session.' });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Logout & Révocation de Session Serveur
+  // --------------------------------------------------------------------------
+  app.post('/api/v1/auth/logout', async (req: Request, res: Response) => {
+    const token = extractAccessTokenFromRequest(req);
+    const session = token ? await verifyAuthToken(token) : null;
+    const rawRefresh = extractRefreshTokenFromRequest(req);
+    const sid = session?.sid || (rawRefresh ? parseRefreshTokenSid(rawRefresh) : null);
+
+    if (sid) {
+      revokeSessionIdInMemory(sid, session?.exp);
+      if (currentDbConfig.connected) {
+        let db: DbAdapter | null = null;
+        try {
+          db = await openConnection(currentDbConfig);
+          const p = validatePrefix(currentDbConfig.prefix);
+          await db.query(
+            `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_session = ${ph(db.engine, 2)}`,
+            [new Date().toISOString(), sid]
+          );
+        } catch {
+          // ignore
+        } finally {
+          if (db) await db.end().catch(() => {});
+        }
+      }
+    }
+    clearAuthCookies(req, res);
+    res.json({ success: true, message: 'Session révoquée et cookies effacés.' });
+  });
+
+  // --------------------------------------------------------------------------
+  // Vérification Session Active
+  // --------------------------------------------------------------------------
   app.get('/api/v1/auth/session', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    const session = await verifyAuthToken(token);
+    const token = extractAccessTokenFromRequest(req);
+    const session = token ? await verifyAuthToken(token) : null;
     const subject = session?.sub ? `usr:${session.sub}` : await resolveCsrfSubject(req, res);
     const csrfToken = issueCsrfToken(subject);
 
@@ -349,22 +706,33 @@ export function registerAuthRoutes(app: Express) {
 
       let dbUser: Record<string, any> | null = null;
       if (session?.sub) {
-        const userRows = await db.query(
-          `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
-          [String(session.sub)]
-        );
-        const row = userRows[0];
-        if (row) {
-          dbUser = {
-            id: row.id_user,
-            name: row.name,
-            email: row.email,
-            role: row.role,
-            title: row.title || '',
-            phone: row.phone || '',
-            hasPasskey: Boolean(row.has_passkey),
-            has2FA: Boolean(row.has_totp_2fa),
-          };
+        let sessionRevoked = false;
+        if (session.sid) {
+          try {
+            const sRows = await db.query(
+              `SELECT revoked_at, expires_at FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_session = ${ph(db.engine, 1)} LIMIT 1`,
+              [session.sid]
+            );
+            const sr = sRows[0];
+            if (!sr || sr.revoked_at || Date.now() > Date.parse(String(sr.expires_at))) {
+              sessionRevoked = true;
+            }
+          } catch {
+            // table optional pre-migration
+          }
+        }
+        if (!sessionRevoked) {
+          const userRows = await db.query(
+            `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, locked_until FROM ${qId(
+              db.engine,
+              `${p}users`
+            )} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+            [String(session.sub)]
+          );
+          const row = userRows[0];
+          if (row && (!row.locked_until || Date.now() >= Date.parse(String(row.locked_until)))) {
+            dbUser = mapUserRowPublic(row);
+          }
         }
       }
 
@@ -374,6 +742,7 @@ export function registerAuthRoutes(app: Express) {
         dbConnected: true,
         hasUsers: true,
         user: dbUser,
+        token: dbUser && token ? token : undefined,
         csrfToken,
       });
     } catch {
@@ -387,16 +756,617 @@ export function registerAuthRoutes(app: Express) {
         csrfToken,
       });
     } finally {
-      if (db) {
-        try {
-          await db.end();
-        } catch {
-          // ignore
-        }
-      }
+      if (db) await db.end().catch(() => {});
     }
   });
 
+  // --------------------------------------------------------------------------
+  // Liste & Révocation des Sessions Actives
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/auth/sessions', requireDbAuthIfUsersExist, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      await ensureAllTables(db, p);
+      const rows =
+        actor.role === 'admin'
+          ? await db.query(
+              `SELECT s.*, u.name as user_name, u.email as user_email, u.role as user_role FROM ${qId(
+                db.engine,
+                `${p}auth_sessions`
+              )} s LEFT JOIN ${qId(db.engine, `${p}users`)} u ON u.id_user = s.id_user WHERE s.revoked_at IS NULL ORDER BY s.last_used_at DESC LIMIT 100`
+            )
+          : await db.query(
+              `SELECT * FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_user = ${ph(db.engine, 1)} AND revoked_at IS NULL ORDER BY last_used_at DESC LIMIT 50`,
+              [actor.sub]
+            );
+      res.json({
+        success: true,
+        sessions: rows.map((r: any) => ({
+          id: r.id_session,
+          userId: r.id_user,
+          userName: r.user_name || actor.email,
+          userEmail: r.user_email || actor.email,
+          ipAddress: r.ip_address || '',
+          userAgent: r.user_agent || '',
+          createdAt: r.created_at,
+          lastUsedAt: r.last_used_at,
+          expiresAt: r.expires_at,
+          isCurrent: r.id_session === actor.sid,
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.delete('/api/v1/auth/sessions/:id', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    const sessionId = String(req.params.id || '').trim();
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT id_session, id_user FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_session = ${ph(db.engine, 1)} LIMIT 1`,
+        [sessionId]
+      );
+      const target = rows[0];
+      if (!target) {
+        res.status(404).json({ success: false, message: 'Session introuvable.' });
+        return;
+      }
+      if (actor.role !== 'admin' && target.id_user !== actor.sub) {
+        res.status(403).json({ success: false, message: 'Vous ne pouvez révoquer que vos propres sessions.' });
+        return;
+      }
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_session = ${ph(db.engine, 2)}`,
+        [new Date().toISOString(), sessionId]
+      );
+      revokeSessionIdInMemory(sessionId);
+      logger.security('SECURITY', 'SESSION_REVOKED', `Session ${sessionId} révoquée par ${actor.email}`, {
+        actorId: actor.sub,
+        actorRole: actor.role,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, message: 'Session révoquée.' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // 2FA TOTP RFC 6238 + Codes de Secours
+  // --------------------------------------------------------------------------
+  app.post('/api/v1/auth/2fa/setup', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      await ensureAllTables(db, p);
+      const secretBase32 = generateTotpSecret();
+      const otpauthUri = buildOtpAuthUri({ secretBase32, email: actor.email, issuer: 'SAV.IO Atelier' });
+      const qrDataUrl = await QRCode.toDataURL(otpauthUri, { width: 220, margin: 1 });
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}users`)} SET totp_secret_enc = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+        [encryptDbField(secretBase32), actor.sub]
+      );
+      res.json({
+        success: true,
+        secret: secretBase32,
+        otpauthUri,
+        qrDataUrl,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/2fa/verify', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    const code = String(req.body?.code || '').trim();
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT totp_secret_enc, totp_last_step FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [actor.sub]
+      );
+      const row = rows[0];
+      if (!row?.totp_secret_enc) {
+        res.status(400).json({ success: false, message: "Initialisez d'abord l'enrôlement 2FA." });
+        return;
+      }
+      const secret = decryptDbField(String(row.totp_secret_enc));
+      const check = verifyTotpCode({ secretBase32: secret, code, lastAcceptedStep: Number(row.totp_last_step || 0) });
+      if (!check.valid) {
+        res.status(400).json({ success: false, message: 'Code à 6 chiffres invalide ou déjà utilisé.' });
+        return;
+      }
+      const { plainCodes, hashedCodes } = generateBackupCodes(8);
+      const trueVal = db.engine === 'postgresql' ? true : 1;
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}users`)} SET has_totp_2fa = ${ph(db.engine, 1)}, totp_backup_codes_json = ${ph(
+          db.engine,
+          2
+        )}, totp_last_step = ${ph(db.engine, 3)} WHERE id_user = ${ph(db.engine, 4)}`,
+        [trueVal, encryptDbField(JSON.stringify(hashedCodes)), check.step || 0, actor.sub]
+      );
+      logger.security('SECURITY', '2FA_ENABLED', `Double authentification TOTP activée par ${actor.email}`, {
+        actorId: actor.sub,
+        ip: extractClientIp(req),
+      });
+      res.json({
+        success: true,
+        backupCodes: plainCodes,
+        message: 'Double authentification 2FA activée. Conservez vos codes de secours en lieu sûr.',
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/2fa/disable', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    const { code, password } = stripPrototypePollution(req.body || {});
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT password_hash, totp_secret_enc FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [actor.sub]
+      );
+      const row = rows[0];
+      if (!row) {
+        res.status(404).json({ success: false, message: 'Utilisateur introuvable.' });
+        return;
+      }
+      const pwdOk = password ? await verifyPassword(String(password), String(row.password_hash || '')) : false;
+      const totpOk =
+        code && row.totp_secret_enc
+          ? verifyTotpCode({ secretBase32: decryptDbField(String(row.totp_secret_enc)), code: String(code) }).valid
+          : false;
+      if (!pwdOk && !totpOk) {
+        res.status(401).json({ success: false, message: 'Mot de passe ou code 2FA requis pour désactiver la 2FA.' });
+        return;
+      }
+      const falseVal = db.engine === 'postgresql' ? false : 0;
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}users`)} SET has_totp_2fa = ${ph(db.engine, 1)}, totp_secret_enc = NULL, totp_backup_codes_json = NULL WHERE id_user = ${ph(
+          db.engine,
+          2
+        )}`,
+        [falseVal, actor.sub]
+      );
+      logger.security('WARN', '2FA_DISABLED', `Double authentification désactivée pour ${actor.email}`, {
+        actorId: actor.sub,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, message: 'Double authentification désactivée.' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/2fa/challenge', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    const { challengeToken, code } = stripPrototypePollution(req.body || {});
+    const verifiedChallenge = verifyTwoFactorChallengeToken(String(challengeToken || ''));
+    if (!verifiedChallenge || !code) {
+      res.status(401).json({ success: false, message: 'Défi 2FA expiré ou code manquant.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [verifiedChallenge.userId]
+      );
+      const row = rows[0];
+      if (!row || !row.totp_secret_enc) {
+        res.status(401).json({ success: false, message: 'Configuration 2FA invalide.' });
+        return;
+      }
+
+      const secret = decryptDbField(String(row.totp_secret_enc));
+      const totpCheck = verifyTotpCode({
+        secretBase32: secret,
+        code: String(code),
+        lastAcceptedStep: Number(row.totp_last_step || 0),
+      });
+
+      let usedBackup = false;
+      if (!totpCheck.valid) {
+        const storedHashes: string[] = row.totp_backup_codes_json
+          ? JSON.parse(decryptDbField(String(row.totp_backup_codes_json)) || '[]')
+          : [];
+        const backupCheck = verifyBackupCode(String(code), Array.isArray(storedHashes) ? storedHashes : []);
+        if (!backupCheck.valid) {
+          logger.security('WARN', '2FA_CHALLENGE_FAILED', `Code 2FA incorrect pour ${row.email}`, {
+            actorId: row.id_user,
+            ip: extractClientIp(req),
+          });
+          res.status(401).json({ success: false, message: 'Code 2FA ou code de secours invalide.' });
+          return;
+        }
+        usedBackup = true;
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET totp_backup_codes_json = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+          [encryptDbField(JSON.stringify(backupCheck.remainingHashes)), row.id_user]
+        );
+      } else if (totpCheck.step) {
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET totp_last_step = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+          [totpCheck.step, row.id_user]
+        );
+      }
+
+      const user = mapUserRowPublic(row);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, user);
+      logger.info('LOGIN_2FA_SUCCESS', `Connexion 2FA réussie (${usedBackup ? 'code secours' : 'TOTP'}) pour ${user.email}`, {
+        actorId: user.id,
+        actorRole: user.role,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, user, token, csrfToken });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Magic Links (Connexion sans mot de passe par lien e-mail à usage unique)
+  // --------------------------------------------------------------------------
+  app.post('/api/v1/auth/magic-link/request', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    if (!currentDbConfig.connected) {
+      res.status(400).json({ success: false, message: 'Base de données non connectée.' });
+      return;
+    }
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) {
+      res.status(400).json({ success: false, message: 'Adresse e-mail requise.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      await ensureAllTables(db, p);
+
+      const uRows = await db.query(
+        `SELECT id_user, name, email, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE LOWER(email) = LOWER(${ph(db.engine, 1)}) LIMIT 1`,
+        [email]
+      );
+      const user = uRows[0];
+      if (user && (!user.locked_until || Date.now() >= Date.parse(String(user.locked_until)))) {
+        const rawToken = crypto.randomBytes(32).toString('base64url');
+        const tokenHash = hashSecretToken(rawToken);
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        const nowIso = new Date().toISOString();
+        await db.query(
+          `INSERT INTO ${qId(db.engine, `${p}auth_tokens`)} (id_token, id_user, purpose, token_hash, expires_at, used_at, created_ip, created_at)
+           VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, 'magic_login', ${ph(db.engine, 3)}, ${ph(db.engine, 4)}, NULL, ${ph(
+            db.engine,
+            5
+          )}, ${ph(db.engine, 6)})`,
+          [`tok_${crypto.randomBytes(10).toString('hex')}`, user.id_user, tokenHash, expiresAt, extractClientIp(req), nowIso]
+        );
+
+        const magicUrl = `${getAppBaseUrl(req)}/?magic_token=${encodeURIComponent(rawToken)}`;
+        await sendTransactionalEmail({
+          to: user.email,
+          subject: 'Votre lien de connexion sécurisé — SAV.IO',
+          text: `Bonjour ${user.name},\n\nUtilisez ce lien à usage unique (valide 15 minutes) pour vous connecter :\n${magicUrl}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.`,
+        });
+        logger.security('INFO', 'MAGIC_LINK_ISSUED', `Lien magique généré pour ${user.email}`, {
+          actorId: user.id_user,
+          ip: extractClientIp(req),
+        });
+      }
+
+      // Generic anti-enumeration response
+      res.json({
+        success: true,
+        message: 'Si ce compte existe et que la messagerie est configurée, un lien de connexion vient d’être envoyé.',
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/magic-link/verify', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    const rawToken = String(req.body?.token || '').trim();
+    if (!rawToken || rawToken.length < 20) {
+      res.status(400).json({ success: false, message: 'Lien magique invalide.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const tokenHash = hashSecretToken(rawToken);
+      const tRows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}auth_tokens`)} WHERE token_hash = ${ph(db.engine, 1)} AND purpose = 'magic_login' LIMIT 1`,
+        [tokenHash]
+      );
+      const tok = tRows[0];
+      if (!tok || tok.used_at || Date.now() > Date.parse(String(tok.expires_at))) {
+        res.status(401).json({ success: false, message: 'Lien magique expiré ou déjà utilisé.' });
+        return;
+      }
+
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}auth_tokens`)} SET used_at = ${ph(db.engine, 1)} WHERE id_token = ${ph(db.engine, 2)}`,
+        [new Date().toISOString(), tok.id_token]
+      );
+
+      const uRows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [tok.id_user]
+      );
+      const row = uRows[0];
+      if (!row) {
+        res.status(401).json({ success: false, message: 'Utilisateur introuvable.' });
+        return;
+      }
+
+      if (Boolean(row.has_totp_2fa) && Boolean(row.totp_secret_enc)) {
+        const challengeToken = issueTwoFactorChallengeToken({ userId: String(row.id_user), method: 'magic_link' });
+        res.json({ success: true, requires2FA: true, challengeToken });
+        return;
+      }
+
+      const user = mapUserRowPublic(row);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, user);
+      logger.info('MAGIC_LINK_LOGIN', `Connexion par lien magique réussie pour ${user.email}`, {
+        actorId: user.id,
+        actorRole: user.role,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, user, token, csrfToken });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Reset Mot de Passe + Lien One-Time Admin + Déverrouillage Compte
+  // --------------------------------------------------------------------------
+  app.post('/api/v1/auth/password-reset/request', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    if (!currentDbConfig.connected) {
+      res.status(400).json({ success: false, message: 'Base de données non connectée.' });
+      return;
+    }
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) {
+      res.status(400).json({ success: false, message: 'Adresse e-mail requise.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      await ensureAllTables(db, p);
+
+      const uRows = await db.query(
+        `SELECT id_user, name, email FROM ${qId(db.engine, `${p}users`)} WHERE LOWER(email) = LOWER(${ph(db.engine, 1)}) LIMIT 1`,
+        [email]
+      );
+      const user = uRows[0];
+      if (user) {
+        const rawToken = crypto.randomBytes(32).toString('base64url');
+        const tokenHash = hashSecretToken(rawToken);
+        const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+        const nowIso = new Date().toISOString();
+        await db.query(
+          `INSERT INTO ${qId(db.engine, `${p}auth_tokens`)} (id_token, id_user, purpose, token_hash, expires_at, used_at, created_ip, created_at)
+           VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, 'password_reset', ${ph(db.engine, 3)}, ${ph(db.engine, 4)}, NULL, ${ph(
+            db.engine,
+            5
+          )}, ${ph(db.engine, 6)})`,
+          [`rst_${crypto.randomBytes(10).toString('hex')}`, user.id_user, tokenHash, expiresAt, extractClientIp(req), nowIso]
+        );
+        const resetUrl = `${getAppBaseUrl(req)}/?reset_token=${encodeURIComponent(rawToken)}`;
+        await sendTransactionalEmail({
+          to: user.email,
+          subject: 'Réinitialisation de votre mot de passe — SAV.IO',
+          text: `Bonjour ${user.name},\n\nCliquez sur le lien ci-dessous (valide 20 minutes) pour définir un nouveau mot de passe :\n${resetUrl}\n\nSi vous n'êtes pas à l'origine de cette demande, contactez immédiatement votre administrateur.`,
+        });
+        logger.security('WARN', 'PASSWORD_RESET_REQUESTED', `Demande de réinitialisation de mot de passe pour ${user.email}`, {
+          actorId: user.id_user,
+          ip: extractClientIp(req),
+        });
+      }
+
+      res.json({
+        success: true,
+        message: 'Si cet e-mail correspond à un compte actif, un lien de réinitialisation a été envoyé.',
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/password-reset/confirm', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    const { token: rawToken, newPassword } = stripPrototypePollution(req.body || {});
+    if (!rawToken || !newPassword) {
+      res.status(400).json({ success: false, message: 'Jeton et nouveau mot de passe requis.' });
+      return;
+    }
+    const pwdCheck = validatePasswordStrength(String(newPassword));
+    if (!pwdCheck.valid) {
+      res.status(400).json({ success: false, message: pwdCheck.message });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const tokenHash = hashSecretToken(String(rawToken).trim());
+      const tRows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}auth_tokens`)} WHERE token_hash = ${ph(db.engine, 1)} AND purpose = 'password_reset' LIMIT 1`,
+        [tokenHash]
+      );
+      const tok = tRows[0];
+      if (!tok || tok.used_at || Date.now() > Date.parse(String(tok.expires_at))) {
+        res.status(401).json({ success: false, message: 'Lien de réinitialisation expiré ou déjà consommé.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newHash = await hashPassword(String(newPassword));
+      await db.beginTransaction();
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}auth_tokens`)} SET used_at = ${ph(db.engine, 1)} WHERE id_token = ${ph(db.engine, 2)}`,
+        [nowIso, tok.id_token]
+      );
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}users`)} SET password_hash = ${ph(db.engine, 1)}, password_updated_at = ${ph(
+          db.engine,
+          2
+        )}, failed_login_attempts = 0, locked_until = NULL WHERE id_user = ${ph(db.engine, 3)}`,
+        [newHash, nowIso, tok.id_user]
+      );
+      // Revoke all existing sessions for security after password change
+      await db.query(
+        `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_user = ${ph(
+          db.engine,
+          2
+        )} AND revoked_at IS NULL`,
+        [nowIso, tok.id_user]
+      );
+      await db.commit();
+
+      logger.security('SECURITY', 'PASSWORD_RESET_COMPLETED', `Mot de passe réinitialisé et sessions révoquées (${tok.id_user})`, {
+        actorId: tok.id_user,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, message: 'Mot de passe mis à jour avec succès. Connectez-vous maintenant.' });
+    } catch (err: any) {
+      if (db) await db.rollback().catch(() => {});
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post(
+    '/api/v1/auth/admin-reset-link',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const userId = String(req.body?.userId || '').trim();
+      if (!userId) {
+        res.status(400).json({ success: false, message: 'ID utilisateur requis.' });
+        return;
+      }
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        await ensureAllTables(db, p);
+        const uRows = await db.query(
+          `SELECT id_user, email FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+          [userId]
+        );
+        if (!uRows[0]) {
+          res.status(404).json({ success: false, message: 'Utilisateur introuvable.' });
+          return;
+        }
+        const rawToken = crypto.randomBytes(32).toString('base64url');
+        const tokenHash = hashSecretToken(rawToken);
+        const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+        const nowIso = new Date().toISOString();
+        await db.query(
+          `INSERT INTO ${qId(db.engine, `${p}auth_tokens`)} (id_token, id_user, purpose, token_hash, expires_at, used_at, created_ip, created_at)
+           VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, 'password_reset', ${ph(db.engine, 3)}, ${ph(db.engine, 4)}, NULL, ${ph(
+            db.engine,
+            5
+          )}, ${ph(db.engine, 6)})`,
+          [`rst_${crypto.randomBytes(10).toString('hex')}`, userId, tokenHash, expiresAt, extractClientIp(req), nowIso]
+        );
+        const resetUrl = `${getAppBaseUrl(req)}/?reset_token=${encodeURIComponent(rawToken)}`;
+        logger.security('SECURITY', 'ADMIN_RESET_LINK_CREATED', `Lien de réinitialisation généré par admin pour ${uRows[0].email}`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        res.json({ success: true, resetUrl, expiresAt });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: err.message });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/auth/unlock-account',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const userId = String(req.body?.userId || '').trim();
+      if (!userId) {
+        res.status(400).json({ success: false, message: 'Identifiant utilisateur requis.' });
+        return;
+      }
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET failed_login_attempts = 0, locked_until = NULL WHERE id_user = ${ph(db.engine, 1)}`,
+          [userId]
+        );
+        logger.security('SECURITY', 'ACCOUNT_UNLOCKED', `Compte ${userId} déverrouillé par ${actor.email}`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        res.json({ success: true, message: 'Compte déverrouillé avec succès.' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: err.message });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  // --------------------------------------------------------------------------
+  // Passkeys WebAuthn FIDO2
+  // --------------------------------------------------------------------------
   app.get('/api/v1/auth/passkey-challenge', authRateLimiter, (_req: Request, res: Response) => {
     const issued = issuePasskeyChallenge();
     res.json({ success: true, ...issued });
@@ -443,24 +1413,24 @@ export function registerAuthRoutes(app: Express) {
         db = await openConnection(currentDbConfig);
         const p = validatePrefix(currentDbConfig.prefix);
         const creds = await readStoredPasskeys(db, p);
-        const filtered = creds.filter((c) => c.credentialId !== String(credentialId));
-        filtered.push({
-          credentialId: String(credentialId),
-          userId: String(sessionUser?.sub || req.body?.userId || ''),
-          publicKeySpkiBase64: String(publicKeySpkiBase64),
-          rpId: String(rpId || req.hostname || 'localhost'),
-          createdAt: new Date().toISOString(),
-        });
-        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(filtered)));
         const registeredUserId = String(sessionUser?.sub || req.body?.userId || '');
         if (!registeredUserId) {
           res.status(401).json({ success: false, message: 'Session utilisateur requise pour enregistrer une Passkey.' });
           return;
         }
-        const passkeyFlag = db.engine === 'postgresql' ? 'TRUE' : '1';
+        const filtered = creds.filter((c) => c.credentialId !== String(credentialId));
+        filtered.push({
+          credentialId: String(credentialId),
+          userId: registeredUserId,
+          publicKeySpkiBase64: String(publicKeySpkiBase64),
+          rpId: String(rpId || req.hostname || 'localhost'),
+          createdAt: new Date().toISOString(),
+        });
+        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(filtered)));
+        const passkeyFlag = db.engine === 'postgresql' ? true : 1;
         await db.query(
-          `UPDATE ${qId(db.engine, `${p}users`)} SET has_passkey = ${passkeyFlag} WHERE id_user = ${ph(db.engine, 1)}`,
-          [registeredUserId]
+          `UPDATE ${qId(db.engine, `${p}users`)} SET has_passkey = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+          [passkeyFlag, registeredUserId]
         );
         logger.security('SECURITY', 'PASSKEY_REGISTERED', `Clé FIDO2 enregistrée pour ${sessionUser?.email || 'utilisateur'}`, {
           actorId: sessionUser?.sub,
@@ -471,13 +1441,7 @@ export function registerAuthRoutes(app: Express) {
       } catch (err: any) {
         res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
       } finally {
-        if (db) {
-          try {
-            await db.end();
-          } catch {
-            // ignore
-          }
-        }
+        if (db) await db.end().catch(() => {});
       }
     }
   );
@@ -515,10 +1479,6 @@ export function registerAuthRoutes(app: Express) {
       const creds = await readStoredPasskeys(db, p);
       const cred = creds.find((c) => c.credentialId === String(credentialId));
       if (!cred) {
-        logger.security('WARN', 'PASSKEY_UNKNOWN_CRED', 'Tentative Passkey avec identifiant inconnu', {
-          ip,
-          status: 'blocked',
-        });
         res.status(401).json({
           success: false,
           message: 'Aucune clé Passkey enregistrée sur ce serveur ne correspond à ce navigateur. Connectez-vous par mot de passe.',
@@ -536,7 +1496,6 @@ export function registerAuthRoutes(app: Express) {
         return;
       }
 
-      // Verify user present flag (bit 0) and RP ID hash
       if (authDataBuf.length < 37 || (authDataBuf[32] & 0x01) === 0) {
         res.status(401).json({ success: false, message: 'Validation matérielle FIDO2 incomplète.' });
         return;
@@ -566,7 +1525,7 @@ export function registerAuthRoutes(app: Express) {
 
       const trueCond = db.engine === 'postgresql' ? 'has_passkey = TRUE' : 'has_passkey = 1';
       const rows = await db.query(
-        `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} AND ${trueCond} LIMIT 1`,
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} AND ${trueCond} LIMIT 1`,
         [cred.userId]
       );
       const row = rows[0];
@@ -574,19 +1533,13 @@ export function registerAuthRoutes(app: Express) {
         res.status(401).json({ success: false, message: 'Compte utilisateur associé introuvable ou Passkey désactivée.' });
         return;
       }
+      if (row.locked_until && Date.now() < Date.parse(String(row.locked_until))) {
+        res.status(423).json({ success: false, code: 'ACCOUNT_LOCKED', message: 'Compte verrouillé temporairement.' });
+        return;
+      }
 
-      const user = {
-        id: row.id_user,
-        name: row.name,
-        email: row.email,
-        role: row.role,
-        title: row.title || '',
-        phone: row.phone || '',
-        hasPasskey: Boolean(row.has_passkey),
-        has2FA: Boolean(row.has_totp_2fa),
-      };
-      const token = await issueAuthToken(user);
-      const csrfToken = issueCsrfToken(`usr:${user.id}`);
+      const user = mapUserRowPublic(row);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, user);
       logger.info('PASSKEY_LOGIN_SUCCESS', `Connexion FIDO2 cryptographique réussie pour ${user.email}`, {
         actorId: user.id,
         actorRole: user.role,
@@ -596,13 +1549,581 @@ export function registerAuthRoutes(app: Express) {
     } catch (err: any) {
       res.status(401).json({ success: false, message: err?.message || 'Erreur de validation FIDO2.' });
     } finally {
-      if (db) {
-        try {
-          await db.end();
-        } catch {
-          // ignore
-        }
-      }
+      if (db) await db.end().catch(() => {});
     }
   });
+
+  // --------------------------------------------------------------------------
+  // SSO OIDC / OAuth2 (PKCE S256 + Validation SSRF)
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/auth/sso/status', (_req: Request, res: Response) => {
+    const cfg = loadOidcSsoConfig();
+    let issuerHost = '';
+    try {
+      issuerHost = cfg.issuer ? new URL(cfg.issuer).host : '';
+    } catch {
+      issuerHost = '';
+    }
+    res.json({
+      success: true,
+      enabled: cfg.enabled,
+      providerName: cfg.providerName,
+      issuerHost,
+    });
+  });
+
+  app.get('/api/v1/auth/sso/config', requireDbAuthIfUsersExist, requireRole(['admin']), (_req: Request, res: Response) => {
+    const cfg = loadOidcSsoConfig();
+    res.json({
+      success: true,
+      config: {
+        enabled: cfg.enabled,
+        providerName: cfg.providerName,
+        issuer: cfg.issuer,
+        clientId: cfg.clientId,
+        hasClientSecret: Boolean(cfg.clientSecret),
+        redirectUri: cfg.redirectUri,
+        scopes: cfg.scopes,
+      },
+    });
+  });
+
+  app.post(
+    '/api/v1/auth/sso/config',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const body = stripPrototypePollution(req.body || {});
+      const current = loadOidcSsoConfig();
+      const enabled = Boolean(body.enabled);
+      const issuer = String(body.issuer || '').trim().replace(/\/+$/, '');
+      const clientId = String(body.clientId || '').trim();
+      const clientSecret = typeof body.clientSecret === 'string' && body.clientSecret.trim() ? body.clientSecret.trim() : current.clientSecret;
+      const providerName = String(body.providerName || 'SSO OIDC').trim().slice(0, 64);
+      const redirectUri = String(body.redirectUri || '').trim();
+      const scopes = String(body.scopes || 'openid email profile').trim();
+
+      if (enabled) {
+        if (!issuer || !clientId) {
+          res.status(400).json({ success: false, message: 'URL Émetteur (Issuer) et Client ID obligatoires pour activer le SSO.' });
+          return;
+        }
+        try {
+          await assertSafeOutboundUrl(`${issuer}/.well-known/openid-configuration`, { allowHttp: false });
+        } catch (err: any) {
+          res.status(400).json({ success: false, message: err?.message || 'URL émetteur OIDC invalide ou refusée (HTTPS public requis).' });
+          return;
+        }
+      }
+
+      const saved = saveOidcSsoConfig({ enabled, providerName, issuer, clientId, clientSecret, redirectUri, scopes });
+      logger.security('SECURITY', 'SSO_CONFIG_UPDATED', `Configuration SSO OIDC ${enabled ? 'activée' : 'désactivée'} (${providerName})`, {
+        actorId: (req as any).sessionUser?.sub,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: saved, message: saved ? 'Configuration SSO OIDC enregistrée.' : 'Échec de sauvegarde SSO.' });
+    }
+  );
+
+  app.get('/api/v1/auth/sso/authorize', authRateLimiter, async (req: Request, res: Response) => {
+    const cfg = loadOidcSsoConfig();
+    if (!cfg.enabled || !cfg.issuer || !cfg.clientId) {
+      res.status(400).json({ success: false, message: 'SSO OIDC non configuré sur ce serveur.' });
+      return;
+    }
+
+    try {
+      const discoveryUrl = `${cfg.issuer}/.well-known/openid-configuration`;
+      const discResp = await safeFetchOutbound(discoveryUrl, { allowHttp: false, timeoutMs: 7000 });
+      if (!discResp.ok) {
+        res.status(502).json({ success: false, message: 'Impossible de joindre le fournisseur OIDC (.well-known).' });
+        return;
+      }
+      const doc: any = await discResp.json();
+      const authEndpoint = String(doc.authorization_endpoint || '');
+      await assertSafeOutboundUrl(authEndpoint, { allowHttp: false });
+
+      const now = Date.now();
+      for (const [k, v] of pendingOidcFlows.entries()) {
+        if (v.exp < now) pendingOidcFlows.delete(k);
+      }
+
+      const stateId = crypto.randomBytes(20).toString('base64url');
+      const codeVerifier = crypto.randomBytes(32).toString('base64url');
+      const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+      const nonce = crypto.randomBytes(16).toString('base64url');
+      const redirectAfter = sanitizeSafeRedirectUrl(req.query.redirect as string, req, '/');
+      pendingOidcFlows.set(stateId, { codeVerifier, nonce, redirectAfter, exp: now + 10 * 60 * 1000 });
+
+      const callbackUri = cfg.redirectUri || `${getAppBaseUrl(req)}/api/v1/auth/sso/callback`;
+      const targetUrl = new URL(authEndpoint);
+      targetUrl.searchParams.set('response_type', 'code');
+      targetUrl.searchParams.set('client_id', cfg.clientId);
+      targetUrl.searchParams.set('redirect_uri', callbackUri);
+      targetUrl.searchParams.set('scope', cfg.scopes || 'openid email profile');
+      targetUrl.searchParams.set('state', stateId);
+      targetUrl.searchParams.set('nonce', nonce);
+      targetUrl.searchParams.set('code_challenge', codeChallenge);
+      targetUrl.searchParams.set('code_challenge_method', 'S256');
+
+      res.redirect(302, targetUrl.toString());
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err?.message || 'Erreur initialisation SSO.' });
+    }
+  });
+
+  app.get('/api/v1/auth/sso/callback', authRateLimiter, async (req: Request, res: Response) => {
+    const code = String(req.query.code || '').trim();
+    const state = String(req.query.state || '').trim();
+    const flow = state ? pendingOidcFlows.get(state) : undefined;
+    if (state) pendingOidcFlows.delete(state);
+
+    if (!code || !flow || Date.now() > flow.exp) {
+      res.redirect(302, '/?sso_error=invalid_state');
+      return;
+    }
+
+    const cfg = loadOidcSsoConfig();
+    if (!cfg.enabled) {
+      res.redirect(302, '/?sso_error=sso_disabled');
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      const discResp = await safeFetchOutbound(`${cfg.issuer}/.well-known/openid-configuration`, { allowHttp: false });
+      const doc: any = await discResp.json();
+      const tokenEndpoint = String(doc.token_endpoint || '');
+      const callbackUri = cfg.redirectUri || `${getAppBaseUrl(req)}/api/v1/auth/sso/callback`;
+
+      const form = new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: callbackUri,
+        client_id: cfg.clientId,
+        code_verifier: flow.codeVerifier,
+      });
+      if (cfg.clientSecret) form.set('client_secret', cfg.clientSecret);
+
+      const tokResp = await safeFetchOutbound(tokenEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: form.toString(),
+        allowHttp: false,
+      });
+      if (!tokResp.ok) {
+        res.redirect(302, '/?sso_error=token_exchange_failed');
+        return;
+      }
+      const tokJson: any = await tokResp.json();
+
+      let ssoEmail = '';
+      let ssoSub = '';
+      if (tokJson.id_token && doc.jwks_uri) {
+        await assertSafeOutboundUrl(String(doc.jwks_uri), { allowHttp: false });
+        const JWKS = createRemoteJWKSet(new URL(String(doc.jwks_uri)));
+        const { payload } = await jwtVerify(String(tokJson.id_token), JWKS, {
+          issuer: cfg.issuer,
+          audience: cfg.clientId,
+        });
+        if (payload.nonce && payload.nonce !== flow.nonce) {
+          res.redirect(302, '/?sso_error=nonce_mismatch');
+          return;
+        }
+        ssoSub = String(payload.sub || '');
+        ssoEmail = String(payload.email || '').trim().toLowerCase();
+      } else if (tokJson.access_token && doc.userinfo_endpoint) {
+        const uiResp = await safeFetchOutbound(String(doc.userinfo_endpoint), {
+          headers: { Authorization: `Bearer ${tokJson.access_token}`, Accept: 'application/json' },
+          allowHttp: false,
+        });
+        const uiJson: any = await uiResp.json();
+        ssoSub = String(uiJson.sub || '');
+        ssoEmail = String(uiJson.email || '').trim().toLowerCase();
+      }
+
+      if (!ssoEmail) {
+        res.redirect(302, '/?sso_error=email_missing');
+        return;
+      }
+
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT id_user, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE sso_subject = ${ph(db.engine, 1)} OR LOWER(email) = LOWER(${ph(
+          db.engine,
+          2
+        )}) LIMIT 1`,
+        [ssoSub || '__none__', ssoEmail]
+      );
+      const matched = rows[0];
+      if (!matched) {
+        res.redirect(302, '/?sso_error=account_not_provisioned');
+        return;
+      }
+      if (matched.locked_until && Date.now() < Date.parse(String(matched.locked_until))) {
+        res.redirect(302, '/?sso_error=account_locked');
+        return;
+      }
+
+      if (ssoSub) {
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET sso_subject = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+          [ssoSub, matched.id_user]
+        );
+      }
+
+      const ssoCode = crypto.randomBytes(24).toString('base64url');
+      pendingSsoExchanges.set(ssoCode, { userId: String(matched.id_user), exp: Date.now() + 90 * 1000 });
+      const cleanDest = sanitizeSafeRedirectUrl(flow.redirectAfter, req, '/');
+      const sep = cleanDest.includes('?') ? '&' : '?';
+      res.redirect(302, `${cleanDest}${sep}sso_code=${encodeURIComponent(ssoCode)}`);
+    } catch {
+      res.redirect(302, '/?sso_error=sso_failed');
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post('/api/v1/auth/sso/exchange', authRateLimiter, requireCsrfToken, async (req: Request, res: Response) => {
+    const ssoCode = String(req.body?.code || '').trim();
+    const entry = ssoCode ? pendingSsoExchanges.get(ssoCode) : undefined;
+    if (ssoCode) pendingSsoExchanges.delete(ssoCode);
+    if (!entry || Date.now() > entry.exp) {
+      res.status(401).json({ success: false, message: 'Code SSO expiré ou invalide.' });
+      return;
+    }
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [entry.userId]
+      );
+      const row = rows[0];
+      if (!row) {
+        res.status(401).json({ success: false, message: 'Compte utilisateur SSO introuvable.' });
+        return;
+      }
+      const user = mapUserRowPublic(row);
+      const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, user);
+      logger.info('SSO_LOGIN_SUCCESS', `Connexion SSO OIDC réussie pour ${user.email}`, {
+        actorId: user.id,
+        actorRole: user.role,
+        ip: extractClientIp(req),
+      });
+      res.json({ success: true, user, token, csrfToken });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Clés API Scopées (Least Privilege, hachées SHA-256)
+  // --------------------------------------------------------------------------
+  app.get('/api/v1/auth/api-keys', requireDbAuthIfUsersExist, requireRole(['admin']), async (_req: Request, res: Response) => {
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      await ensureAllTables(db, p);
+      const rows = await db.query(
+        `SELECT k.id_key, k.name, k.key_prefix, k.id_user, k.role, k.scopes_json, k.last_used_at, k.expires_at, k.revoked_at, k.created_at, u.email as user_email
+         FROM ${qId(db.engine, `${p}api_keys`)} k LEFT JOIN ${qId(db.engine, `${p}users`)} u ON u.id_user = k.id_user
+         ORDER BY k.created_at DESC`
+      );
+      res.json({
+        success: true,
+        apiKeys: rows.map((r: any) => ({
+          id: r.id_key,
+          name: r.name,
+          keyPrefix: r.key_prefix,
+          userId: r.id_user,
+          userEmail: r.user_email || '',
+          role: r.role,
+          scopes: (() => {
+            try {
+              return JSON.parse(String(r.scopes_json || '[]'));
+            } catch {
+              return [];
+            }
+          })(),
+          lastUsedAt: r.last_used_at || null,
+          expiresAt: r.expires_at || null,
+          revokedAt: r.revoked_at || null,
+          createdAt: r.created_at,
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post(
+    '/api/v1/auth/api-keys',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const body = stripPrototypePollution(req.body || {});
+      const name = String(body.name || '').trim().slice(0, 120);
+      const role = ['admin', 'technician', 'receptionist'].includes(String(body.role)) ? String(body.role) : 'technician';
+      const allowedScopes = new Set([
+        'tickets:read',
+        'tickets:write',
+        'clients:read',
+        'clients:write',
+        'inventory:read',
+        'invoices:read',
+        '*',
+      ]);
+      const scopes = Array.isArray(body.scopes)
+        ? body.scopes.map((s: any) => String(s)).filter((s: string) => allowedScopes.has(s))
+        : ['tickets:read'];
+      const expiresInDays = Number(body.expiresInDays || 90);
+      const expiresAt =
+        Number.isFinite(expiresInDays) && expiresInDays > 0
+          ? new Date(Date.now() + Math.min(expiresInDays, 3650) * 86400 * 1000).toISOString()
+          : null;
+
+      if (!name) {
+        res.status(400).json({ success: false, message: 'Nom descriptif requis pour la clé API.' });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        await ensureAllTables(db, p);
+
+        const rawKey = `sk_savio_${crypto.randomBytes(24).toString('base64url')}`;
+        const keyPrefix = rawKey.slice(0, 16);
+        const keyHash = hashSecretToken(rawKey);
+        const idKey = `key_${crypto.randomBytes(8).toString('hex')}`;
+        const nowIso = new Date().toISOString();
+
+        await db.query(
+          `INSERT INTO ${qId(db.engine, `${p}api_keys`)} (id_key, name, key_prefix, key_hash, id_user, role, scopes_json, last_used_at, expires_at, revoked_at, created_at)
+           VALUES (${ph(db.engine, 1)}, ${ph(db.engine, 2)}, ${ph(db.engine, 3)}, ${ph(db.engine, 4)}, ${ph(db.engine, 5)}, ${ph(
+            db.engine,
+            6
+          )}, ${ph(db.engine, 7)}, NULL, ${ph(db.engine, 8)}, NULL, ${ph(db.engine, 9)})`,
+          [idKey, name, keyPrefix, keyHash, actor.sub, role, JSON.stringify(scopes), expiresAt, nowIso]
+        );
+
+        logger.security('SECURITY', 'API_KEY_CREATED', `Clé API '${name}' (${scopes.join(', ')}) créée par ${actor.email}`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        res.json({
+          success: true,
+          apiKey: { id: idKey, name, keyPrefix, role, scopes, expiresAt, createdAt: nowIso },
+          rawSecretOnce: rawKey,
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: err.message });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  app.delete(
+    '/api/v1/auth/api-keys/:id',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const idKey = String(req.params.id || '').trim();
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}api_keys`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_key = ${ph(db.engine, 2)}`,
+          [new Date().toISOString(), idKey]
+        );
+        logger.security('SECURITY', 'API_KEY_REVOKED', `Clé API ${idKey} révoquée par ${actor.email}`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        res.json({ success: true, message: 'Clé API révoquée.' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: err.message });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  // --------------------------------------------------------------------------
+  // Gestion sécurisée des utilisateurs (RBAC strict + Mass Assignment Block)
+  // --------------------------------------------------------------------------
+  app.patch('/api/v1/auth/me', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor;
+    const allowed = pickAllowedFields<Record<string, any>>(stripPrototypePollution(req.body || {}), [
+      'name',
+      'title',
+      'phone',
+      'password',
+      'currentPassword',
+    ]);
+
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const rows = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [actor.sub]
+      );
+      const existing = rows[0];
+      if (!existing) {
+        res.status(404).json({ success: false, message: 'Profil introuvable.' });
+        return;
+      }
+
+      let nextPasswordHash: string | null = null;
+      if (allowed.password) {
+        if (!allowed.currentPassword || !(await verifyPassword(String(allowed.currentPassword), String(existing.password_hash || '')))) {
+          res.status(401).json({ success: false, message: 'Mot de passe actuel incorrect.' });
+          return;
+        }
+        const check = validatePasswordStrength(String(allowed.password));
+        if (!check.valid) {
+          res.status(400).json({ success: false, message: check.message });
+          return;
+        }
+        nextPasswordHash = await hashPassword(String(allowed.password));
+      }
+
+      await upsertUserRecord(db, p, {
+        id: existing.id_user,
+        name: allowed.name ? String(allowed.name).slice(0, 128) : existing.name,
+        email: existing.email,
+        passwordHash: nextPasswordHash,
+        role: existing.role, // Never allow self-escalation of role
+        title: allowed.title !== undefined ? String(allowed.title).slice(0, 128) : existing.title,
+        phone: allowed.phone !== undefined ? String(allowed.phone).slice(0, 64) : existing.phone,
+        hasPasskey: Boolean(existing.has_passkey),
+        has2FA: Boolean(existing.has_totp_2fa),
+        createdAt: existing.created_at || new Date().toISOString(),
+      });
+
+      const refreshed = await db.query(
+        `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        [actor.sub]
+      );
+      res.json({ success: true, user: mapUserRowPublic(refreshed[0]) });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    } finally {
+      if (db) await db.end().catch(() => {});
+    }
+  });
+
+  app.post(
+    '/api/v1/auth/users',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const body = pickAllowedFields<Record<string, any>>(stripPrototypePollution(req.body || {}), [
+        'id',
+        'name',
+        'email',
+        'password',
+        'role',
+        'title',
+        'phone',
+      ]);
+      const email = String(body.email || '').trim().toLowerCase();
+      const name = String(body.name || '').trim();
+      const role = ['admin', 'technician', 'receptionist'].includes(String(body.role)) ? String(body.role) : 'technician';
+      if (!email || !name || !body.password) {
+        res.status(400).json({ success: false, message: 'Nom, email et mot de passe requis.' });
+        return;
+      }
+      const pwdCheck = validatePasswordStrength(String(body.password));
+      if (!pwdCheck.valid) {
+        res.status(400).json({ success: false, message: pwdCheck.message });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        const id = body.id ? String(body.id).slice(0, 64) : `usr_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+        const createdAt = new Date().toISOString();
+        await upsertUserRecord(db, p, {
+          id,
+          name: name.slice(0, 128),
+          email: email.slice(0, 128),
+          passwordHash: await hashPassword(String(body.password)),
+          role,
+          title: body.title ? String(body.title).slice(0, 128) : null,
+          phone: body.phone ? String(body.phone).slice(0, 64) : null,
+          hasPasskey: false,
+          has2FA: false,
+          createdAt,
+        });
+        logger.security('SECURITY', 'USER_CREATED', `Compte créé par admin (${email}, rôle ${role})`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        const rows = await db.query(
+          `SELECT * FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+          [id]
+        );
+        res.json({ success: true, user: mapUserRowPublic(rows[0]) });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  app.delete(
+    '/api/v1/auth/users/:id',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor;
+      const targetId = String(req.params.id || '').trim();
+      if (!targetId || targetId === actor.sub) {
+        res.status(400).json({ success: false, message: 'Impossible de supprimer votre propre compte actif.' });
+        return;
+      }
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        await db.query(`DELETE FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_user = ${ph(db.engine, 1)}`, [targetId]).catch(() => {});
+        await db.query(`DELETE FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)}`, [targetId]);
+        logger.security('WARN', 'USER_DELETED', `Utilisateur ${targetId} supprimé par ${actor.email}`, {
+          actorId: actor.sub,
+          ip: extractClientIp(req),
+        });
+        res.json({ success: true });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: err.message });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
 }

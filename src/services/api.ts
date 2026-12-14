@@ -4251,7 +4251,7 @@ ${taxSummaryXml}
 
   // --- Authentication ---
   isAuthenticated(): boolean {
-    return Boolean(this.authenticated && this.authToken && this.dbConfig?.isConnected);
+    return Boolean(this.authenticated && this.dbConfig?.isConnected);
   }
 
   setAuthenticated(val: boolean) {
@@ -4263,6 +4263,27 @@ ${taxSummaryXml}
     }
   }
 
+  private async finalizeAuthenticatedSession(
+    data: { user: User; token?: string; csrfToken?: string },
+    auditAction: string,
+    auditDetails: string
+  ): Promise<User> {
+    this.authToken = data.token ? String(data.token) : null;
+    httpClient.setAuthToken(this.authToken);
+    if (data.csrfToken) {
+      httpClient.setCsrfToken(String(data.csrfToken));
+    }
+    this.currentUser = data.user;
+    this.authenticated = true;
+    try {
+      await this.pullFromDatabase({ mergePending: false });
+    } catch {
+      // non-fatal pull error on login
+    }
+    this.logAudit(auditAction, 'rgpd', data.user.id, auditDetails);
+    return data.user;
+  }
+
   async verifyServerSession(): Promise<{
     authenticated: boolean;
     authRequired: boolean;
@@ -4270,7 +4291,7 @@ ${taxSummaryXml}
     hasUsers: boolean;
   }> {
     try {
-      const resp = await httpClient.request('/api/v1/auth/session');
+      const resp = await httpClient.request('/api/v1/auth/session', { skipAuth: false });
       if (!resp.ok) {
         this.setAuthenticated(false);
         return { authenticated: false, authRequired: false, dbConnected: false, hasUsers: false };
@@ -4293,6 +4314,19 @@ ${taxSummaryXml}
         return { authenticated: false, authRequired: false, dbConnected, hasUsers };
       }
       if (!data.authenticated || !data.user) {
+        // Attempt silent HttpOnly refresh token rotation before falling back to LoginScreen
+        const refreshed = await httpClient.refreshAccessToken();
+        if (refreshed?.token && refreshed?.user) {
+          this.authToken = refreshed.token;
+          this.currentUser = refreshed.user;
+          this.authenticated = true;
+          return {
+            authenticated: true,
+            authRequired: true,
+            dbConnected,
+            hasUsers,
+          };
+        }
         this.setAuthenticated(false);
         return {
           authenticated: false,
@@ -4300,6 +4334,10 @@ ${taxSummaryXml}
           dbConnected,
           hasUsers,
         };
+      }
+      if (data.token) {
+        this.authToken = String(data.token);
+        httpClient.setAuthToken(this.authToken);
       }
       this.currentUser = data.user;
       this.authenticated = true;
@@ -4315,7 +4353,17 @@ ${taxSummaryXml}
     }
   }
 
-  async loginAsync(email: string, password: string): Promise<{ success: boolean; user?: User; message?: string }> {
+  async loginAsync(
+    email: string,
+    password: string
+  ): Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    challengeToken?: string;
+    emailMasked?: string;
+    user?: User;
+    message?: string;
+  }> {
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
       return { success: false, message: 'Veuillez saisir votre email et votre mot de passe.' };
@@ -4345,23 +4393,156 @@ ${taxSummaryXml}
         };
       }
       if (!resp.ok || !data.success) {
-        await this.refreshServerDatabaseStatus();
+        if (resp.status !== 423) {
+          await this.refreshServerDatabaseStatus();
+        }
         return { success: false, message: data.message || 'Email ou mot de passe incorrect.' };
       }
-      this.authToken = data.token || null;
-      httpClient.setAuthToken(this.authToken);
-      if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
-      this.currentUser = data.user;
-      this.authenticated = true;
-      try {
-        await this.pullFromDatabase({ mergePending: false });
-      } catch {
-        // non-fatal pull error on login
+      if (data.requires2FA && data.challengeToken) {
+        return {
+          success: true,
+          requires2FA: true,
+          challengeToken: String(data.challengeToken),
+          emailMasked: data.emailMasked ? String(data.emailMasked) : undefined,
+        };
       }
-      this.logAudit('CONNEXION_UTILISATEUR', 'rgpd', data.user.id, `Connexion base de données réussie pour ${data.user.name}`);
+      await this.finalizeAuthenticatedSession(
+        data,
+        'CONNEXION_UTILISATEUR',
+        `Connexion base de données réussie pour ${data.user.name}`
+      );
       return { success: true, user: data.user };
     } catch (err: any) {
       return { success: false, message: err.message || "Erreur réseau lors de l'authentification." };
+    }
+  }
+
+  async complete2FALoginAsync(
+    challengeToken: string,
+    code: string
+  ): Promise<{ success: boolean; user?: User; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/2fa/challenge', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ challengeToken, code: code.trim() }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success || !data?.user) {
+        return { success: false, message: data?.message || 'Code 2FA ou code de secours invalide.' };
+      }
+      await this.finalizeAuthenticatedSession(
+        data,
+        'CONNEXION_2FA_UTILISATEUR',
+        `Connexion 2FA réussie pour ${data.user.name}`
+      );
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la validation 2FA.' };
+    }
+  }
+
+  async requestMagicLinkAsync(email: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/magic-link/request', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Impossible d’envoyer le lien magique.' };
+      }
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau.' };
+    }
+  }
+
+  async verifyMagicLinkAsync(token: string): Promise<{
+    success: boolean;
+    requires2FA?: boolean;
+    challengeToken?: string;
+    user?: User;
+    message?: string;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/magic-link/verify', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ token }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Lien magique expiré ou invalide.' };
+      }
+      if (data.requires2FA && data.challengeToken) {
+        return { success: true, requires2FA: true, challengeToken: String(data.challengeToken) };
+      }
+      await this.finalizeAuthenticatedSession(
+        data,
+        'CONNEXION_MAGIC_LINK',
+        `Connexion par lien magique réussie pour ${data.user.name}`
+      );
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau lors de la vérification.' };
+    }
+  }
+
+  async requestPasswordResetAsync(email: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/password-reset/request', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Impossible de traiter la demande.' };
+      }
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau.' };
+    }
+  }
+
+  async confirmPasswordResetAsync(token: string, newPassword: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/password-reset/confirm', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ token, newPassword }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Lien expiré ou mot de passe non conforme.' };
+      }
+      return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau.' };
+    }
+  }
+
+  async exchangeSsoCodeAsync(code: string): Promise<{ success: boolean; user?: User; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/auth/sso/exchange', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ code }),
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok || !data?.success || !data?.user) {
+        return { success: false, message: data?.message || 'Code SSO OIDC expiré ou refusé.' };
+      }
+      await this.finalizeAuthenticatedSession(
+        data,
+        'CONNEXION_SSO_OIDC',
+        `Connexion SSO OIDC réussie pour ${data.user.name}`
+      );
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur échange SSO.' };
     }
   }
 
@@ -4438,17 +4619,11 @@ ${taxSummaryXml}
           message: data?.message || `Échec de l'authentification Passkey FIDO2 (HTTP ${resp.status}).`,
         };
       }
-      this.authToken = data.token || null;
-      httpClient.setAuthToken(this.authToken);
-      if (data.csrfToken) httpClient.setCsrfToken(String(data.csrfToken));
-      this.currentUser = data.user;
-      this.authenticated = true;
-      try {
-        await this.pullFromDatabase({ mergePending: false });
-      } catch {
-        // non-fatal
-      }
-      this.logAudit('CONNEXION_PASSEKEY_FIDO2', 'rgpd', data.user.id, `Authentification Passkey FIDO2 réussie pour ${data.user.name}`);
+      await this.finalizeAuthenticatedSession(
+        data,
+        'CONNEXION_PASSEKEY_FIDO2',
+        `Authentification Passkey FIDO2 réussie pour ${data.user.name}`
+      );
       return { success: true, user: data.user };
     } catch (err: any) {
       return {
@@ -4469,6 +4644,7 @@ ${taxSummaryXml}
     if (this.currentUser?.id) {
       this.logAudit('DECONNEXION_UTILISATEUR', 'rgpd', this.currentUser.id, `Déconnexion de session pour ${this.currentUser.name}`);
     }
+    httpClient.request('/api/v1/auth/logout', { method: 'POST', skipCsrf: true }).catch(() => {});
     this.authenticated = false;
     this.authToken = null;
     this.currentUser = { ...EMPTY_GUEST_USER };
@@ -4492,6 +4668,62 @@ ${taxSummaryXml}
     this.save(STORAGE_KEYS.CURRENT_USER, latest);
     this.logAudit('CHANGEMENT_UTILISATEUR', 'rgpd', latest.id, `Session active basculée sur : ${latest.name} (${latest.role})`);
     return this.currentUser;
+  }
+
+  async updateMyProfileAsync(payload: {
+    name?: string;
+    title?: string;
+    phone?: string;
+    currentPassword?: string;
+    password?: string;
+  }): Promise<User> {
+    const res = await httpClient.json<{ success: boolean; user: User }>('/api/v1/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    const updated = res.user;
+    this.currentUser = { ...this.currentUser, ...updated };
+    const idx = this.users.findIndex((u) => u.id === updated.id);
+    if (idx !== -1) {
+      const next = [...this.users];
+      next[idx] = { ...next[idx], ...updated };
+      this.users = next;
+    }
+    return this.currentUser;
+  }
+
+  async createUserAsync(userData: {
+    name: string;
+    email: string;
+    password: string;
+    role: User['role'];
+    title?: string;
+    phone?: string;
+  }): Promise<User> {
+    const res = await httpClient.json<{ success: boolean; user: User }>('/api/v1/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    });
+    const created = res.user;
+    this.users = [...this.users.filter((u) => u.id !== created.id), created];
+    this.logAudit(
+      'CREATION_UTILISATEUR',
+      'rgpd',
+      created.id,
+      `Nouvel utilisateur créé par Admin : ${created.name} (${created.email}, rôle: ${created.role})`
+    );
+    return created;
+  }
+
+  async deleteUserAsync(id: string): Promise<boolean> {
+    if (this.currentUser.id === id) {
+      throw new Error('Impossible de supprimer votre propre compte actuellement connecté.');
+    }
+    const target = this.users.find((u) => u.id === id);
+    await httpClient.json(`/api/v1/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    this.users = this.users.filter((u) => u.id !== id);
+    this.logAudit('SUPPRESSION_UTILISATEUR', 'rgpd', id, `Compte utilisateur supprimé : ${target ? target.name : id}`);
+    return true;
   }
 
   createUser(userData: Omit<User, 'id'>): User {
@@ -5223,9 +5455,10 @@ ${taxSummaryXml}
         if (!loginResp.ok || !loginData?.success || !loginData?.token) {
           return {
             ok: false,
-            message:
-              loginData?.message ||
-              'Cette base de données contient déjà un compte administrateur. Saisissez son e-mail et son mot de passe actuels.',
+            message: loginData?.requires2FA
+              ? 'La double authentification (2FA) est activée sur ce compte administrateur : reconnectez d’abord l’instance ou désactivez la 2FA.'
+              : loginData?.message ||
+                'Cette base de données contient déjà un compte administrateur. Saisissez son e-mail et son mot de passe actuels.',
           };
         }
         if (loginData.user?.role !== 'admin') {

@@ -54,6 +54,25 @@ function cloneElementForPrint(source: HTMLElement): HTMLElement {
   // Remove interactive / non-print elements inside the cloned document
   clone.querySelectorAll('.print\\:hidden').forEach((el) => el.remove());
 
+  // Strip active script/embedded content and inline event handlers to eliminate DOM XSS
+  clone.querySelectorAll('script, iframe, object, embed, base, meta, form').forEach((el) => el.remove());
+  clone.querySelectorAll('*').forEach((el) => {
+    Array.from(el.attributes).forEach((attr) => {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim().toLowerCase();
+      if (name.startsWith('on')) {
+        el.removeAttribute(attr.name);
+        return;
+      }
+      if (
+        ['href', 'src', 'xlink:href', 'action', 'formaction'].includes(name) &&
+        (val.startsWith('javascript:') || val.startsWith('vbscript:') || val.startsWith('data:text/html'))
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    });
+  });
+
   return clone;
 }
 
@@ -144,6 +163,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
     try {
       const iframe = document.createElement('iframe');
       iframe.setAttribute('aria-hidden', 'true');
+      iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
       iframe.style.position = 'fixed';
       iframe.style.left = '-10000px';
       iframe.style.top = '0';
@@ -215,7 +235,7 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
               img {
                 max-width: 100%;
               }
-              ${options.extraCss || ''}
+              ${(options.extraCss || '').replace(/</g, '\\3C ')}
             </style>
           </head>
           <body>

@@ -8,6 +8,8 @@ import fs from 'fs';
 import { Express, Request, Response } from 'express';
 import { ENV_FILE_PATH, ROOT_DIR, validatePrefix } from '../config/constants';
 import {
+  AuthenticatedActor,
+  canActorAccessTicket,
   currentDbConfig,
   DbAdapter,
   deleteEnvDbFile,
@@ -24,21 +26,29 @@ import {
   ph,
   pullFullStateFromDb,
   qId,
+  redactClientForActor,
+  redactFullStateForActor,
+  redactTicketForActor,
   requireAuthIfDbUsersExistOptional,
   requireDbAuthIfUsersExist,
   requireRole,
+  requireScope,
   resolveDbParams,
   sanitizePublicDbStatus,
   setCurrentDbConfig,
+  setPendingInstallEnvCommit,
   SqlDialect,
   syncFullStateToDb,
   testDatabaseConnection,
   upsertClientRecord,
   upsertInvoiceRecord,
+  validateClientDto,
+  validateInvoiceDto,
 } from '../classes/DatabaseManager';
 import { cacheManager } from '../classes/CacheManager';
 import { logger } from '../classes/Logger';
 import {
+  extractAccessTokenFromRequest,
   extractClientIp,
   hasInstallLockFile,
   isInstallLocked,
@@ -68,8 +78,7 @@ function blockIfInstallLocked(req: Request, res: Response): boolean {
 
 export function registerDatabaseRoutes(app: Express) {
   app.get('/api/v1/database/status', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    const token = extractAccessTokenFromRequest(req);
     const caller = token ? await verifyAuthToken(token) : null;
     const isAdminCaller = Boolean(caller && caller.role === 'admin');
 
@@ -222,7 +231,9 @@ export function registerDatabaseRoutes(app: Express) {
       });
       const shouldDeferEnv =
         Boolean(req.body?.deferEnvPersist) && !fs.existsSync(ENV_FILE_PATH) && !isInstallLocked();
-      if (!shouldDeferEnv) {
+      if (shouldDeferEnv) {
+        setPendingInstallEnvCommit(true);
+      } else {
         persistDbConfigToEnvFile(currentDbConfig);
       }
 
@@ -286,6 +297,7 @@ export function registerDatabaseRoutes(app: Express) {
         ssl: undefined,
         connected: false,
       });
+      setPendingInstallEnvCommit(false);
       deleteEnvDbFile();
       cacheManager.clearAll();
       logger.sql('INFO', 'DB_DISCONNECT', 'Déconnexion manuelle de la base de données.');
@@ -343,6 +355,7 @@ export function registerDatabaseRoutes(app: Express) {
         });
         return;
       }
+      setPendingInstallEnvCommit(false);
       setCurrentDbConfig({
         engine: 'postgresql',
         host: '',
@@ -482,6 +495,7 @@ export function registerDatabaseRoutes(app: Express) {
   app.get(
     '/api/v1/database/pull',
     requireDbAuthIfUsersExist,
+    requireScope('tickets:read'),
     requireRole(['admin', 'technician', 'receptionist']),
     async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
@@ -489,11 +503,13 @@ export function registerDatabaseRoutes(app: Express) {
       return;
     }
 
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
     let db: DbAdapter | null = null;
     try {
       db = await openConnection(currentDbConfig);
       await ensureAllTables(db, currentDbConfig.prefix);
-      const data = await pullFullStateFromDb(db, currentDbConfig.prefix);
+      const rawData = await pullFullStateFromDb(db, currentDbConfig.prefix);
+      const data = redactFullStateForActor(actor, rawData);
       const payload = {
         success: true,
         data,
@@ -517,14 +533,16 @@ export function registerDatabaseRoutes(app: Express) {
   app.post(
     '/api/v1/database/sync',
     requireDbAuthIfUsersExist,
+    requireScope('tickets:write'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
     let db: DbAdapter | null = null;
     try {
       db = await openConnection(currentDbConfig);
       await ensureAllTables(db, currentDbConfig.prefix);
-      await syncFullStateToDb(db, currentDbConfig.prefix, req.body || {});
+      await syncFullStateToDb(db, currentDbConfig.prefix, req.body || {}, actor);
       const tableCounts = await getDbTableCounts(db, currentDbConfig.prefix);
       cacheManager.invalidateNamespace('sql_lists');
       cacheManager.invalidateNamespace('sql_status');
@@ -548,18 +566,19 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  // Paginated SQL Query Endpoints (with server-side /var/cache/ + ETag)
-  app.get('/api/v1/tickets', requireDbAuthIfUsersExist, async (req: Request, res: Response) => {
+  // Paginated SQL Query Endpoints (with role/RLS-scoped /var/cache/ + ETag)
+  app.get('/api/v1/tickets', requireDbAuthIfUsersExist, requireScope('tickets:read'), async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
       res.status(503).json({ success: false, code: 'NO_DB', message: 'Base SQL non connectée.' });
       return;
     }
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(100, Math.max(5, Number(req.query.limit || 25)));
     const status = String(req.query.status || 'all').trim();
     const urgency = String(req.query.urgency || 'all').trim();
     const search = String(req.query.search || '').trim();
-    const cacheKey = `tickets:p${page}:l${limit}:s${status}:u${urgency}:q${search.toLowerCase()}`;
+    const cacheKey = `tickets:r${actor?.role || 'anon'}:u${actor?.role === 'technician' ? actor.sub : 'all'}:p${page}:l${limit}:s${status}:u${urgency}:q${search.toLowerCase()}`;
 
     const cached = cacheManager.get<any>('sql_lists', cacheKey);
     if (cached) {
@@ -584,6 +603,13 @@ export function registerDatabaseRoutes(app: Express) {
         params.push(val);
         return ph(db!.engine, params.length);
       };
+
+      if (actor?.role === 'technician') {
+        const techPh = pushParam(actor.sub);
+        clauses.push(
+          `(${qId(db.engine, 'assigned_technician_id')} IS NULL OR ${qId(db.engine, 'assigned_technician_id')} = ${techPh})`
+        );
+      }
 
       if (status !== 'all') clauses.push(`${qId(db.engine, 'status')} = ${pushParam(status)}`);
       if (urgency !== 'all') clauses.push(`${qId(db.engine, 'urgency')} = ${pushParam(urgency)}`);
@@ -610,7 +636,7 @@ export function registerDatabaseRoutes(app: Express) {
 
       const payload = {
         success: true,
-        items: rows.map((r) => mapTicketRow(r)),
+        items: rows.map((r) => redactTicketForActor(actor, mapTicketRow(r))),
         total,
         page,
         limit,
@@ -633,16 +659,17 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/clients', requireDbAuthIfUsersExist, async (req: Request, res: Response) => {
+  app.get('/api/v1/clients', requireDbAuthIfUsersExist, requireScope('clients:read'), async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
       res.status(503).json({ success: false, code: 'NO_DB', message: 'Base SQL non connectée.' });
       return;
     }
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(100, Math.max(5, Number(req.query.limit || 25)));
     const archivedFilter = String(req.query.status || 'active').trim();
     const search = String(req.query.search || '').trim();
-    const cacheKey = `clients:p${page}:l${limit}:s${archivedFilter}:q${search.toLowerCase()}`;
+    const cacheKey = `clients:r${actor?.role || 'anon'}:p${page}:l${limit}:s${archivedFilter}:q${search.toLowerCase()}`;
 
     const cached = cacheManager.get<any>('sql_lists', cacheKey);
     if (cached) {
@@ -698,7 +725,7 @@ export function registerDatabaseRoutes(app: Express) {
 
       const payload = {
         success: true,
-        items: rows.map(mapClientRow),
+        items: rows.map((r) => redactClientForActor(actor, mapClientRow(r))),
         total,
         page,
         limit,
@@ -721,7 +748,7 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/inventory', requireDbAuthIfUsersExist, async (req: Request, res: Response) => {
+  app.get('/api/v1/inventory', requireDbAuthIfUsersExist, requireScope('inventory:read'), async (req: Request, res: Response) => {
     if (!currentDbConfig.connected) {
       res.status(503).json({ success: false, code: 'NO_DB', message: 'Base SQL non connectée.' });
       return;
@@ -809,14 +836,16 @@ export function registerDatabaseRoutes(app: Express) {
   app.post(
     '/api/v1/clients',
     requireDbAuthIfUsersExist,
+    requireScope('clients:write'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
-    const client = req.body?.client || req.body;
-    if (!client?.id) {
-      res.status(400).json({ success: false, message: 'ID client manquant.' });
+    const validation = validateClientDto(req.body?.client || req.body);
+    if (!validation.valid || !validation.sanitized) {
+      res.status(400).json({ success: false, message: validation.message || 'Données client invalides.' });
       return;
     }
+    const client = validation.sanitized;
     let db: DbAdapter | null = null;
     try {
       db = await openConnection(currentDbConfig);
@@ -875,20 +904,59 @@ export function registerDatabaseRoutes(app: Express) {
   app.post(
     '/api/v1/invoices',
     requireDbAuthIfUsersExist,
+    requireScope('tickets:write'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
-    const invoice = req.body?.invoice || req.body;
-    const ticket = req.body?.ticket;
-    if (!invoice?.id) {
-      res.status(400).json({ success: false, message: 'ID facture manquant.' });
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+    const invCheck = validateInvoiceDto(req.body?.invoice || req.body);
+    if (!invCheck.valid || !invCheck.sanitized) {
+      res.status(400).json({ success: false, message: invCheck.message || 'Données facture invalides.' });
       return;
     }
+    let invoice = invCheck.sanitized;
+    const rawTicket = req.body?.ticket;
+    const ticketId = String(rawTicket?.id || invoice.ticketId || '').trim();
     let db: DbAdapter | null = null;
     try {
       db = await openConnection(currentDbConfig);
       await ensureAllTables(db, currentDbConfig.prefix);
-      await upsertInvoiceRecord(db, currentDbConfig.prefix, invoice, ticket);
+      const p = validatePrefix(currentDbConfig.prefix);
+
+      if (ticketId) {
+        const tRows = await db.query(
+          `SELECT ${qId(db.engine, 'assigned_technician_id')} FROM ${qId(db.engine, `${p}tickets`)} WHERE ${qId(db.engine, 'id_ticket')} = ${ph(db.engine, 1)} LIMIT 1`,
+          [ticketId]
+        );
+        if (tRows[0] && !canActorAccessTicket(actor, { assignedTechnicianId: tRows[0].assigned_technician_id })) {
+          res.status(403).json({ success: false, code: 'FORBIDDEN_ROW', message: 'Accès interdit à ce dossier.' });
+          return;
+        }
+      }
+
+      if (actor && actor.role !== 'admin') {
+        const invRows = await db.query(
+          `SELECT ${qId(db.engine, 'invoice_number')}, ${qId(db.engine, 'payload_json')} FROM ${qId(db.engine, `${p}invoices`)} WHERE ${qId(db.engine, 'id_invoice')} = ${ph(db.engine, 1)} LIMIT 1`,
+          [invoice.id]
+        );
+        if (invRows[0]) {
+          try {
+            const existingInv = JSON.parse(String(invRows[0].payload_json || '{}'));
+            invoice = {
+              ...invoice,
+              invoiceNumber: existingInv.invoiceNumber || invRows[0].invoice_number || invoice.invoiceNumber,
+              totalHT: existingInv.totalHT ?? invoice.totalHT,
+              totalTVA: existingInv.totalTVA ?? invoice.totalTVA,
+              totalTTC: existingInv.totalTTC ?? invoice.totalTTC,
+              issuedAt: existingInv.issuedAt || invoice.issuedAt,
+            };
+          } catch {
+            // keep sanitized payload
+          }
+        }
+      }
+
+      await upsertInvoiceRecord(db, currentDbConfig.prefix, invoice, rawTicket);
       cacheManager.invalidateNamespace('sql_lists');
       cacheManager.invalidateNamespace('tracking');
       res.json({ success: true, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber });

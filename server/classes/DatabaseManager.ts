@@ -9,20 +9,34 @@ import dotenv from 'dotenv';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { Request, Response, NextFunction } from 'express';
-import { CONFIG_DIR, ENV_FILE_PATH, validatePrefix } from '../config/constants';
+import { CONFIG_DIR, ENV_FILE_PATH, validatePrefix, writeProtectedFile } from '../config/constants';
 import {
   decryptDbField,
   encryptDbField,
+  extractAccessTokenFromRequest,
   extractClientIp,
   hasInstallLockFile,
   hashPassword,
+  hashSecretToken,
+  isSessionIdRevokedInMemory,
+  pickAllowedFields,
   recordRbacRejection,
   removeInstallLock,
+  stripPrototypePollution,
   verifyAuthToken,
   writeInstallLock,
 } from './SecurityGuard';
 import { safeJsonParse } from './ZipUtils';
 import { logger } from './Logger';
+
+export interface AuthenticatedActor {
+  sub: string;
+  email: string;
+  role: 'admin' | 'technician' | 'receptionist' | string;
+  sid?: string;
+  authType?: 'bearer_or_cookie' | 'api_key';
+  scopes?: string[];
+}
 
 export type SqlDialect = 'mysql' | 'postgresql';
 
@@ -184,6 +198,11 @@ function buildInitialEnvConfig(): ActiveDbConfig {
 }
 
 export let currentDbConfig: ActiveDbConfig = buildInitialEnvConfig();
+export let pendingInstallEnvCommit = false;
+
+export function setPendingInstallEnvCommit(pending: boolean) {
+  pendingInstallEnvCommit = pending;
+}
 
 export function setCurrentDbConfig(next: ActiveDbConfig) {
   currentDbConfig = next;
@@ -475,6 +494,9 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   const tableNames = [
     `${p}configuration`,
     `${p}users`,
+    `${p}auth_sessions`,
+    `${p}auth_tokens`,
+    `${p}api_keys`,
     `${p}clients`,
     `${p}tickets`,
     `${p}inventory`,
@@ -497,7 +519,10 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   if (db.engine === 'postgresql') {
     const pgStatements: string[] = [
       `CREATE TABLE IF NOT EXISTS "${p}configuration" ("name" VARCHAR(128) PRIMARY KEY, "value" TEXT DEFAULT NULL, "date_upd" TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
-      `CREATE TABLE IF NOT EXISTS "${p}users" ("id_user" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "email" VARCHAR(128) NOT NULL UNIQUE, "password_hash" VARCHAR(255) DEFAULT NULL, "role" VARCHAR(32) NOT NULL DEFAULT 'technician', "title" VARCHAR(128) DEFAULT NULL, "phone" VARCHAR(64) DEFAULT NULL, "has_passkey" BOOLEAN DEFAULT FALSE, "has_totp_2fa" BOOLEAN DEFAULT FALSE, "created_at" VARCHAR(64) DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}users" ("id_user" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "email" VARCHAR(128) NOT NULL UNIQUE, "password_hash" VARCHAR(255) DEFAULT NULL, "role" VARCHAR(32) NOT NULL DEFAULT 'technician', "title" VARCHAR(128) DEFAULT NULL, "phone" VARCHAR(64) DEFAULT NULL, "has_passkey" BOOLEAN DEFAULT FALSE, "has_totp_2fa" BOOLEAN DEFAULT FALSE, "failed_login_attempts" INTEGER NOT NULL DEFAULT 0, "locked_until" VARCHAR(64) DEFAULT NULL, "last_failed_login_at" VARCHAR(64) DEFAULT NULL, "totp_secret_enc" TEXT DEFAULT NULL, "totp_backup_codes_json" TEXT DEFAULT NULL, "totp_last_step" BIGINT NOT NULL DEFAULT 0, "password_updated_at" VARCHAR(64) DEFAULT NULL, "sso_subject" VARCHAR(191) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}auth_sessions" ("id_session" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "refresh_token_hash" VARCHAR(128) NOT NULL, "prev_refresh_hash" VARCHAR(128) DEFAULT NULL, "user_agent" VARCHAR(255) DEFAULT NULL, "ip_address" VARCHAR(64) DEFAULT NULL, "expires_at" VARCHAR(64) NOT NULL, "revoked_at" VARCHAR(64) DEFAULT NULL, "last_used_at" VARCHAR(64) NOT NULL, "created_at" VARCHAR(64) NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}auth_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "purpose" VARCHAR(32) NOT NULL, "token_hash" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "used_at" VARCHAR(64) DEFAULT NULL, "created_ip" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}api_keys" ("id_key" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "key_prefix" VARCHAR(32) NOT NULL, "key_hash" VARCHAR(128) NOT NULL UNIQUE, "id_user" VARCHAR(64) NOT NULL, "role" VARCHAR(32) NOT NULL, "scopes_json" TEXT NOT NULL, "last_used_at" VARCHAR(64) DEFAULT NULL, "expires_at" VARCHAR(64) DEFAULT NULL, "revoked_at" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" VARCHAR(128) NOT NULL, "lastname" VARCHAR(128) NOT NULL, "company" VARCHAR(191) DEFAULT NULL, "email" VARCHAR(191) NOT NULL DEFAULT '', "phone" VARCHAR(64) NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" VARCHAR(32) DEFAULT NULL, "city" VARCHAR(128) DEFAULT NULL, "siret" VARCHAR(64) DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL, "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL, "extra_json" TEXT DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}tickets" ("id_ticket" VARCHAR(64) PRIMARY KEY, "code" VARCHAR(64) NOT NULL UNIQUE, "id_client" VARCHAR(64) NOT NULL, "client_json" TEXT DEFAULT NULL, "status" VARCHAR(32) NOT NULL, "urgency" VARCHAR(32) NOT NULL, "assigned_technician_id" VARCHAR(64) DEFAULT NULL, "assigned_technician_name" VARCHAR(128) DEFAULT NULL, "device_json" TEXT NOT NULL, "reported_problem" TEXT NOT NULL, "symptoms_json" TEXT NOT NULL, "diagnostic_notes_json" TEXT NOT NULL, "allocated_parts_json" TEXT NOT NULL, "labor_items_json" TEXT NOT NULL, "intake_fee" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "qualirepar_bonus" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "deposit_paid" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_tva" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "balance_due" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "devis_json" TEXT DEFAULT NULL, "tiime_invoice_json" TEXT DEFAULT NULL, "invoice_id" VARCHAR(64) DEFAULT NULL, "invoice_number" VARCHAR(64) DEFAULT NULL, "applied_credits_json" TEXT DEFAULT NULL, "history_json" TEXT NOT NULL, "origin_intervention_id" VARCHAR(64) DEFAULT NULL, "origin_intervention_number" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL, "updated_at" VARCHAR(64) DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}inventory" ("id_item" VARCHAR(64) PRIMARY KEY, "sku" VARCHAR(128) NOT NULL UNIQUE, "barcode" VARCHAR(64) DEFAULT NULL, "name" VARCHAR(191) NOT NULL, "category" VARCHAR(128) NOT NULL, "sub_category" VARCHAR(128) DEFAULT NULL, "brand" VARCHAR(128) DEFAULT NULL, "model" VARCHAR(128) DEFAULT NULL, "stock_type" VARCHAR(32) NOT NULL DEFAULT 'atelier', "quantity" INTEGER NOT NULL DEFAULT 0, "min_threshold" INTEGER NOT NULL DEFAULT 2, "buy_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "sell_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "tva_rate" NUMERIC(5,2) NOT NULL DEFAULT 20.00, "sell_price_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "shelf_location" VARCHAR(128) DEFAULT NULL, "supplier" VARCHAR(128) DEFAULT NULL, "compatibility_json" TEXT DEFAULT NULL, "warranty_months" INTEGER DEFAULT NULL, "warranty_terms" TEXT DEFAULT NULL)`,
@@ -521,6 +546,14 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     const pgAlters = [
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "password_hash" VARCHAR(255) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "phone" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "failed_login_attempts" INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "locked_until" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "last_failed_login_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "totp_secret_enc" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "totp_backup_codes_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "totp_last_step" BIGINT NOT NULL DEFAULT 0`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "password_updated_at" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "sso_subject" VARCHAR(191) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "company" VARCHAR(191) DEFAULT NULL`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "postal_code" VARCHAR(32) DEFAULT NULL`,
@@ -549,12 +582,32 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `ALTER TABLE "${p}pos_sales" ADD COLUMN IF NOT EXISTS "payload_json" TEXT DEFAULT NULL`,
     ];
     for (const sql of pgAlters) await safeAlterColumn(db, sql);
+
+    // Best-effort PostgreSQL Native Row-Level Security (defense-in-depth alongside app-level RLS)
+    const rlsBlocks = [
+      `ALTER TABLE "${p}tickets" ENABLE ROW LEVEL SECURITY`,
+      `ALTER TABLE "${p}auth_sessions" ENABLE ROW LEVEL SECURITY`,
+      `ALTER TABLE "${p}api_keys" ENABLE ROW LEVEL SECURITY`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}tickets' AND policyname = 'savio_tickets_rls') THEN CREATE POLICY savio_tickets_rls ON "${p}tickets" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'receptionist', 'system') OR assigned_technician_id IS NULL OR assigned_technician_id = current_setting('app.current_user_id', true)); END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}auth_sessions' AND policyname = 'savio_sessions_rls') THEN CREATE POLICY savio_sessions_rls ON "${p}auth_sessions" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}api_keys' AND policyname = 'savio_apikeys_rls') THEN CREATE POLICY savio_apikeys_rls ON "${p}api_keys" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
+    ];
+    for (const rlsSql of rlsBlocks) {
+      try {
+        await db.query(rlsSql);
+      } catch {
+        // Non-owner DB users or restricted PG roles may skip RLS DDL safely; app-level RLS enforces strictly.
+      }
+    }
     return tableNames;
   }
 
   const statements: string[] = [
     `CREATE TABLE IF NOT EXISTS \`${p}configuration\` (\`name\` VARCHAR(128) NOT NULL, \`value\` LONGTEXT DEFAULT NULL, \`date_upd\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (\`name\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0, \`locked_until\` VARCHAR(64) DEFAULT NULL, \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL, \`totp_secret_enc\` TEXT DEFAULT NULL, \`totp_backup_codes_json\` TEXT DEFAULT NULL, \`totp_last_step\` BIGINT NOT NULL DEFAULT 0, \`password_updated_at\` VARCHAR(64) DEFAULT NULL, \`sso_subject\` VARCHAR(191) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}auth_sessions\` (\`id_session\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`refresh_token_hash\` VARCHAR(128) NOT NULL, \`prev_refresh_hash\` VARCHAR(128) DEFAULT NULL, \`user_agent\` VARCHAR(255) DEFAULT NULL, \`ip_address\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`last_used_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_session\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}auth_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`purpose\` VARCHAR(32) NOT NULL, \`token_hash\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`used_at\` VARCHAR(64) DEFAULT NULL, \`created_ip\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_token_hash\` (\`token_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}api_keys\` (\`id_key\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`key_prefix\` VARCHAR(32) NOT NULL, \`key_hash\` VARCHAR(128) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`role\` VARCHAR(32) NOT NULL, \`scopes_json\` TEXT NOT NULL, \`last_used_at\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) DEFAULT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_key\`), UNIQUE KEY \`uniq_key_hash\` (\`key_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` VARCHAR(128) NOT NULL, \`lastname\` VARCHAR(128) NOT NULL, \`company\` VARCHAR(191) DEFAULT NULL, \`email\` VARCHAR(191) NOT NULL DEFAULT '', \`phone\` VARCHAR(64) NOT NULL DEFAULT '', \`address\` TEXT DEFAULT NULL, \`postal_code\` VARCHAR(32) DEFAULT NULL, \`city\` VARCHAR(128) DEFAULT NULL, \`siret\` VARCHAR(64) DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` ENUM('atelier','boutique') NOT NULL, \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -579,6 +632,14 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   const mysqlAlters = [
     `ALTER TABLE \`${p}users\` ADD COLUMN \`password_hash\` VARCHAR(255) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`phone\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`locked_until\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`totp_secret_enc\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`totp_backup_codes_json\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`totp_last_step\` BIGINT NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`password_updated_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`sso_subject\` VARCHAR(191) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`company\` VARCHAR(191) DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`postal_code\` VARCHAR(32) DEFAULT NULL`,
@@ -614,6 +675,9 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
 const SAVIO_TABLE_SHORT_NAMES = [
   'configuration',
   'users',
+  'auth_sessions',
+  'auth_tokens',
+  'api_keys',
   'clients',
   'tickets',
   'inventory',
@@ -1128,41 +1192,221 @@ export async function upsertInvoiceRecord(db: DbAdapter, prefix: string, invoice
   }
 }
 
-export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: any) {
+export function canActorAccessTicket(actor: AuthenticatedActor | undefined, ticket: any): boolean {
+  if (!actor || actor.role === 'admin' || actor.role === 'receptionist') return true;
+  if (actor.role === 'technician') {
+    const assignedId = ticket?.assignedTechnicianId;
+    return !assignedId || assignedId === actor.sub;
+  }
+  return false;
+}
+
+export function redactClientForActor(actor: AuthenticatedActor | undefined, client: any) {
+  if (!client || !actor || actor.role === 'admin' || actor.role === 'receptionist') return client;
+  const copy = { ...client };
+  delete copy.internalNotes;
+  delete copy.loyaltyHistory;
+  delete copy.documents;
+  return copy;
+}
+
+export function redactTicketForActor(actor: AuthenticatedActor | undefined, ticket: any) {
+  if (!ticket || !actor || actor.role === 'admin' || actor.role === 'receptionist') return ticket;
+  const copy = { ...ticket };
+  if (copy.client) {
+    copy.client = redactClientForActor(actor, copy.client);
+  }
+  return copy;
+}
+
+export function redactFullStateForActor(actor: AuthenticatedActor | undefined, state: any) {
+  if (!actor || actor.role === 'admin') return state;
+  const isTech = actor.role === 'technician';
+  return {
+    ...state,
+    users: Array.isArray(state.users)
+      ? state.users.map((u: any) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          title: u.title || '',
+          phone: u.id === actor.sub ? u.phone || '' : '',
+          hasPasskey: Boolean(u.hasPasskey),
+          has2FA: Boolean(u.has2FA),
+          createdAt: u.createdAt,
+        }))
+      : [],
+    clients: Array.isArray(state.clients) ? state.clients.map((c: any) => redactClientForActor(actor, c)) : [],
+    tickets: Array.isArray(state.tickets)
+      ? state.tickets.filter((t: any) => canActorAccessTicket(actor, t)).map((t: any) => redactTicketForActor(actor, t))
+      : [],
+    tiimeConfig: state.tiimeConfig
+      ? { ...state.tiimeConfig, apiKey: '', configured: Boolean(state.tiimeConfig.apiKey) }
+      : null,
+    auditLogs: isTech && Array.isArray(state.auditLogs)
+      ? state.auditLogs.filter((a: any) => a?.entityType !== 'rgpd' || a?.userId === actor.sub)
+      : state.auditLogs,
+  };
+}
+
+const ALLOWED_CLIENT_DTO_FIELDS = [
+  'id',
+  'civility',
+  'firstName',
+  'lastName',
+  'company',
+  'email',
+  'phone',
+  'secondaryPhone',
+  'address',
+  'addressComplement',
+  'postalCode',
+  'city',
+  'siret',
+  'clientType',
+  'loyaltyPoints',
+  'loyaltyPointsAdjustment',
+  'loyaltyHistory',
+  'internalNotes',
+  'customFields',
+  'documents',
+  'contacts',
+  'rgpdConsentDate',
+  'anonymized',
+  'archived',
+  'createdAt',
+] as const;
+
+export function validateClientDto(raw: any): { valid: boolean; sanitized?: Record<string, any>; message?: string } {
+  const cleaned = pickAllowedFields<Record<string, any>>(stripPrototypePollution(raw), ALLOWED_CLIENT_DTO_FIELDS);
+  const firstName = String(cleaned.firstName || '').trim().slice(0, 128);
+  const lastName = String(cleaned.lastName || '').trim().slice(0, 128);
+  if (!cleaned.id || !firstName || !lastName) {
+    return { valid: false, message: 'Identifiant, prénom et nom client requis.' };
+  }
+  const email = String(cleaned.email || '').trim().slice(0, 191);
+  if (email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) {
+    return { valid: false, message: 'Format e-mail client invalide.' };
+  }
+  return {
+    valid: true,
+    sanitized: {
+      ...cleaned,
+      id: String(cleaned.id).slice(0, 64),
+      civility: ['M.', 'Mme', 'Autre', 'Soc.'].includes(String(cleaned.civility)) ? String(cleaned.civility) : 'M.',
+      firstName,
+      lastName,
+      email,
+      phone: String(cleaned.phone || '').slice(0, 64),
+      loyaltyPoints: Math.max(0, Number(cleaned.loyaltyPoints || 0)),
+    },
+  };
+}
+
+const ALLOWED_INVOICE_DTO_FIELDS = [
+  'id',
+  'invoiceNumber',
+  'ticketId',
+  'ticketCode',
+  'clientId',
+  'clientName',
+  'client',
+  'items',
+  'lines',
+  'subtotalHT',
+  'totalHT',
+  'totalTVA',
+  'totalTTC',
+  'depositPaid',
+  'balanceDue',
+  'qualireparBonus',
+  'paymentMethod',
+  'payments',
+  'status',
+  'issuedAt',
+  'createdAt',
+  'dueDate',
+  'notes',
+  'isPaid',
+  'paidAt',
+  'appliedAdjustments',
+  'tiimeId',
+  'tiimeSynced',
+] as const;
+
+export function validateInvoiceDto(raw: any): { valid: boolean; sanitized?: Record<string, any>; message?: string } {
+  const cleaned = pickAllowedFields<Record<string, any>>(stripPrototypePollution(raw), ALLOWED_INVOICE_DTO_FIELDS);
+  if (!cleaned.id || !String(cleaned.id).trim()) {
+    return { valid: false, message: 'Identifiant de facture requis.' };
+  }
+  const totalTTC = Number(cleaned.totalTTC ?? 0);
+  const totalHT = Number(cleaned.totalHT ?? 0);
+  const totalTVA = Number(cleaned.totalTVA ?? 0);
+  if (!Number.isFinite(totalTTC) || !Number.isFinite(totalHT) || !Number.isFinite(totalTVA) || totalTTC < 0 || totalHT < 0) {
+    return { valid: false, message: 'Montants de facture invalides.' };
+  }
+  return {
+    valid: true,
+    sanitized: {
+      ...cleaned,
+      id: String(cleaned.id).slice(0, 64),
+      invoiceNumber: String(cleaned.invoiceNumber || cleaned.id).slice(0, 64),
+      totalHT,
+      totalTVA,
+      totalTTC,
+    },
+  };
+}
+
+export async function syncFullStateToDb(
+  db: DbAdapter,
+  prefix: string,
+  rawState: any,
+  actor?: AuthenticatedActor
+) {
   const p = validatePrefix(prefix);
   const isPg = db.engine === 'postgresql';
+  const state = stripPrototypePollution(rawState || {});
+  const isAdmin = !actor || actor.role === 'admin';
+  const canDeleteSensitive = isAdmin;
+
   await db.beginTransaction();
   try {
-    if (state.shopInfo) {
-      await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(state.shopInfo));
-      await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'SAV.IO');
+    if (isAdmin) {
+      if (state.shopInfo) {
+        await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(state.shopInfo));
+        await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'SAV.IO');
+      }
+      if (state.tiimeConfig) {
+        const tiimePayload = {
+          ...state.tiimeConfig,
+          apiKey: state.tiimeConfig.apiKey ? encryptDbField(String(state.tiimeConfig.apiKey)) : '',
+        };
+        await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(tiimePayload));
+      }
+      if (state.zReport) await upsertConfigEntry(db, p, 'SAV_Z_REPORT_JSON', JSON.stringify(state.zReport));
+      if (Array.isArray(state.zReportsHistory)) {
+        await upsertConfigEntry(db, p, 'SAV_Z_REPORTS_HISTORY_JSON', JSON.stringify(state.zReportsHistory));
+      }
+      if (Array.isArray(state.uninstalledModuleIds)) {
+        await upsertConfigEntry(db, p, 'SAV_UNINSTALLED_MODULES_JSON', JSON.stringify(state.uninstalledModuleIds));
+      }
+      if (Array.isArray(state.hookLogs)) {
+        await upsertConfigEntry(db, p, 'SAV_HOOK_LOGS_JSON', JSON.stringify(state.hookLogs.slice(0, 200)));
+      }
+      if (state.catalogs) await upsertConfigEntry(db, p, 'SAV_CATALOGS_JSON', JSON.stringify(state.catalogs));
     }
-    if (state.tiimeConfig) {
-      const tiimePayload = {
-        ...state.tiimeConfig,
-        apiKey: state.tiimeConfig.apiKey ? encryptDbField(String(state.tiimeConfig.apiKey)) : '',
-      };
-      await upsertConfigEntry(db, p, 'SAV_TIIME_CONFIG_JSON', JSON.stringify(tiimePayload));
-    }
-    if (state.zReport) await upsertConfigEntry(db, p, 'SAV_Z_REPORT_JSON', JSON.stringify(state.zReport));
-    if (Array.isArray(state.zReportsHistory)) {
-      await upsertConfigEntry(db, p, 'SAV_Z_REPORTS_HISTORY_JSON', JSON.stringify(state.zReportsHistory));
-    }
+
     if (Array.isArray(state.heldCarts)) {
       await upsertConfigEntry(db, p, 'SAV_POS_HELD_CARTS_JSON', JSON.stringify(state.heldCarts));
     }
     if (typeof state.lastClosingFloat === 'number') {
       await upsertConfigEntry(db, p, 'SAV_POS_LAST_CLOSING_FLOAT', String(state.lastClosingFloat));
     }
-    if (Array.isArray(state.uninstalledModuleIds)) {
-      await upsertConfigEntry(db, p, 'SAV_UNINSTALLED_MODULES_JSON', JSON.stringify(state.uninstalledModuleIds));
-    }
-    if (Array.isArray(state.hookLogs)) {
-      await upsertConfigEntry(db, p, 'SAV_HOOK_LOGS_JSON', JSON.stringify(state.hookLogs.slice(0, 200)));
-    }
-    if (state.catalogs) await upsertConfigEntry(db, p, 'SAV_CATALOGS_JSON', JSON.stringify(state.catalogs));
 
-    if (Array.isArray(state.users)) {
+    // Strict RBAC: ONLY admin can create, elevate roles, or delete users via sync
+    if (isAdmin && Array.isArray(state.users)) {
       for (const u of state.users) {
         if (!u?.id || !u?.email) continue;
         await upsertUserRecord(db, p, {
@@ -1170,7 +1414,7 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           name: u.name || '',
           email: u.email,
           passwordHash: u.password ? await hashPassword(String(u.password)) : null,
-          role: u.role || 'technician',
+          role: ['admin', 'technician', 'receptionist'].includes(u.role) ? u.role : 'technician',
           title: u.title || null,
           phone: u.phone || null,
           hasPasskey: Boolean(u.hasPasskey),
@@ -1182,8 +1426,15 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
     }
 
     if (Array.isArray(state.clients)) {
-      for (const c of state.clients) await upsertClientRecord(db, p, c);
-      await deleteMissingIds(db, `${p}clients`, 'id_client', state.clients.map((c: any) => c.id).filter(Boolean));
+      for (const c of state.clients) {
+        const checked = validateClientDto(c);
+        if (checked.valid && checked.sanitized) {
+          await upsertClientRecord(db, p, checked.sanitized);
+        }
+      }
+      if (canDeleteSensitive) {
+        await deleteMissingIds(db, `${p}clients`, 'id_client', state.clients.map((c: any) => c.id).filter(Boolean));
+      }
     }
 
     if (Array.isArray(state.inventory)) {
@@ -1239,12 +1490,16 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           );
         }
       }
-      await deleteMissingIds(db, `${p}inventory`, 'id_item', state.inventory.map((i: any) => i.id).filter(Boolean));
+      if (canDeleteSensitive) {
+        await deleteMissingIds(db, `${p}inventory`, 'id_item', state.inventory.map((i: any) => i.id).filter(Boolean));
+      }
     }
 
     if (Array.isArray(state.tickets)) {
       for (const t of state.tickets) {
         if (!t?.id) continue;
+        // Row-level authorization check for non-admin/non-receptionist writers
+        if (actor && !canActorAccessTicket(actor, t)) continue;
         const params = [
           t.id,
           t.code,
@@ -1320,14 +1575,17 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           );
         }
       }
-      await deleteMissingIds(db, `${p}tickets`, 'id_ticket', state.tickets.map((t: any) => t.id).filter(Boolean));
+      if (canDeleteSensitive) {
+        await deleteMissingIds(db, `${p}tickets`, 'id_ticket', state.tickets.map((t: any) => t.id).filter(Boolean));
+      }
     }
 
     const syncPayloadTable = async (
       table: string,
       pkCol: string,
       items: any[] | undefined,
-      extraCol?: { name: string; getter: (item: any) => any }
+      extraCol?: { name: string; getter: (item: any) => any },
+      allowDelete = canDeleteSensitive
     ) => {
       if (!Array.isArray(items)) return;
       for (const item of items) {
@@ -1362,10 +1620,15 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           }
         }
       }
-      await deleteMissingIds(db, `${p}${table}`, pkCol, items.map((x) => x.id).filter(Boolean));
+      if (allowDelete) {
+        await deleteMissingIds(db, `${p}${table}`, pkCol, items.map((x) => x.id).filter(Boolean));
+      }
     };
 
-    await syncPayloadTable('catalog_services', 'id_service', state.catalogServices);
+    if (isAdmin) {
+      await syncPayloadTable('catalog_services', 'id_service', state.catalogServices);
+      await syncPayloadTable('modules', 'id_module', state.modules);
+    }
     await syncPayloadTable('invoices', 'id_invoice', state.invoices, { name: 'invoice_number', getter: (i) => i.invoiceNumber || i.id });
     await syncPayloadTable('devis', 'id_devis', state.devisList, { name: 'devis_number', getter: (d) => d.devisNumber || d.id });
     await syncPayloadTable('credit_notes', 'id_credit', state.creditNotes, { name: 'credit_number', getter: (c) => c.creditNumber || c.id });
@@ -1380,9 +1643,10 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
       name: 'entry_number',
       getter: (e) => Number(e.entryNumber || 0),
     });
-    await syncPayloadTable('expenses', 'id_expense', state.expenses);
+    if (isAdmin || actor?.role === 'receptionist') {
+      await syncPayloadTable('expenses', 'id_expense', state.expenses);
+    }
     await syncPayloadTable('stock_movements', 'id_movement', state.stockMovements);
-    await syncPayloadTable('modules', 'id_module', state.modules);
 
     if (Array.isArray(state.posSalesHistory)) {
       for (const s of state.posSalesHistory) {
@@ -1421,7 +1685,9 @@ export async function syncFullStateToDb(db: DbAdapter, prefix: string, state: an
           );
         }
       }
-      await deleteMissingIds(db, `${p}pos_sales`, 'id_sale', state.posSalesHistory.map((s: any) => s.id).filter(Boolean));
+      if (canDeleteSensitive) {
+        await deleteMissingIds(db, `${p}pos_sales`, 'id_sale', state.posSalesHistory.map((s: any) => s.id).filter(Boolean));
+      }
     }
 
     if (Array.isArray(state.auditLogs)) {
@@ -1465,6 +1731,9 @@ export async function getDbTableCounts(db: DbAdapter, prefix: string): Promise<R
   const p = validatePrefix(prefix);
   const tablePkChecks = [
     'users',
+    'auth_sessions',
+    'auth_tokens',
+    'api_keys',
     'clients',
     'tickets',
     'inventory',
@@ -1495,6 +1764,85 @@ export async function getDbTableCounts(db: DbAdapter, prefix: string): Promise<R
   return counts;
 }
 
+async function resolveAuthenticatedActorFromDb(
+  req: Request,
+  db: DbAdapter,
+  p: string
+): Promise<AuthenticatedActor | null> {
+  // 1. Scoped Machine-to-Machine API Key (X-API-Key)
+  const rawApiKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() : '';
+  if (rawApiKey) {
+    const keyHash = hashSecretToken(rawApiKey);
+    try {
+      const rows = await db.query(
+        `SELECT k.id_key, k.id_user, k.role, k.scopes_json, k.expires_at, k.revoked_at, u.email, u.locked_until
+         FROM ${qId(db.engine, `${p}api_keys`)} k
+         JOIN ${qId(db.engine, `${p}users`)} u ON u.id_user = k.id_user
+         WHERE k.key_hash = ${ph(db.engine, 1)} LIMIT 1`,
+        [keyHash]
+      );
+      const row = rows[0];
+      if (!row || row.revoked_at) return null;
+      if (row.expires_at && Date.now() > Date.parse(String(row.expires_at))) return null;
+      if (row.locked_until && Date.now() < Date.parse(String(row.locked_until))) return null;
+      await db
+        .query(
+          `UPDATE ${qId(db.engine, `${p}api_keys`)} SET last_used_at = ${ph(db.engine, 1)} WHERE id_key = ${ph(db.engine, 2)}`,
+          [new Date().toISOString(), row.id_key]
+        )
+        .catch(() => {});
+      return {
+        sub: String(row.id_user),
+        email: String(row.email),
+        role: String(row.role),
+        authType: 'api_key',
+        scopes: safeJsonParse<string[]>(row.scopes_json, []),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Bearer JWT or HttpOnly Cookie (savio_access)
+  const token = extractAccessTokenFromRequest(req);
+  if (!token) return null;
+  const session = await verifyAuthToken(token);
+  if (!session?.sub) return null;
+
+  if (session.sid) {
+    if (isSessionIdRevokedInMemory(session.sid)) return null;
+    try {
+      const sRows = await db.query(
+        `SELECT revoked_at, expires_at FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE id_session = ${ph(db.engine, 1)} LIMIT 1`,
+        [session.sid]
+      );
+      const sRow = sRows[0];
+      if (!sRow || sRow.revoked_at || (sRow.expires_at && Date.now() > Date.parse(String(sRow.expires_at)))) {
+        return null;
+      }
+    } catch {
+      // Allow legacy tables pre-migration if auth_sessions doesn't exist yet
+    }
+  }
+
+  const uRows = await db.query(
+    `SELECT id_user, email, role, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+    [String(session.sub)]
+  );
+  const uRow = uRows[0];
+  if (!uRow) return null;
+  if (uRow.locked_until && Date.now() < Date.parse(String(uRow.locked_until))) return null;
+
+  return {
+    sub: String(uRow.id_user),
+    email: String(uRow.email),
+    role: String(uRow.role),
+    sid: session.sid,
+    authType: 'bearer_or_cookie',
+    scopes: ['*'],
+  };
+}
+
 export async function requireDbAuthIfUsersExist(req: Request, res: Response, next: NextFunction) {
   if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
     res.status(400).json({ success: false, code: 'NO_DB', message: 'Aucune base de données active connectée.' });
@@ -1513,18 +1861,8 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
     }
 
     if (userCount > 0) {
-      const authHeader = req.headers.authorization || '';
-      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-      const session = await verifyAuthToken(token);
-      let userExists = false;
-      if (session?.sub) {
-        const uRows = await db.query(
-          `SELECT id_user FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
-          [String(session.sub)]
-        );
-        userExists = Boolean(uRows[0]?.id_user);
-      }
-      if (!session || !userExists) {
+      const actor = await resolveAuthenticatedActorFromDb(req, db, p);
+      if (!actor) {
         logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès non authentifié refusé sur ${req.method} ${req.path}`, {
           ip: extractClientIp(req),
         });
@@ -1535,7 +1873,7 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
         });
         return;
       }
-      (req as any).sessionUser = session;
+      (req as any).sessionUser = actor;
     }
     next();
   } catch (err: any) {
@@ -1552,10 +1890,6 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
 }
 
 export async function requireAuthIfDbUsersExistOptional(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const session = token ? await verifyAuthToken(token) : null;
-
   if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
     next();
     return;
@@ -1572,15 +1906,8 @@ export async function requireAuthIfDbUsersExistOptional(req: Request, res: Respo
       userCount = 0;
     }
     if (userCount > 0) {
-      let userExists = false;
-      if (session?.sub) {
-        const uRows = await db.query(
-          `SELECT id_user FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
-          [String(session.sub)]
-        );
-        userExists = Boolean(uRows[0]?.id_user);
-      }
-      if (!session || !userExists) {
+      const actor = await resolveAuthenticatedActorFromDb(req, db, p);
+      if (!actor) {
         logger.security('WARN', 'AUTH_REQUIRED_REJECTED', `Accès protégé refusé sur ${req.method} ${req.path}`, {
           ip: extractClientIp(req),
         });
@@ -1591,7 +1918,7 @@ export async function requireAuthIfDbUsersExistOptional(req: Request, res: Respo
         });
         return;
       }
-      (req as any).sessionUser = session;
+      (req as any).sessionUser = actor;
     }
     next();
   } catch (err: any) {
@@ -1607,10 +1934,30 @@ export async function requireAuthIfDbUsersExistOptional(req: Request, res: Respo
   }
 }
 
+export function requireScope(requiredScope: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+    if (!actor || actor.authType !== 'api_key') {
+      next();
+      return;
+    }
+    const scopes = Array.isArray(actor.scopes) ? actor.scopes : [];
+    if (scopes.includes('*') || scopes.includes(requiredScope)) {
+      next();
+      return;
+    }
+    recordRbacRejection();
+    res.status(403).json({
+      success: false,
+      code: 'INSUFFICIENT_API_SCOPE',
+      message: `Clé API non autorisée pour le scope '${requiredScope}'.`,
+    });
+  };
+}
+
 export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'receptionist'>) {
   return (req: Request, res: Response, next: NextFunction) => {
     const sessionUser = (req as any).sessionUser;
-    // If DB isn't connected yet (pre-install / local dev without DB users), allow if no session enforced, otherwise strictly enforce role
     if (!sessionUser) {
       if (!currentDbConfig.connected) {
         next();
@@ -1688,7 +2035,8 @@ export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
     ];
 
     const outputLines = preservedLines.length > 0 ? [...preservedLines, '', ...dbLines, ''] : [...dbLines, ''];
-    fs.writeFileSync(ENV_FILE_PATH, outputLines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+    writeProtectedFile(ENV_FILE_PATH, outputLines.join('\n'), 0o600);
+    pendingInstallEnvCommit = false;
 
     const legacySettings = path.join(CONFIG_DIR, 'settings.inc.php');
     if (fs.existsSync(legacySettings)) {
@@ -1701,6 +2049,7 @@ export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
 
 export function deleteEnvDbFile(): void {
   try {
+    pendingInstallEnvCommit = false;
     if (fs.existsSync(ENV_FILE_PATH)) {
       fs.unlinkSync(ENV_FILE_PATH);
     }
@@ -1715,6 +2064,9 @@ export function deleteEnvDbFile(): void {
 }
 
 export function ensureEnvFileStillExists(): boolean {
+  if (pendingInstallEnvCommit && currentDbConfig.connected) {
+    return true;
+  }
   if (!fs.existsSync(ENV_FILE_PATH)) {
     currentDbConfig = buildInitialEnvConfig();
     return false;

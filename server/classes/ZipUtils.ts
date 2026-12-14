@@ -25,6 +25,38 @@ export function safeJsonParse<T>(val: any, fallback: T): T {
   }
 }
 
+const ALLOWED_MODULE_EXTENSIONS = new Set([
+  '.json',
+  '.js',
+  '.mjs',
+  '.ts',
+  '.css',
+  '.html',
+  '.md',
+  '.txt',
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.xml',
+  '.php',
+]);
+
+export function verifyZipMagicBytes(buffer: Buffer): void {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 22) {
+    throw new Error("Fichier d'archive invalide ou corrompu (en-tête ZIP absent).");
+  }
+  const isPkZip =
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    (buffer[2] === 0x03 || buffer[2] === 0x05) &&
+    (buffer[3] === 0x04 || buffer[3] === 0x06);
+  if (!isPkZip) {
+    throw new Error('Signature binaire PKZIP invalide (fichier non conforme .zip rejeté).');
+  }
+}
+
 export function sanitizeZipRelPath(rawName: string): string {
   const normalized = String(rawName || '').replace(/\\/g, '/').replace(/^\.\//, '');
   if (!normalized || normalized.includes('\0') || normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) {
@@ -32,11 +64,15 @@ export function sanitizeZipRelPath(rawName: string): string {
   }
   const parts = normalized.split('/').filter(Boolean);
   for (const seg of parts) {
+    const lowerSeg = seg.toLowerCase();
     if (seg === '..' || seg === '.') {
       throw new Error(`Traversée de chemin interdite dans le ZIP : ${rawName}`);
     }
-    if (seg.startsWith('.env') && seg !== '.env.example') {
+    if ((seg.startsWith('.env') && seg !== '.env.example') || SECRET_FILENAMES.has(seg)) {
       throw new Error(`Fichier sensible interdit dans le ZIP : ${rawName}`);
+    }
+    if (lowerSeg.endsWith('.key') || lowerSeg.endsWith('.pem') || lowerSeg === 'secrets-keyring.json' || lowerSeg === 'oidc-sso.json') {
+      throw new Error(`Fichier de secret ou clé interdit dans le ZIP : ${rawName}`);
     }
     if (FORBIDDEN_TOP_SEGMENTS.has(seg)) {
       throw new Error(`Répertoire système exclu dans le ZIP : ${rawName}`);
@@ -55,7 +91,7 @@ export function safeResolveUnder(baseDir: string, relPath: string): string {
 
 export function validateZipSafety(
   zip: AdmZip,
-  opts: { maxEntries: number; maxUncompressedBytes: number }
+  opts: { maxEntries: number; maxUncompressedBytes: number; maxEntryBytes?: number; enforceExtensionAllowlist?: boolean }
 ): AdmZip.IZipEntry[] {
   const entries = zip.getEntries();
   if (entries.length === 0) {
@@ -64,19 +100,36 @@ export function validateZipSafety(
   if (entries.length > opts.maxEntries) {
     throw new Error(`L'archive dépasse la limite de ${opts.maxEntries} fichiers.`);
   }
-  let totalBytes = 0;
+  const maxSingleEntryBytes = opts.maxEntryBytes ?? opts.maxUncompressedBytes;
+  let declaredTotalBytes = 0;
+  let actualTotalBytes = 0;
+
   for (const entry of entries) {
+    if ((Number(entry.header.flags || 0) & 0x1) !== 0) {
+      throw new Error(`Les archives chiffrées par mot de passe ne sont pas autorisées (${entry.entryName}).`);
+    }
     const mode = (entry.header.attr >>> 16) & 0o170000;
     if (mode === 0o120000) {
       throw new Error(`Les liens symboliques ne sont pas autorisés dans le ZIP (${entry.entryName}).`);
     }
     const declaredSize = Math.max(0, Number(entry.header.size || 0));
-    totalBytes += declaredSize;
-    if (totalBytes > opts.maxUncompressedBytes) {
+    declaredTotalBytes += declaredSize;
+    if (declaredSize > maxSingleEntryBytes || declaredTotalBytes > opts.maxUncompressedBytes) {
       throw new Error('Taille décompressée maximale dépassée (protection Zip-Bomb).');
     }
     if (!entry.isDirectory) {
-      sanitizeZipRelPath(entry.entryName);
+      const cleanRel = sanitizeZipRelPath(entry.entryName);
+      if (opts.enforceExtensionAllowlist) {
+        const ext = path.extname(cleanRel).toLowerCase();
+        if (!ext || !ALLOWED_MODULE_EXTENSIONS.has(ext)) {
+          throw new Error(`Extension de fichier non autorisée dans un module (${cleanRel}).`);
+        }
+      }
+      const actualBuf = entry.getData();
+      actualTotalBytes += actualBuf.length;
+      if (actualBuf.length > maxSingleEntryBytes || actualTotalBytes > opts.maxUncompressedBytes) {
+        throw new Error('Ratio de décompression anormal détecté (protection anti Zip-Bomb).');
+      }
     } else {
       const cleanedDir = entry.entryName.replace(/\/+$/, '');
       if (cleanedDir) sanitizeZipRelPath(cleanedDir);
@@ -138,10 +191,13 @@ export function readFilesystemModules(): any[] {
 }
 
 export function parseModuleZipBuffer(buffer: Buffer) {
+  verifyZipMagicBytes(buffer);
   const zip = new AdmZip(buffer);
   const entries = validateZipSafety(zip, {
     maxEntries: 300,
     maxUncompressedBytes: 20 * 1024 * 1024,
+    maxEntryBytes: 5 * 1024 * 1024,
+    enforceExtensionAllowlist: true,
   });
 
   const fileEntries = entries.filter((e) => !e.isDirectory);
@@ -258,7 +314,9 @@ export function addDirectoryToZip(zip: AdmZip, absDir: string, zipBase: string) 
       FORBIDDEN_TOP_SEGMENTS.has(entry.name) ||
       SECRET_FILENAMES.has(entry.name) ||
       (entry.name.startsWith('.env') && entry.name !== '.env.example') ||
-      entry.name.endsWith('.log')
+      entry.name.endsWith('.log') ||
+      entry.name.endsWith('.key') ||
+      entry.name.endsWith('.pem')
     ) {
       continue;
     }

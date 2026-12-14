@@ -16,6 +16,8 @@ export interface User {
   password?: string;
   phone?: string;
   avatarUrl?: string;
+  failedLoginAttempts?: number;
+  lockedUntil?: string | null;
 }
 
 export type PaymentMethodFamily = 'card' | 'cash' | 'cheque' | 'transfer' | 'finance' | 'other';
@@ -630,6 +632,13 @@ export interface IntegrityReport {
   files: IntegrityFileItem[];
 }
 
+export type SecretRotationTarget = 'jwt' | 'session' | 'webhook' | 'db_kek';
+
+export interface KeyringSecretStatus {
+  currentKid: string;
+  activeCount: number;
+}
+
 export interface SecurityPosture {
   csrfEnabled: boolean;
   csrfRejectedCount?: number;
@@ -637,17 +646,45 @@ export interface SecurityPosture {
   trackedRateBuckets: number;
   blockedAttemptsSession?: number;
   securityHeadersEnabled: boolean;
+  forceHttps?: boolean;
+  strictFrameSelf?: boolean;
   compressionEnabled: boolean;
   compressedResponsesCount?: number;
   sessionSecretEphemeral: boolean;
   sessionSecretSource?: 'env' | 'keyfile' | 'ephemeral';
   rbacRoles: string[];
+  rlsEnabled?: boolean;
   rbacRejectedCount?: number;
   htaccessExists: boolean;
   configProtected: boolean;
   varProtected: boolean;
   installLocked: boolean;
   installLockInfo?: { lockedAt?: string; dbHost?: string; dbName?: string; lockedBy?: string } | null;
+  keyring?: {
+    version: number;
+    updatedAt: string;
+    lastRotatedAt?: string | null;
+    rotationCount: number;
+    jwt: KeyringSecretStatus;
+    session: KeyringSecretStatus;
+    webhook: KeyringSecretStatus;
+    dbKek: KeyringSecretStatus;
+  };
+  sessionPolicy?: {
+    accessTtlMinutes: number;
+    refreshTtlDays: number;
+    maxFailedAttemptsBeforeLock: number;
+    lockoutMinutes: number;
+    cookieFlags: string;
+  };
+  dbMetrics?: {
+    activeSessions: number;
+    activeApiKeys: number;
+    lockedAccounts: number;
+    usersWith2FA: number;
+    totalUsers: number;
+  } | null;
+  headersActive?: string[];
   cryptoArchitecture?: {
     passwords: string;
     sessions: string;
@@ -658,6 +695,49 @@ export interface SecurityPosture {
     activeReplayNonces: number;
     maxReplayWindowSec: number;
   };
+}
+
+export interface SecuritySessionItem {
+  id: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  ipAddress: string;
+  userAgent: string;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface ScopedApiKeyItem {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  userId: string;
+  userEmail?: string;
+  role: UserRole;
+  scopes: string[];
+  lastUsedAt?: string | null;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
+export interface SsoStatusInfo {
+  enabled: boolean;
+  providerName: string;
+  issuerHost: string;
+}
+
+export interface SsoConfigInfo {
+  enabled: boolean;
+  providerName: string;
+  issuer: string;
+  clientId: string;
+  hasClientSecret: boolean;
+  redirectUri: string;
+  scopes: string;
 }
 
 export interface PaginatedResult<T> {

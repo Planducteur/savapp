@@ -22,11 +22,9 @@ import {
   AlertCircle,
   FileText,
   FileCheck2,
-  Globe,
   ShieldCheck,
   Zap,
   BookOpen,
-  HelpCircle,
   KeyRound,
   Sliders,
   Copy,
@@ -36,11 +34,14 @@ import {
   ArrowUpFromLine,
   Unplug,
   Trash2,
-  FolderArchive,
+  Lock,
+  Unlock,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 
 export const DatabaseManagerView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'hosting' | 'export_sql' | 'tables' | 'guides'>('hosting');
+  const [activeTab, setActiveTab] = useState<'hosting' | 'export_sql' | 'tables'>('hosting');
   const [dbConfig, setDbConfig] = useState<DatabaseConfig>(() => api.getDatabaseConfig());
   const [tables, setTables] = useState<DatabaseTableInfo[]>(() => api.getDatabaseTables());
   const [selectedTable, setSelectedTable] = useState<DatabaseTableInfo>(tables[0]);
@@ -131,6 +132,8 @@ export const DatabaseManagerView: React.FC = () => {
   const [showSqlDumpPreview, setShowSqlDumpPreview] = useState(false);
   const [copiedDump, setCopiedDump] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
+  const [dbParamsUnlocked, setDbParamsUnlocked] = useState(false);
+  const [showDbUnlockConfirm, setShowDbUnlockConfirm] = useState(false);
   const [pasteSqlText, setPasteSqlText] = useState('');
   const [restoreMessage, setRestoreMessage] = useState<{
     type: 'success' | 'error';
@@ -139,45 +142,6 @@ export const DatabaseManagerView: React.FC = () => {
   } | null>(null);
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-  const projectZipInputRef = React.useRef<HTMLInputElement | null>(null);
-  const [projectZipBusy, setProjectZipBusy] = useState(false);
-
-  const handleExportProjectZip = async () => {
-    setProjectZipBusy(true);
-    const res = await api.exportProjectAsZip('shared');
-    setProjectZipBusy(false);
-    if (!res.success) {
-      setRestoreMessage({
-        type: 'error',
-        text: res.message || 'Impossible de compiler et générer le package .zip mutualisé.',
-      });
-    } else {
-      setRestoreMessage({
-        type: 'success',
-        text: 'Build compilé (HTML/JS/CSS sans .tsx) téléchargé avec /index.php, /install/, /modules/, /api/index.php et .htaccess prêt pour hébergeur mutualisé.',
-      });
-    }
-  };
-
-  const handleImportProjectZip = async (file: File) => {
-    setProjectZipBusy(true);
-    const res = await api.installProjectFromZip(file, {
-      installModules: true,
-      applyCoreFiles: false,
-    });
-    setProjectZipBusy(false);
-    if (!res.success) {
-      setRestoreMessage({
-        type: 'error',
-        text: res.message || 'Échec du déploiement du package projet .zip.',
-      });
-      return;
-    }
-    setRestoreMessage({
-      type: 'success',
-      text: res.message || 'Package projet déployé avec succès.',
-    });
-  };
 
   // Formatted SQL generated preview text
   const generatedSqlDump = useMemo(() => {
@@ -191,100 +155,6 @@ export const DatabaseManagerView: React.FC = () => {
   const generatedSqlSizeKb = useMemo(() => {
     return (new Blob([generatedSqlDump]).size / 1024).toFixed(1);
   }, [generatedSqlDump]);
-
-  // Apply Hosting Presets for Connection
-  const applyPreset = (preset: 'supabase' | 'ovh' | 'hostinger' | 'o2switch' | 'localhost') => {
-    if (preset === 'supabase') {
-      setDbConfig((prev) => ({
-        ...prev,
-        engine: 'postgresql',
-        host: 'aws-0-eu-central-1.pooler.supabase.com',
-        port: 5432,
-        database: 'postgres',
-        username: 'postgres.votreprojet',
-        password: prev.password || '',
-        connectionString: prev.connectionString || '',
-        prefix: 'sav_',
-        hostingPreset: 'supabase',
-        ssl: true,
-      }));
-    } else if (preset === 'ovh') {
-      setDbConfig((prev) => ({
-        ...prev,
-        engine: 'mysql',
-        host: 'votrenom.mysql.db',
-        port: 3306,
-        database: 'votrenom_savio',
-        username: 'votrenom_savio',
-        password: prev.password || '',
-        connectionString: '',
-        prefix: 'sav_',
-        hostingPreset: 'ovh',
-        ssl: false,
-      }));
-    } else if (preset === 'hostinger') {
-      setDbConfig((prev) => ({
-        ...prev,
-        engine: 'mysql',
-        host: 'localhost',
-        port: 3306,
-        database: 'u123456789_savio',
-        username: 'u123456789_savio',
-        password: prev.password || '',
-        connectionString: '',
-        prefix: 'sav_',
-        hostingPreset: 'hostinger',
-        ssl: false,
-      }));
-    } else if (preset === 'o2switch') {
-      setDbConfig((prev) => ({
-        ...prev,
-        engine: 'mariadb',
-        host: 'localhost',
-        port: 3306,
-        database: 'cpuser_savio',
-        username: 'cpuser_savio',
-        password: prev.password || '',
-        connectionString: '',
-        prefix: 'sav_',
-        hostingPreset: 'o2switch',
-        ssl: false,
-      }));
-    } else {
-      setDbConfig((prev) => ({
-        ...prev,
-        engine: 'mariadb',
-        host: '127.0.0.1',
-        port: 3306,
-        database: 'savio_production',
-        username: 'root',
-        password: '',
-        connectionString: '',
-        prefix: 'sav_',
-        hostingPreset: 'localhost',
-        ssl: false,
-      }));
-    }
-    setTestResult(null);
-    setInitResult(null);
-  };
-
-  // Preset for Export Configuration
-  const applyExportPreset = (preset: 'ovh' | 'hostinger' | 'standard') => {
-    setExportOptions((prev) => ({
-      ...prev,
-      targetHost: preset,
-      batchInserts: true,
-      includeDropTable: true,
-      includeCreateDb: false,
-      databaseName:
-        preset === 'ovh'
-          ? (prev.databaseName || 'votrenom_savio')
-          : preset === 'hostinger'
-          ? (prev.databaseName || 'u123456789_savio')
-          : (prev.databaseName || 'savio_production'),
-    }));
-  };
 
   const handleTestConnection = async () => {
     setIsTesting(true);
@@ -472,13 +342,6 @@ export const DatabaseManagerView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPhpBridge = () => {
-    const a = document.createElement('a');
-    a.href = '/api/v1/database/download-php-bridge';
-    a.download = 'savio_api.php';
-    a.click();
-  };
-
   const handleCopyDump = () => {
     navigator.clipboard.writeText(api.generateSqlDump());
     setCopiedDump(true);
@@ -562,21 +425,6 @@ export const DatabaseManagerView: React.FC = () => {
         }}
       />
 
-      {/* Hidden File Input for Project .zip install/update */}
-      <input
-        type="file"
-        ref={projectZipInputRef}
-        accept=".zip,application/zip"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) {
-            handleImportProjectZip(file);
-            e.target.value = '';
-          }
-        }}
-      />
-
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -584,68 +432,7 @@ export const DatabaseManagerView: React.FC = () => {
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Base de Données & Export SQL Formaté
             </h1>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-              OVH & Hostinger Ready
-            </span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
-            <span>SGBD Relationnel : MySQL 8.0+ / MariaDB 11.x (Format phpMyAdmin & Node/PHP)</span>
-            <span aria-hidden="true">·</span>
-            <span>Préfixe : <code className="font-mono text-slate-700">{dbConfig.prefix}</code></span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            disabled={projectZipBusy}
-            onClick={handleExportProjectZip}
-            className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-            title="Exporter l'application complète SAV.IO et ses modules dans une archive .zip installable"
-          >
-            <FolderArchive className="w-4 h-4" />
-            <span>Exporter Projet (.zip)</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={projectZipBusy}
-            onClick={() => projectZipInputRef.current?.click()}
-            className="flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 disabled:opacity-50 rounded-lg text-xs font-semibold shadow-2xs transition-colors"
-            title="Importer et déployer un package projet SAV.IO (.zip)"
-          >
-            <Upload className="w-4 h-4 text-blue-600" />
-            <span>Déployer Projet (.zip)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('export_sql')}
-            className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-            title="Exporter les données locales dans un dump SQL formaté pour OVH ou Hostinger"
-          >
-            <Download className="w-4 h-4" />
-            <span>Exporter Dump SQL Formaté</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadPhpBridge}
-            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-            title="Télécharger la passerelle PHP pour hébergement mutualisé OVH ou Hostinger"
-          >
-            <Zap className="w-4 h-4" />
-            <span>Passerelle PHP (api.php)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Restaurer (.sql / .json)</span>
-          </button>
         </div>
       </div>
 
@@ -661,7 +448,7 @@ export const DatabaseManagerView: React.FC = () => {
           }`}
         >
           <Server className="w-4 h-4" />
-          <span>Connexion Base Réelle (MySQL / MariaDB)</span>
+          <span>Connexion Base</span>
         </button>
 
         <button
@@ -674,7 +461,7 @@ export const DatabaseManagerView: React.FC = () => {
           }`}
         >
           <Sparkles className="w-4 h-4 text-amber-500" />
-          <span>Exporter Données (SQL Formaté)</span>
+          <span>Export / Import</span>
         </button>
 
         <button
@@ -690,18 +477,6 @@ export const DatabaseManagerView: React.FC = () => {
           <span>Schéma Relationnel & Tables ({tables.length})</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('guides')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-            activeTab === 'guides'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-          }`}
-        >
-          <BookOpen className="w-4 h-4" />
-          <span>Tutoriel phpMyAdmin & Déploiement</span>
-        </button>
       </div>
 
       {/* Restoration Notification Banner */}
@@ -808,6 +583,75 @@ export const DatabaseManagerView: React.FC = () => {
         </div>
       )}
 
+      {showDbUnlockConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Voulez-vous vraiment changer de base de données ?
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    À connaître avant d&apos;accéder aux paramètres de connexion
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDbUnlockConfirm(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed bg-amber-50/70 border border-amber-200/80 rounded-xl p-4">
+              <p className="font-semibold text-amber-950">
+                Points importants à vérifier avant de continuer :
+              </p>
+              <ul className="space-y-1.5 list-disc pl-4 text-slate-700">
+                <li>
+                  <strong>Sauvegarde préalable recommandée :</strong> exportez d&apos;abord vos données (SQL ou JSON) depuis l&apos;onglet <strong>Export / Import</strong> pour éviter toute perte.
+                </li>
+                <li>
+                  <strong>Impact sur la connexion active :</strong> modifier l&apos;hôte, la base ou les identifiants bascule l&apos;application vers un autre stockage et interrompt la synchronisation actuelle.
+                </li>
+                <li>
+                  <strong>Prérequis techniques :</strong> munissez-vous de vos identifiants SQL exacts (hôte, port, nom de base, utilisateur, mot de passe) et vérifiez que le préfixe des tables (ex. <code className="font-mono bg-white px-1 py-0.5 rounded border border-amber-200">sav_</code>) correspond si vous reprenez une base existante.
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowDbUnlockConfirm(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Annuler et garder verrouillé</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDbParamsUnlocked(true);
+                  setShowDbUnlockConfirm(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg shadow-xs transition-colors"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Oui, j&apos;ai compris — Déverrouiller</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* =========================================================================
           TAB 0: EXPORTER DONNÉES LOCALES (FORMATTED SQL DUMP EXPORTER)
       ========================================================================= */}
@@ -822,27 +666,28 @@ export const DatabaseManagerView: React.FC = () => {
                   <span>Export Direct depuis le Stockage Local (LocalStorage)</span>
                 </div>
                 <h2 className="text-lg font-bold text-white tracking-tight">
-                  Générateur de Dump SQL Formaté pour OVH & Hostinger
+                  Export &amp; Import de Base de Données
                 </h2>
                 <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                  Exportez l'intégralité de vos clients, dossiers SAV, devis, stocks atelier et journaux NF525 actuellement enregistrés en local vers un script SQL 100% compatible <strong>phpMyAdmin</strong>, <strong>MySQL 8.0</strong> et <strong>MariaDB 11.x</strong>.
+                  Exportez ou restaurez vos données (clients, dossiers SAV, stocks et journaux NF525) au format <strong>SQL</strong> ou <strong>JSON</strong>.
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleDownloadCustomDump}
-                  className="flex items-center justify-center gap-2 px-5 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  title="Exporter les données dans un dump SQL formaté pour OVH ou Hostinger"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Télécharger le Dump SQL (.sql)</span>
+                  <span>Exporter Dump SQL Formaté</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleDownloadJsonBackup}
-                  className="flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
                   title="Exporter l'intégralité des données et paramètres en JSON pour migration rapide"
                 >
                   <FileCheck2 className="w-4 h-4" />
@@ -851,8 +696,18 @@ export const DatabaseManagerView: React.FC = () => {
 
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold shadow-lg transition-all"
+                  title="Importer et restaurer une sauvegarde .sql ou .json"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Restaurer (.sql / .json)</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleCopyCustomDump}
-                  className="flex items-center justify-center gap-2 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-all"
                 >
                   {copiedCustomSql ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                   <span>{copiedCustomSql ? 'Copié !' : 'Copier SQL'}</span>
@@ -905,81 +760,8 @@ export const DatabaseManagerView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Preset & Formatting Parameters (7 cols) */}
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-blue-600" />
-                  <span>1. Choisissez le Profil de votre Hébergeur</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Chaque profil applique automatiquement les encodages, collations et directives recommandés pour phpMyAdmin :
-                </p>
-              </div>
-
-              {/* Host Selector Buttons */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => applyExportPreset('ovh')}
-                  className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                    exportOptions.targetHost === 'ovh'
-                      ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20 shadow-xs'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-blue-900">OVH Web Cloud</span>
-                    <span className="text-[10px] px-1.5 py-0.5 bg-blue-200 text-blue-800 rounded font-bold font-mono">
-                      MySQL 8 / MariaDB
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Optimisé pour phpMyAdmin OVH
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => applyExportPreset('hostinger')}
-                  className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                    exportOptions.targetHost === 'hostinger'
-                      ? 'border-purple-600 bg-purple-50/70 ring-2 ring-purple-500/20 shadow-xs'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-purple-900">Hostinger hPanel</span>
-                    <span className="text-[10px] px-1.5 py-0.5 bg-purple-200 text-purple-800 rounded font-bold font-mono">
-                      MariaDB 10.11
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Packet compacté & batchs
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => applyExportPreset('standard')}
-                  className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                    exportOptions.targetHost === 'standard'
-                      ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20 shadow-xs'
-                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-emerald-900">Standard Universel</span>
-                    <span className="text-[10px] px-1.5 py-0.5 bg-emerald-200 text-emerald-800 rounded font-bold font-mono">
-                      MySQL / MariaDB
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    o2switch, cPanel, Dédié, VPS
-                  </div>
-                </button>
-              </div>
-
               {/* Database & Table Prefix Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Nom de la Base Cible
@@ -1416,139 +1198,51 @@ export const DatabaseManagerView: React.FC = () => {
             </div>
           )}
 
-          {/* Quick Presets Bar */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-blue-600" />
-                  <span>Modèles de Configuration Rapide par Hébergeur</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Choisissez Supabase (PostgreSQL) ou votre hébergeur MySQL / MariaDB pour pré-remplir les paramètres recommandés :
-                </p>
-              </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-mono">
-                Port : {dbConfig.engine === 'postgresql' ? '5432 / 6543' : '3306'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              {/* Supabase Preset */}
+          {/* Database Parameters Form (Blurred & Locked by default) */}
+          <div className="relative bg-white p-6 rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {!dbParamsUnlocked && (
               <button
                 type="button"
-                onClick={() => applyPreset('supabase')}
-                className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                  dbConfig.hostingPreset === 'supabase' || dbConfig.host.includes('supabase')
-                    ? 'border-emerald-500 bg-emerald-50/80 shadow-xs ring-2 ring-emerald-500/20'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/80'
-                }`}
+                onClick={() => setShowDbUnlockConfirm(true)}
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-slate-900/15 backdrop-blur-xs hover:bg-slate-900/20 transition-colors cursor-pointer text-center group"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-emerald-950">Supabase</span>
-                  <span className="text-[10px] px-1.5 py-0.5 bg-emerald-200 text-emerald-900 rounded font-bold font-mono">
-                    PostgreSQL
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  SSL auto · Sans DB_SSL
+                <div className="bg-white/95 border border-slate-200 rounded-2xl px-6 py-5 shadow-xl max-w-md space-y-2.5 group-hover:scale-[1.01] transition-transform">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto shadow-sm">
+                    <Lock className="w-6 h-6" />
+                  </div>
+                  <div className="font-bold text-slate-900 text-sm">
+                    Paramètres de la base de données verrouillés
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Cliquez ici si vous souhaitez changer ou reconfigurer la base de données.
+                  </p>
                 </div>
               </button>
+            )}
 
-              {/* OVH Preset */}
-              <button
-                type="button"
-                onClick={() => applyPreset('ovh')}
-                className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                  dbConfig.hostingPreset === 'ovh' || dbConfig.host.includes('mysql.db')
-                    ? 'border-blue-500 bg-blue-50/70 shadow-xs ring-2 ring-blue-500/20'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-blue-900">OVH Web Cloud</span>
-                  <span className="text-[10px] px-1.5 py-0.5 bg-blue-200/70 text-blue-800 rounded font-bold font-mono">
-                    xxx.mysql.db
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Mutualisé & Cloud Web
-                </div>
-              </button>
-
-              {/* Hostinger Preset */}
-              <button
-                type="button"
-                onClick={() => applyPreset('hostinger')}
-                className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                  dbConfig.hostingPreset === 'hostinger'
-                    ? 'border-purple-500 bg-purple-50/70 shadow-xs ring-2 ring-purple-500/20'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-purple-900">Hostinger hPanel</span>
-                  <span className="text-[10px] px-1.5 py-0.5 bg-purple-200/70 text-purple-800 rounded font-bold font-mono">
-                    localhost
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Premium & Business Web
-                </div>
-              </button>
-
-              {/* o2switch / cPanel */}
-              <button
-                type="button"
-                onClick={() => applyPreset('o2switch')}
-                className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                  dbConfig.hostingPreset === 'o2switch'
-                    ? 'border-amber-500 bg-amber-50/70 shadow-xs ring-2 ring-amber-500/20'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-amber-950">o2switch & cPanel</span>
-                  <span className="text-[10px] px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded font-bold font-mono">
-                    localhost
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  MariaDB 10.x/11.x cPanel
-                </div>
-              </button>
-
-              {/* Localhost / VPS */}
-              <button
-                type="button"
-                onClick={() => applyPreset('localhost')}
-                className={`p-3.5 rounded-xl border text-left transition-all relative ${
-                  dbConfig.hostingPreset === 'localhost' || dbConfig.host === '127.0.0.1'
-                    ? 'border-slate-700 bg-slate-100 shadow-xs ring-2 ring-slate-700/20'
-                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-slate-900">Serveur Dédié / VPS</span>
-                  <span className="text-[10px] px-1.5 py-0.5 bg-slate-200 text-slate-800 rounded font-bold font-mono">
-                    127.0.0.1
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Docker, Linux VPS, Root
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Database Parameters Form */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
+            <div
+              className={`space-y-6 transition-all duration-300 ${
+                !dbParamsUnlocked ? 'blur-md select-none pointer-events-none opacity-55' : ''
+              }`}
+              aria-hidden={!dbParamsUnlocked}
+            >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-slate-700" />
                 <h3 className="font-bold text-slate-900 text-sm">
                   Paramètres de Connexion Base de Données Réelle
                 </h3>
+                {dbParamsUnlocked && (
+                  <button
+                    type="button"
+                    onClick={() => setDbParamsUnlocked(false)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors"
+                    title="Reverrouiller et masquer cette section"
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>Verrouiller</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg">
@@ -1835,6 +1529,7 @@ export const DatabaseManagerView: React.FC = () => {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -1924,15 +1619,6 @@ export const DatabaseManagerView: React.FC = () => {
               >
                 <Code className="w-3.5 h-3.5 text-slate-500" />
                 <span>{showSqlDumpPreview ? 'Masquer Aperçu SQL' : 'Aperçu Requêtes SQL'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowRestoreModal(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-slate-500" />
-                <span>Coller SQL</span>
               </button>
             </div>
           </div>
@@ -2070,138 +1756,6 @@ export const DatabaseManagerView: React.FC = () => {
         </div>
       )}
 
-      {/* =========================================================================
-          TAB 3: TUTORIEL PHPMYADMIN & GUIDES PAS-À-PAS
-      ========================================================================= */}
-      {activeTab === 'guides' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Guide OVH */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
-                  OVH
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">Guide Configuration OVH Web Cloud</h3>
-                  <span className="text-xs text-slate-500">Bases de Données MySQL & phpMyAdmin</span>
-                </div>
-              </div>
-
-              <ol className="list-decimal list-inside space-y-2.5 text-xs text-slate-700 leading-relaxed">
-                <li>
-                  Connectez-vous à votre <strong>Espace Client OVHcloud</strong>.
-                </li>
-                <li>
-                  Dans la colonne de gauche, cliquez sur <strong>Web Cloud</strong> &gt; <strong>Hébergements</strong> &gt; Votre domaine.
-                </li>
-                <li>
-                  Allez sur l'onglet <strong>Bases de données</strong>, puis cliquez sur <strong>Créer une base de données</strong>.
-                </li>
-                <li>
-                  Sélectionnez <strong>MySQL v.8</strong> ou <strong>MariaDB</strong>, définissez un nom d'utilisateur et un mot de passe sécurisé.
-                </li>
-                <li>
-                  Notez l'adresse du serveur SQL (ex: <code>votreid.mysql.db</code>).
-                </li>
-                <li>
-                  Cliquez sur les <strong>...</strong> à droite de la base &gt; <strong>Accéder à phpMyAdmin</strong>.
-                </li>
-                <li>
-                  Dans phpMyAdmin, cliquez sur l'onglet <strong>Importer</strong>, sélectionnez le fichier <code>savio_export_ovh_*.sql</code> et validez !
-                </li>
-              </ol>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadCustomDump}
-                  className="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Télécharger le .SQL pour phpMyAdmin OVH</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Guide Hostinger */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-                <div className="w-9 h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center font-bold text-sm">
-                  HOST
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">Guide Configuration Hostinger hPanel</h3>
-                  <span className="text-xs text-slate-500">Bases de Données MySQL & phpMyAdmin</span>
-                </div>
-              </div>
-
-              <ol className="list-decimal list-inside space-y-2.5 text-xs text-slate-700 leading-relaxed">
-                <li>
-                  Connectez-vous au <strong>Tableau de Bord Hostinger (hPanel)</strong>.
-                </li>
-                <li>
-                  Accédez à la section <strong>Bases de données</strong> &gt; <strong>Gestion MySQL</strong>.
-                </li>
-                <li>
-                  Renseignez le <strong>Nom de la base</strong> (ex: <code>u123456789_savio</code>), le <strong>Nom d'utilisateur</strong> et un <strong>Mot de passe</strong>.
-                </li>
-                <li>
-                  Cliquez sur <strong>Créer</strong>.
-                </li>
-                <li>
-                  Dans la liste des bases, cliquez sur le bouton <strong>Entrer dans phpMyAdmin</strong>.
-                </li>
-                <li>
-                  Dans phpMyAdmin, cliquez sur l'onglet <strong>Importer</strong>, choisissez <code>savio_export_hostinger_*.sql</code> puis cliquez sur <strong>Exécuter</strong>.
-                </li>
-                <li>
-                  Votre hôte MySQL sur Hostinger est <code>localhost</code> (ou l'adresse IP affichée dans la liste).
-                </li>
-              </ol>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadCustomDump}
-                  className="w-full py-2 px-3 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Télécharger le .SQL pour phpMyAdmin Hostinger</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Deployment FAQ & Tips */}
-          <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-3">
-            <h4 className="font-bold text-xs text-slate-900 flex items-center gap-2">
-              <HelpCircle className="w-4 h-4 text-slate-600" />
-              <span>Questions Fréquentes (FAQ Déploiement)</span>
-            </h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-600">
-              <div className="space-y-1">
-                <div className="font-bold text-slate-800">
-                  Puis-je utiliser un hébergement mutualisé PHP sans Node.js (OVH, Hostinger) ?
-                </div>
-                <p>
-                  Oui ! Utilisez le bouton <strong>Exporter Projet (.zip)</strong> : l'archive contient <code>index.php</code>, l'installeur <code>/install/index.php</code> (avec <code>schema.sql</code>), les dossiers de décompression <code>/var/unpack/</code>, <code>/modules/</code> et l'API PHP <code>/api/index.php</code> (ainsi que la passerelle autonome <code>savio_api.php</code>).
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <div className="font-bold text-slate-800">
-                  Pourquoi mon hébergeur bloque-t-il la connexion directe au port 3306 ?
-                </div>
-                <p>
-                  Par mesure de sécurité, OVH et Hostinger bloquent souvent les connexions distantes directes au port 3306 depuis l'extérieur. Dans ce cas, soit vous activez l'option "IP autorisée" dans leur panneau de contrôle, soit vous importez le dump SQL formaté directement dans phpMyAdmin.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

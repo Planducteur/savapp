@@ -130,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
                   window.open(
                     window.location.pathname + '?mode=client',
                     'SAVIO_CUSTOMER_DISPLAY',
-                    'width=1024,height=768'
+                    'width=1024,height=768,noopener,noreferrer'
                   )
                 }
                 className="hidden sm:flex items-center p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors"

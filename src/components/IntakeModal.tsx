@@ -299,7 +299,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
             headerExtra={
               <button
                 type="button"
-                onClick={() => window.open(window.location.pathname + '?mode=client', 'SAVIO_CUSTOMER_DISPLAY', 'width=1024,height=768')}
+                onClick={() => window.open(window.location.pathname + '?mode=client', 'SAVIO_CUSTOMER_DISPLAY', 'width=1024,height=768,noopener,noreferrer')}
                 className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1"
                 title="Ouvrir la saisie sur la tablette client"
               >

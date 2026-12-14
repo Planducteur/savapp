@@ -4,22 +4,27 @@
  */
 
 import crypto from 'crypto';
+import dns from 'dns';
 import fs from 'fs';
+import net from 'net';
 import zlib from 'zlib';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
-import { SignJWT, jwtVerify, importPKCS8, importSPKI } from 'jose';
+import { SignJWT, jwtVerify, importPKCS8, importSPKI, decodeProtectedHeader } from 'jose';
 import { Request, Response, NextFunction } from 'express';
 import {
-  ED25519_KEY_SOURCE,
-  ED25519_PRIVATE_KEY_PEM,
-  ED25519_PUBLIC_KEY_PEM,
   ENV_FILE_PATH,
   INSTALL_DIR,
   INSTALL_LOCK_PATH,
-  SESSION_SECRET,
+  SecretsKeyring,
+  KeyVersion,
+  loadOrInitSecretsKeyring,
+  saveSecretsKeyring,
+  generateEd25519PairKeyVersion,
+  generateSymmetricKeyVersion,
   SESSION_SECRET_IS_EPHEMERAL,
   SESSION_SECRET_SOURCE,
-  WEBHOOK_HMAC_SECRET,
+  ED25519_KEY_SOURCE,
+  writeProtectedFile,
 } from '../config/constants';
 import { logger } from './Logger';
 
@@ -27,14 +32,157 @@ export interface SessionPayload {
   sub: string;
   email: string;
   role: string;
+  sid?: string;
   jti?: string;
   iat?: number;
   exp?: number;
 }
 
 // ============================================================================
+// 0. Trousseau de Secrets Versionné & Rotation à Chaud (Zero-Downtime Grace)
+// ============================================================================
+
+let activeKeyring: SecretsKeyring = loadOrInitSecretsKeyring();
+type JoseCryptoKey = Awaited<ReturnType<typeof importPKCS8>>;
+const joseKeyCache = new Map<string, JoseCryptoKey>();
+
+export type SecretRotationTarget = 'jwt' | 'session' | 'webhook' | 'db_kek';
+
+function getMaxPreviousVersions(): number {
+  return 4;
+}
+
+export function getAccessTokenTtlSeconds(): number {
+  const mins = Number(process.env.SAVIO_ACCESS_TTL_MIN || 15);
+  const clamped = Number.isFinite(mins) ? Math.min(Math.max(mins, 5), 1440) : 15;
+  return clamped * 60;
+}
+
+export function getRefreshTokenTtlDays(): number {
+  const days = Number(process.env.SAVIO_REFRESH_TTL_DAYS || 30);
+  return Number.isFinite(days) ? Math.min(Math.max(days, 1), 365) : 30;
+}
+
+function getAllSessionSecrets(): string[] {
+  const list = [activeKeyring.session.current.secret, ...activeKeyring.session.previous.map((k) => k.secret)].filter(
+    (s): s is string => Boolean(s && s.length >= 16)
+  );
+  return list.length > 0 ? list : [crypto.randomBytes(32).toString('hex')];
+}
+
+function getAllWebhookSecrets(): string[] {
+  const list = [activeKeyring.webhook.current.secret, ...activeKeyring.webhook.previous.map((k) => k.secret)].filter(
+    (s): s is string => Boolean(s && s.length >= 16)
+  );
+  return list.length > 0 ? list : [crypto.randomBytes(48).toString('hex')];
+}
+
+function deriveDbKeyFromSecret(secret: string): Buffer {
+  return Buffer.from(
+    crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'savio-db-aes256gcm-salt', 'savio-pii-and-secrets-v1', 32)
+  );
+}
+
+export function getKeyringPublicStatus() {
+  return {
+    version: activeKeyring.version,
+    updatedAt: activeKeyring.updatedAt,
+    lastRotatedAt: activeKeyring.lastRotatedAt,
+    rotationCount: activeKeyring.rotationCount,
+    jwt: {
+      currentKid: activeKeyring.jwt.current.kid,
+      createdAt: activeKeyring.jwt.current.createdAt,
+      source: activeKeyring.jwt.current.source,
+      previousKeysCount: activeKeyring.jwt.previous.length,
+    },
+    session: {
+      currentKid: activeKeyring.session.current.kid,
+      createdAt: activeKeyring.session.current.createdAt,
+      source: activeKeyring.session.current.source,
+      previousKeysCount: activeKeyring.session.previous.length,
+    },
+    webhook: {
+      currentKid: activeKeyring.webhook.current.kid,
+      createdAt: activeKeyring.webhook.current.createdAt,
+      source: activeKeyring.webhook.current.source,
+      previousKeysCount: activeKeyring.webhook.previous.length,
+    },
+    dbKek: {
+      currentKid: activeKeyring.dbKek.current.kid,
+      createdAt: activeKeyring.dbKek.current.createdAt,
+      source: activeKeyring.dbKek.current.source,
+      previousKeysCount: activeKeyring.dbKek.previous.length,
+    },
+  };
+}
+
+export function rotateApplicationSecrets(targets: SecretRotationTarget[] | 'all' = 'all'): {
+  rotated: SecretRotationTarget[];
+  status: ReturnType<typeof getKeyringPublicStatus>;
+} {
+  const requested: SecretRotationTarget[] =
+    targets === 'all' ? ['jwt', 'session', 'webhook', 'db_kek'] : Array.from(new Set(targets));
+  const maxPrev = getMaxPreviousVersions();
+  const rotated: SecretRotationTarget[] = [];
+
+  if (requested.includes('jwt')) {
+    const old = activeKeyring.jwt.current;
+    activeKeyring.jwt.previous = [old, ...activeKeyring.jwt.previous].slice(0, maxPrev);
+    activeKeyring.jwt.current = generateEd25519PairKeyVersion();
+    joseKeyCache.clear();
+    rotated.push('jwt');
+  }
+
+  if (requested.includes('session')) {
+    const old = activeKeyring.session.current;
+    activeKeyring.session.previous = [old, ...activeKeyring.session.previous].slice(0, maxPrev);
+    activeKeyring.session.current = generateSymmetricKeyVersion('sess', 32);
+    rotated.push('session');
+  }
+
+  if (requested.includes('webhook')) {
+    const old = activeKeyring.webhook.current;
+    activeKeyring.webhook.previous = [old, ...activeKeyring.webhook.previous].slice(0, maxPrev);
+    activeKeyring.webhook.current = generateSymmetricKeyVersion('wh', 48);
+    rotated.push('webhook');
+  }
+
+  if (requested.includes('db_kek')) {
+    const old = activeKeyring.dbKek.current;
+    activeKeyring.dbKek.previous = [old, ...activeKeyring.dbKek.previous].slice(0, maxPrev);
+    activeKeyring.dbKek.current = generateSymmetricKeyVersion('kek', 32);
+    rotated.push('db_kek');
+  }
+
+  if (rotated.length > 0) {
+    activeKeyring.lastRotatedAt = new Date().toISOString();
+    activeKeyring.rotationCount = Number(activeKeyring.rotationCount || 0) + 1;
+    saveSecretsKeyring(activeKeyring);
+    logger.security('SECURITY', 'SECRETS_ROTATED', `Rotation cryptographique effectuée (${rotated.join(', ')})`, {
+      status: 'ok',
+    });
+  }
+
+  return { rotated, status: getKeyringPublicStatus() };
+}
+
+// ============================================================================
 // 1. Mots de passe : Argon2id (@node-rs/argon2) avec rétrocompatibilité scrypt
 // ============================================================================
+
+export function validatePasswordStrength(password: string): { valid: boolean; message?: string } {
+  const pwd = String(password || '');
+  if (pwd.length < 8) {
+    return { valid: false, message: 'Le mot de passe doit contenir au moins 8 caractères.' };
+  }
+  if (!/[a-z]/.test(pwd) || !/[A-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
+    return {
+      valid: false,
+      message: 'Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.',
+    };
+  }
+  return { valid: true };
+}
 
 export async function hashPassword(password: string): Promise<string> {
   return argon2Hash(String(password), {
@@ -54,7 +202,6 @@ export async function verifyPassword(password: string, storedHash: string): Prom
       return false;
     }
   }
-  // Legacy scrypt fallback for existing accounts prior to Argon2id migration
   if (!storedHash.includes(':')) return false;
   const [salt, expectedHex] = storedHash.split(':');
   if (!salt || !expectedHex) return false;
@@ -69,119 +216,482 @@ export function needsPasswordRehash(storedHash: string): boolean {
 }
 
 // ============================================================================
-// 2. Sessions / Tokens API : Ed25519 (EdDSA via jose)
+// 2. Sessions / Tokens API : Ed25519 (EdDSA via jose) + Refresh Tokens & Révocation
 // ============================================================================
 
-type JoseCryptoKey = Awaited<ReturnType<typeof importPKCS8>>;
-let cachedEd25519PrivateKey: JoseCryptoKey | null = null;
-let cachedEd25519PublicKey: JoseCryptoKey | null = null;
+const revokedSessionIds = new Map<string, number>();
 
-async function getEd25519SigningKey(): Promise<JoseCryptoKey> {
-  if (!cachedEd25519PrivateKey) {
-    cachedEd25519PrivateKey = await importPKCS8(ED25519_PRIVATE_KEY_PEM, 'EdDSA');
+export function revokeSessionIdInMemory(sid: string, expUnixSec?: number): void {
+  if (!sid) return;
+  const fallbackExp = Math.floor(Date.now() / 1000) + 24 * 3600;
+  revokedSessionIds.set(sid, expUnixSec && expUnixSec > 0 ? expUnixSec : fallbackExp);
+  if (revokedSessionIds.size > 5000) {
+    const now = Math.floor(Date.now() / 1000);
+    for (const [k, exp] of revokedSessionIds.entries()) {
+      if (exp <= now) revokedSessionIds.delete(k);
+    }
   }
-  return cachedEd25519PrivateKey;
 }
 
-async function getEd25519VerifyKey(): Promise<JoseCryptoKey> {
-  if (!cachedEd25519PublicKey) {
-    cachedEd25519PublicKey = await importSPKI(ED25519_PUBLIC_KEY_PEM, 'EdDSA');
+export function isSessionIdRevokedInMemory(sid?: string): boolean {
+  if (!sid) return false;
+  const exp = revokedSessionIds.get(sid);
+  if (!exp) return false;
+  if (exp <= Math.floor(Date.now() / 1000)) {
+    revokedSessionIds.delete(sid);
+    return false;
   }
-  return cachedEd25519PublicKey;
+  return true;
 }
 
-export async function issueAuthToken(user: { id: string; email: string; role: string }): Promise<string> {
-  const privateKey = await getEd25519SigningKey();
+async function getEd25519PrivateKeyForVersion(ver: KeyVersion): Promise<JoseCryptoKey> {
+  const cacheKey = `priv:${ver.kid}`;
+  const cached = joseKeyCache.get(cacheKey);
+  if (cached) return cached;
+  const key = await importPKCS8(ver.privateKeyPem || '', 'EdDSA');
+  joseKeyCache.set(cacheKey, key);
+  return key;
+}
+
+async function getEd25519PublicKeyForVersion(ver: KeyVersion): Promise<JoseCryptoKey> {
+  const cacheKey = `pub:${ver.kid}`;
+  const cached = joseKeyCache.get(cacheKey);
+  if (cached) return cached;
+  const key = await importSPKI(ver.publicKeyPem || '', 'EdDSA');
+  joseKeyCache.set(cacheKey, key);
+  return key;
+}
+
+export async function issueAuthToken(user: {
+  id: string;
+  email: string;
+  role: string;
+  sid?: string;
+}): Promise<string> {
+  const current = activeKeyring.jwt.current;
+  const privateKey = await getEd25519PrivateKeyForVersion(current);
+  const ttlSec = getAccessTokenTtlSeconds();
   return new SignJWT({
     sub: user.id,
     email: user.email,
     role: user.role,
+    ...(user.sid ? { sid: user.sid } : {}),
   })
-    .setProtectedHeader({ alg: 'EdDSA', typ: 'JWT' })
+    .setProtectedHeader({ alg: 'EdDSA', typ: 'JWT', kid: current.kid })
     .setJti(crypto.randomBytes(12).toString('hex'))
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime(`${ttlSec}s`)
     .sign(privateKey);
 }
 
 export async function verifyAuthToken(token: string): Promise<SessionPayload | null> {
   try {
     if (!token || token.split('.').length !== 3) return null;
-    const publicKey = await getEd25519VerifyKey();
-    const { payload } = await jwtVerify(token, publicKey, {
-      algorithms: ['EdDSA'],
-    });
-    if (!payload.sub || !payload.email || !payload.role) return null;
-    return {
-      sub: String(payload.sub),
-      email: String(payload.email),
-      role: String(payload.role),
-      jti: payload.jti ? String(payload.jti) : undefined,
-      iat: typeof payload.iat === 'number' ? payload.iat : undefined,
-      exp: typeof payload.exp === 'number' ? payload.exp : undefined,
-    };
+    const header = decodeProtectedHeader(token);
+    const allVersions = [activeKeyring.jwt.current, ...activeKeyring.jwt.previous];
+    const orderedVersions = header.kid
+      ? [
+          ...allVersions.filter((v) => v.kid === header.kid),
+          ...allVersions.filter((v) => v.kid !== header.kid),
+        ]
+      : allVersions;
+
+    for (const ver of orderedVersions) {
+      if (!ver.publicKeyPem) continue;
+      try {
+        const publicKey = await getEd25519PublicKeyForVersion(ver);
+        const { payload } = await jwtVerify(token, publicKey, {
+          algorithms: ['EdDSA'],
+        });
+        if (!payload.sub || !payload.email || !payload.role) return null;
+        const sid = payload.sid ? String(payload.sid) : undefined;
+        if (sid && isSessionIdRevokedInMemory(sid)) return null;
+        return {
+          sub: String(payload.sub),
+          email: String(payload.email),
+          role: String(payload.role),
+          sid,
+          jti: payload.jti ? String(payload.jti) : undefined,
+          iat: typeof payload.iat === 'number' ? payload.iat : undefined,
+          exp: typeof payload.exp === 'number' ? payload.exp : undefined,
+        };
+      } catch {
+        // Try next key in keyring (grace period during rotation)
+      }
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
+export function generateRefreshToken(sid: string): string {
+  return `savio_rt_${sid}.${crypto.randomBytes(36).toString('base64url')}`;
+}
+
+export function parseRefreshTokenSid(rawToken: string): string | null {
+  const s = String(rawToken || '').trim();
+  if (!s.startsWith('savio_rt_')) return null;
+  const dotIdx = s.indexOf('.');
+  if (dotIdx <= 'savio_rt_'.length) return null;
+  const sid = s.slice('savio_rt_'.length, dotIdx);
+  return /^[a-zA-Z0-9_-]{8,64}$/.test(sid) ? sid : null;
+}
+
+export function hashSecretToken(token: string): string {
+  return crypto.createHash('sha256').update(String(token), 'utf8').digest('hex');
+}
+
+export function isRequestHttps(req: Request): boolean {
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') return true;
+  const appUrl = (process.env.APP_URL || '').trim().toLowerCase();
+  return appUrl.startsWith('https://') && req.headers['x-forwarded-host'] !== undefined;
+}
+
+export function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie || '';
+  const out: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+export function setAuthCookies(
+  req: Request,
+  res: Response,
+  opts: { accessToken: string; refreshToken?: string; accessTtlSec?: number; refreshTtlSec?: number }
+): void {
+  const isHttps = isRequestHttps(req);
+  const accessTtlMs = (opts.accessTtlSec ?? getAccessTokenTtlSeconds()) * 1000;
+  const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
+
+  res.cookie('savio_access', opts.accessToken, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    partitioned: isHttps,
+    path: '/api',
+    maxAge: accessTtlMs,
+  } as any);
+
+  if (opts.refreshToken) {
+    res.cookie('savio_refresh', opts.refreshToken, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: isHttps ? 'none' : 'lax',
+      partitioned: isHttps,
+      path: '/api/v1/auth',
+      maxAge: refreshTtlMs,
+    } as any);
+  }
+}
+
+export function clearAuthCookies(req: Request, res: Response): void {
+  const isHttps = isRequestHttps(req);
+  const baseOpts = {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    partitioned: isHttps,
+  } as any;
+  res.clearCookie('savio_access', { ...baseOpts, path: '/api' });
+  res.clearCookie('savio_refresh', { ...baseOpts, path: '/api/v1/auth' });
+  res.clearCookie('savio_csrf_sid', { ...baseOpts, path: '/' });
+}
+
+export function extractAccessTokenFromRequest(req: Request): string | null {
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookies(req);
+  return cookies.savio_access ? String(cookies.savio_access).trim() : null;
+}
+
+export function extractRefreshTokenFromRequest(req: Request, bodyToken?: unknown): string | null {
+  const cookies = parseCookies(req);
+  if (cookies.savio_refresh && String(cookies.savio_refresh).trim()) {
+    return String(cookies.savio_refresh).trim();
+  }
+  if (typeof bodyToken === 'string' && bodyToken.trim()) {
+    return bodyToken.trim();
+  }
+  return null;
+}
+
 // ============================================================================
-// 3. Chiffrement authentifié base de données : AES-256-GCM (HKDF-SHA256)
+// 3. Chiffrement authentifié base de données : AES-256-GCM (HKDF-SHA256 + Rotation)
 // ============================================================================
 
 export const DB_FIELD_ENC_PREFIX = 'enc:aes256gcm:';
-
-const derivedDbAesKey = Buffer.from(
-  crypto.hkdfSync('sha256', Buffer.from(SESSION_SECRET, 'utf8'), 'savio-db-aes256gcm-salt', 'savio-pii-and-secrets-v1', 32)
-);
-const legacySecretAesKey = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+export const DB_FIELD_ENC_V2_PREFIX = 'enc:v2:';
 
 export function encryptSecret(plaintext: string): string {
+  const current = activeKeyring.dbKek.current;
+  const key = deriveDbKeyFromSecret(current.secret || '');
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', derivedDbAesKey, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `${DB_FIELD_ENC_PREFIX}${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+  return `${DB_FIELD_ENC_V2_PREFIX}${current.kid}:aes256gcm:${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
 }
 
 export function decryptSecret(encoded: string): string | null {
-  try {
-    const raw = String(encoded || '');
-    const isPrefixed = raw.startsWith(DB_FIELD_ENC_PREFIX);
-    const body = isPrefixed ? raw.slice(DB_FIELD_ENC_PREFIX.length) : raw;
-    const parts = body.split('.');
+  const raw = String(encoded || '');
+  if (!raw) return null;
+
+  // Format v2: enc:v2:<kid>:aes256gcm:<iv>.<tag>.<data>
+  if (raw.startsWith(DB_FIELD_ENC_V2_PREFIX)) {
+    const rest = raw.slice(DB_FIELD_ENC_V2_PREFIX.length);
+    const marker = ':aes256gcm:';
+    const markerIdx = rest.indexOf(marker);
+    if (markerIdx <= 0) return null;
+    const kid = rest.slice(0, markerIdx);
+    const parts = rest.slice(markerIdx + marker.length).split('.');
     if (parts.length !== 3) return null;
     const [ivB64, tagB64, dataB64] = parts;
-    const key = isPrefixed ? derivedDbAesKey : legacySecretAesKey;
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
-    decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
-    const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
-    return decrypted.toString('utf8');
-  } catch {
+
+    const allKeks = [activeKeyring.dbKek.current, ...activeKeyring.dbKek.previous];
+    const orderedKeks = [...allKeks.filter((k) => k.kid === kid), ...allKeks.filter((k) => k.kid !== kid)];
+    for (const kek of orderedKeks) {
+      if (!kek.secret) continue;
+      try {
+        const key = deriveDbKeyFromSecret(kek.secret);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
+        decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+        const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
+        return decrypted.toString('utf8');
+      } catch {
+        // try next key
+      }
+    }
     return null;
   }
+
+  // Format v1 / legacy
+  const isPrefixed = raw.startsWith(DB_FIELD_ENC_PREFIX);
+  const body = isPrefixed ? raw.slice(DB_FIELD_ENC_PREFIX.length) : raw;
+  const parts = body.split('.');
+  if (parts.length !== 3) return null;
+  const [ivB64, tagB64, dataB64] = parts;
+
+  const candidateSecrets = Array.from(
+    new Set([
+      activeKeyring.dbKek.current.secret,
+      ...activeKeyring.dbKek.previous.map((k) => k.secret),
+      ...getAllSessionSecrets(),
+    ])
+  ).filter((s): s is string => Boolean(s));
+
+  for (const secret of candidateSecrets) {
+    try {
+      const key = isPrefixed
+        ? deriveDbKeyFromSecret(secret)
+        : crypto.createHash('sha256').update(secret).digest();
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
+      decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+      const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      // try next key
+    }
+  }
+  return null;
+}
+
+export function isEncryptedDbValue(value: string): boolean {
+  return value.startsWith(DB_FIELD_ENC_V2_PREFIX) || value.startsWith(DB_FIELD_ENC_PREFIX);
 }
 
 export function encryptDbField(value: string | null | undefined): string {
   const s = String(value ?? '');
   if (!s) return '';
-  if (s.startsWith(DB_FIELD_ENC_PREFIX)) return s;
+  if (isEncryptedDbValue(s)) return s;
   return encryptSecret(s);
 }
 
 export function decryptDbField(value: string | null | undefined): string {
   const s = String(value ?? '');
   if (!s) return '';
-  if (!s.startsWith(DB_FIELD_ENC_PREFIX)) return s;
+  if (!isEncryptedDbValue(s)) return s;
   const decrypted = decryptSecret(s);
   return decrypted !== null ? decrypted : s;
 }
 
 // ============================================================================
-// 4. Webhooks / Paiements : HMAC-SHA512 + Anti-Rejeu (Horodatage <= 5 min + Nonce)
+// 4. Double Authentification (2FA TOTP RFC 6238) + Codes de secours
 // ============================================================================
 
-export const WEBHOOK_MAX_AGE_SEC = 300; // 5 minutes
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function base32Encode(buf: Buffer): string {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (let i = 0; i < buf.length; i++) {
+    value = (value << 8) | buf[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+function base32Decode(str: string): Buffer {
+  const clean = str.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+export function generateTotpSecret(): string {
+  return base32Encode(crypto.randomBytes(20));
+}
+
+export function buildOtpAuthUri(opts: { secretBase32: string; email: string; issuer?: string }): string {
+  const issuer = encodeURIComponent(opts.issuer || 'SAV.IO Atelier');
+  const account = encodeURIComponent(opts.email);
+  return `otpauth://totp/${issuer}:${account}?secret=${opts.secretBase32}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+}
+
+function computeTotpAtStep(secretBuf: Buffer, step: number): string {
+  const counter = Buffer.alloc(8);
+  counter.writeUInt32BE(Math.floor(step / 0x100000000), 0);
+  counter.writeUInt32BE(step >>> 0, 4);
+  const hmac = crypto.createHmac('sha1', secretBuf).update(counter).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binary =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binary % 1_000_000).padStart(6, '0');
+}
+
+export function verifyTotpCode(opts: {
+  secretBase32: string;
+  code: string;
+  window?: number;
+  lastAcceptedStep?: number;
+}): { valid: boolean; step?: number } {
+  const cleanCode = String(opts.code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) return { valid: false };
+  const secretBuf = base32Decode(opts.secretBase32);
+  if (secretBuf.length < 10) return { valid: false };
+  const currentStep = Math.floor(Date.now() / 1000 / 30);
+  const win = opts.window ?? 1;
+  const minAllowed = Number.isFinite(opts.lastAcceptedStep) ? Number(opts.lastAcceptedStep) + 1 : 0;
+
+  for (let delta = -win; delta <= win; delta++) {
+    const step = currentStep + delta;
+    if (step < minAllowed) continue;
+    const expected = computeTotpAtStep(secretBuf, step);
+    const a = Buffer.from(cleanCode, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return { valid: true, step };
+    }
+  }
+  return { valid: false };
+}
+
+export function generateBackupCodes(count = 8): { plainCodes: string[]; hashedCodes: string[] } {
+  const plainCodes: string[] = [];
+  const hashedCodes: string[] = [];
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let i = 0; i < count; i++) {
+    const raw = Array.from(crypto.randomBytes(8))
+      .map((b) => chars[b % chars.length])
+      .join('');
+    const formatted = `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+    plainCodes.push(formatted);
+    hashedCodes.push(hashSecretToken(formatted.replace(/-/g, '').toUpperCase()));
+  }
+  return { plainCodes, hashedCodes };
+}
+
+export function verifyBackupCode(code: string, hashedCodes: string[]): { valid: boolean; remainingHashes: string[] } {
+  const normalized = String(code || '').replace(/[\s-]/g, '').toUpperCase();
+  if (normalized.length < 8) return { valid: false, remainingHashes: hashedCodes };
+  const h = hashSecretToken(normalized);
+  const idx = hashedCodes.findIndex((stored) => {
+    const a = Buffer.from(stored, 'utf8');
+    const b = Buffer.from(h, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  });
+  if (idx === -1) return { valid: false, remainingHashes: hashedCodes };
+  const remainingHashes = hashedCodes.filter((_, i) => i !== idx);
+  return { valid: true, remainingHashes };
+}
+
+export function issueTwoFactorChallengeToken(payload: { userId: string; method: string }): string {
+  const exp = Math.floor(Date.now() / 1000) + 300;
+  const data = Buffer.from(
+    JSON.stringify({ userId: payload.userId, method: payload.method, exp, n: crypto.randomBytes(8).toString('hex') }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAllSessionSecrets()[0])
+    .update(`tfa:${data}`, 'utf8')
+    .digest('base64url');
+  return `tfa.${data}.${sig}`;
+}
+
+export function verifyTwoFactorChallengeToken(token: string): { userId: string; method: string } | null {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3 || parts[0] !== 'tfa') return null;
+    const [, data, sig] = parts;
+    const valid = getAllSessionSecrets().some((secret) => {
+      const expected = crypto.createHmac('sha256', secret).update(`tfa:${data}`, 'utf8').digest('base64url');
+      const a = Buffer.from(sig, 'utf8');
+      const b = Buffer.from(expected, 'utf8');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    });
+    if (!valid) return null;
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8'));
+    if (!parsed?.userId || !parsed?.exp || Math.floor(Date.now() / 1000) > Number(parsed.exp)) {
+      return null;
+    }
+    return { userId: String(parsed.userId), method: String(parsed.method || 'password') };
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// 5. Webhooks / Paiements : HMAC-SHA512 + Anti-Rejeu (Horodatage <= 5 min + Nonce)
+// ============================================================================
+
+export const WEBHOOK_MAX_AGE_SEC = 300;
 const seenWebhookNonces = new Map<string, number>();
 let replayBlockedCount = 0;
 
@@ -194,7 +704,7 @@ function cleanupExpiredWebhookNonces(nowSec: number): void {
 
 export function signWebhookHmacSha512(
   rawBody: string,
-  secret: string = WEBHOOK_HMAC_SECRET,
+  secret: string = getAllWebhookSecrets()[0],
   timestampSec: number = Math.floor(Date.now() / 1000),
   nonce: string = crypto.randomBytes(16).toString('hex')
 ): { timestamp: number; nonce: string; signature: string } {
@@ -238,7 +748,6 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
     };
   }
 
-  // Reject messages older than 5 minutes (300s) or >60s in the future
   if (nowSec - tsNum > maxAgeSec || tsNum - nowSec > 60) {
     replayBlockedCount++;
     return {
@@ -278,10 +787,14 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
     };
   }
 
-  const secret = opts.secret || WEBHOOK_HMAC_SECRET;
-  const expectedBuf = crypto.createHmac('sha512', secret).update(`${tsNum}.${nonce}.${opts.rawBody}`, 'utf8').digest();
+  const candidateSecrets = opts.secret ? [opts.secret] : getAllWebhookSecrets();
   const providedBuf = Buffer.from(sigHex, 'hex');
-  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+  const matched = candidateSecrets.some((sec) => {
+    const expectedBuf = crypto.createHmac('sha512', sec).update(`${tsNum}.${nonce}.${opts.rawBody}`, 'utf8').digest();
+    return providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
+  });
+
+  if (!matched) {
     return {
       valid: false,
       code: 'WEBHOOK_SIGNATURE_INVALID',
@@ -289,7 +802,6 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
     };
   }
 
-  // Record nonce only after cryptographic + timestamp validation succeeds
   seenWebhookNonces.set(nonce, nowSec + maxAgeSec);
   return {
     valid: true,
@@ -307,21 +819,219 @@ export function extractClientIp(req: Request): string {
 }
 
 // ============================================================================
-// CSRF Token Protection (HMAC-SHA256 bound to session/cookie identity)
+// 6. SSRF, Open Redirect, Mass Assignment & Prototype Pollution Guards
 // ============================================================================
 
-function parseCookies(req: Request): Record<string, string> {
-  const header = req.headers.cookie || '';
-  const out: Record<string, string> = {};
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx <= 0) continue;
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+function ipv4ToUint32(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let val = 0;
+  for (const part of parts) {
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    val = (val << 8) + n;
+  }
+  return val >>> 0;
+}
+
+export function isBlockedIpAddress(rawIp: string): boolean {
+  const ip = rawIp.replace(/^\[|\]$/g, '').split('%')[0].trim().toLowerCase();
+  if (!ip) return true;
+
+  if (ip.startsWith('::ffff:')) {
+    return isBlockedIpAddress(ip.slice(7));
+  }
+
+  const v4 = net.isIPv4(ip) ? ipv4ToUint32(ip) : null;
+  if (v4 !== null) {
+    const b0 = (v4 >>> 24) & 0xff;
+    const b1 = (v4 >>> 16) & 0xff;
+    if (b0 === 0) return true; // 0.0.0.0/8
+    if (b0 === 10) return true; // 10.0.0.0/8
+    if (b0 === 100 && b1 >= 64 && b1 <= 127) return true; // 100.64.0.0/10 CGNAT
+    if (b0 === 127) return true; // 127.0.0.0/8 loopback
+    if (b0 === 169 && b1 === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+    if (b0 === 172 && b1 >= 16 && b1 <= 31) return true; // 172.16.0.0/12
+    if (b0 === 192 && b1 === 0) return true; // 192.0.0.0/24
+    if (b0 === 192 && b1 === 168) return true; // 192.168.0.0/16
+    if (b0 === 198 && (b1 === 18 || b1 === 19)) return true; // 198.18.0.0/15
+    if (b0 >= 224) return true; // Multicast & Reserved
+    return false;
+  }
+
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // ULA fc00::/7
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true; // Link-local fe80::/10
+    if (ip.startsWith('ff')) return true; // Multicast
+    return false;
+  }
+
+  return true;
+}
+
+export async function assertSafeOutboundUrl(
+  rawUrl: string,
+  options?: { allowedHosts?: string[]; allowHttp?: boolean }
+): Promise<{ url: URL; resolvedIps: string[] }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error('URL externe malformée.');
+  }
+
+  const allowedProtocols = options?.allowHttp === false ? ['https:'] : ['https:', 'http:'];
+  if (!allowedProtocols.includes(parsed.protocol)) {
+    throw new Error(`Protocole réseau interdit (${parsed.protocol}). Utilisez HTTPS.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Identifiants intégrés dans l’URL interdits.');
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname.endsWith('.arpa')
+  ) {
+    throw new Error(`Hôte interne interdit (${hostname}).`);
+  }
+
+  if (options?.allowedHosts && options.allowedHosts.length > 0) {
+    const ok = options.allowedHosts.some(
+      (allowed) => hostname === allowed.toLowerCase() || hostname.endsWith(`.${allowed.toLowerCase()}`)
+    );
+    if (!ok) {
+      throw new Error(`Domaine non autorisé par la politique réseau (${hostname}).`);
+    }
+  }
+
+  if (net.isIP(hostname)) {
+    if (isBlockedIpAddress(hostname)) {
+      throw new Error('Adresse IP privée, locale ou métadonnées cloud bloquée.');
+    }
+    return { url: parsed, resolvedIps: [hostname] };
+  }
+
+  let records: dns.LookupAddress[];
+  try {
+    records = await dns.promises.lookup(hostname, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`Résolution DNS impossible pour ${hostname}.`);
+  }
+  if (!records || records.length === 0) {
+    throw new Error(`Aucune adresse IP résolue pour ${hostname}.`);
+  }
+  for (const rec of records) {
+    if (isBlockedIpAddress(rec.address)) {
+      throw new Error(`Résolution DNS vers une adresse privée/interne bloquée (${hostname}).`);
+    }
+  }
+  return { url: parsed, resolvedIps: records.map((r) => r.address) };
+}
+
+export async function safeFetchOutbound(
+  rawUrl: string,
+  init: RequestInit & { allowedHosts?: string[]; allowHttp?: boolean; timeoutMs?: number } = {}
+): Promise<globalThis.Response> {
+  const { allowedHosts, allowHttp, timeoutMs = 8000, ...fetchInit } = init;
+  const { url } = await assertSafeOutboundUrl(rawUrl, { allowedHosts, allowHttp });
+  return fetch(url.toString(), {
+    ...fetchInit,
+    redirect: 'error',
+    signal: fetchInit.signal || AbortSignal.timeout(timeoutMs),
+  });
+}
+
+export function sanitizeSafeRedirectUrl(rawUrl: string | undefined | null, req: Request, fallbackPath = '/'): string {
+  const s = String(rawUrl || '').trim();
+  if (!s) return fallbackPath;
+  if (s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && !s.includes('\n') && !s.includes('\r')) {
+    return s;
+  }
+  try {
+    const parsed = new URL(s);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return fallbackPath;
+    const reqHost = getRequestHost(req);
+    if (reqHost && parsed.host.toLowerCase() === reqHost) {
+      return parsed.pathname + parsed.search + parsed.hash;
+    }
+  } catch {
+    // fallback below
+  }
+  return fallbackPath;
+}
+
+const POISON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function stripPrototypePollution<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v) => stripPrototypePollution(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (POISON_KEYS.has(k)) continue;
+      out[k] = stripPrototypePollution(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export function pickAllowedFields<T extends Record<string, any>>(
+  input: unknown,
+  allowedKeys: readonly string[]
+): Partial<T> {
+  const out: Partial<T> = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  const allowed = new Set(allowedKeys);
+  for (const [k, v] of Object.entries(input as Record<string, any>)) {
+    if (POISON_KEYS.has(k) || !allowed.has(k)) continue;
+    (out as Record<string, any>)[k] = stripPrototypePollution(v);
   }
   return out;
 }
+
+export function sanitizeInlineSvgDataUrl(rawUrl: string): { safe: boolean; reason?: string } {
+  const s = String(rawUrl || '').trim();
+  if (!s) return { safe: true };
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(s)) {
+    return { safe: true };
+  }
+  if (/^data:image\/svg\+xml/i.test(s)) {
+    let decoded = s;
+    const commaIdx = s.indexOf(',');
+    if (commaIdx !== -1) {
+      const meta = s.slice(0, commaIdx).toLowerCase();
+      const body = s.slice(commaIdx + 1);
+      try {
+        decoded = meta.includes(';base64')
+          ? Buffer.from(body, 'base64').toString('utf8')
+          : decodeURIComponent(body);
+      } catch {
+        return { safe: false, reason: 'SVG encodé invalide.' };
+      }
+    }
+    const danger = /<script|<foreignObject|<iframe|<object|<embed|\bon[a-z]+\s*=|javascript:|vbscript:|data:text\/html/i;
+    if (danger.test(decoded)) {
+      return { safe: false, reason: 'Contenu SVG potentiellement actif bloqué (script/événement interdit).' };
+    }
+    return { safe: true };
+  }
+  if (/^https?:\/\//i.test(s)) {
+    return { safe: true };
+  }
+  return { safe: false, reason: 'Format de média non autorisé.' };
+}
+
+// ============================================================================
+// 7. CSRF Token Protection (HMAC-SHA256 lié à la session + rotation avec grâce)
+// ============================================================================
 
 function getRequestHost(req: Request): string {
   const fwdHost = req.headers['x-forwarded-host'];
@@ -356,9 +1066,8 @@ function isSameOriginHeaderValid(req: Request): boolean {
 }
 
 export async function resolveCsrfSubject(req: Request, res?: Response): Promise<string> {
-  const authHeader = req.headers.authorization || '';
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const session = bearer ? await verifyAuthToken(bearer) : null;
+  const accessToken = extractAccessTokenFromRequest(req);
+  const session = accessToken ? await verifyAuthToken(accessToken) : null;
   if (session?.sub) {
     return `usr:${session.sub}`;
   }
@@ -368,7 +1077,7 @@ export async function resolveCsrfSubject(req: Request, res?: Response): Promise<
   }
   const newSid = crypto.randomBytes(16).toString('hex');
   if (res) {
-    const isHttps = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+    const isHttps = isRequestHttps(req);
     res.cookie('savio_csrf_sid', newSid, {
       httpOnly: true,
       sameSite: isHttps ? 'none' : 'lax',
@@ -387,21 +1096,27 @@ export function issueCsrfToken(subject: string): string {
   const mode = subject.startsWith('usr:') ? 'u' : subject.startsWith('anon:') ? 'c' : 's';
   const effectiveSubject = mode === 's' ? 'same-origin' : subject;
   const body = `${ts}.${nonce}.${mode}`;
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(`${effectiveSubject}:${body}`).digest('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAllSessionSecrets()[0])
+    .update(`${effectiveSubject}:${body}`)
+    .digest('base64url');
   return `${body}.${sig}`;
 }
 
 export function verifyCsrfToken(token: string, subject: string, req?: Request): boolean {
   try {
     const parts = token.split('.');
+    const secrets = getAllSessionSecrets();
     if (parts.length === 3) {
       const [tsStr, nonce, sig] = parts;
       const ts = Number(tsStr);
       if (!Number.isFinite(ts) || Date.now() - ts > 12 * 60 * 60 * 1000) return false;
-      const expected = crypto.createHmac('sha256', SESSION_SECRET).update(`${subject}:${tsStr}.${nonce}`).digest('base64url');
-      const a = Buffer.from(sig);
-      const b = Buffer.from(expected);
-      return a.length === b.length && crypto.timingSafeEqual(a, b);
+      return secrets.some((secret) => {
+        const expected = crypto.createHmac('sha256', secret).update(`${subject}:${tsStr}.${nonce}`).digest('base64url');
+        const a = Buffer.from(sig);
+        const b = Buffer.from(expected);
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
+      });
     }
     if (parts.length !== 4) return false;
     const [tsStr, nonce, mode, sig] = parts;
@@ -417,13 +1132,15 @@ export function verifyCsrfToken(token: string, subject: string, req?: Request): 
       return false;
     }
     const effectiveSubject = mode === 's' ? 'same-origin' : subject;
-    const expected = crypto
-      .createHmac('sha256', SESSION_SECRET)
-      .update(`${effectiveSubject}:${tsStr}.${nonce}.${mode}`)
-      .digest('base64url');
-    const a = Buffer.from(sig);
-    const b = Buffer.from(expected);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+    return secrets.some((secret) => {
+      const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`${effectiveSubject}:${tsStr}.${nonce}.${mode}`)
+        .digest('base64url');
+      const a = Buffer.from(sig);
+      const b = Buffer.from(expected);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    });
   } catch {
     return false;
   }
@@ -501,7 +1218,7 @@ export function writeInstallLock(
       dbPrefix: meta.dbPrefix || 'sav_',
       lockedBy: meta.lockedBy || 'installer',
     };
-    fs.writeFileSync(INSTALL_LOCK_PATH, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    writeProtectedFile(INSTALL_LOCK_PATH, JSON.stringify(payload, null, 2), 0o600);
     return true;
   } catch (err) {
     console.warn('[SAV.IO] Failed to write install.lock:', err);
@@ -527,6 +1244,11 @@ export async function requireCsrfToken(req: Request, res: Response, next: NextFu
     next();
     return;
   }
+  // Machine-to-machine scoped API keys authenticate explicitly via X-API-Key header
+  if (typeof req.headers['x-api-key'] === 'string' && req.headers['x-api-key'].trim()) {
+    next();
+    return;
+  }
   const token = String(req.headers['x-csrf-token'] || '');
   const subject = await resolveCsrfSubject(req);
   if (!token || !verifyCsrfToken(token, subject, req)) {
@@ -547,7 +1269,7 @@ export async function requireCsrfToken(req: Request, res: Response, next: NextFu
 }
 
 // ============================================================================
-// Anti Brute-Force Rate Limiter (Sliding Window)
+// 8. Anti Brute-Force Rate Limiter (Sliding Window)
 // ============================================================================
 
 interface RateBucket {
@@ -616,7 +1338,6 @@ export function createRateLimiter(opts: {
       return;
     }
 
-    // Periodic cleanup
     if (rateBuckets.size > 2000) {
       for (const [k, b] of rateBuckets.entries()) {
         if ((!b.blockedUntil || b.blockedUntil < now) && b.hits.every((ts) => now - ts >= opts.windowMs)) {
@@ -630,7 +1351,7 @@ export function createRateLimiter(opts: {
 }
 
 // ============================================================================
-// Security Headers, .htaccess Mirror Protection & API Compression
+// 9. En-têtes de sécurité, HTTPS, CSP, Clickjacking & Path Traversal Guard
 // ============================================================================
 
 const BLOCKED_PATH_PREFIXES = [
@@ -639,6 +1360,9 @@ const BLOCKED_PATH_PREFIXES = [
   '/config',
   '/var',
   '/server',
+  '/node_modules',
+  '/bun.lock',
+  '/package-lock.json',
   '/install/sql',
   '/install/install.lock',
   '/package.json',
@@ -647,10 +1371,22 @@ const BLOCKED_PATH_PREFIXES = [
 
 export function securityHeadersAndPathGuard(isProduction: boolean) {
   return (req: Request, res: Response, next: NextFunction) => {
+    const rawUrl = String(req.originalUrl || req.url || '/');
     const cleanPath = (req.path || '/').toLowerCase();
+
+    const blockedPrefixes = isProduction
+      ? BLOCKED_PATH_PREFIXES
+      : BLOCKED_PATH_PREFIXES.filter((pref) => pref !== '/node_modules');
+
+    // Path traversal / null-byte / sensitive directories guard
     if (
+      rawUrl.includes('\0') ||
+      rawUrl.includes('..') ||
+      rawUrl.toLowerCase().includes('%2e%2e') ||
       cleanPath.startsWith('/.env') ||
-      BLOCKED_PATH_PREFIXES.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))
+      cleanPath.endsWith('secrets-keyring.json') ||
+      cleanPath.endsWith('oidc-sso.json') ||
+      blockedPrefixes.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))
     ) {
       logger.security('WARN', 'FORBIDDEN_PATH_ACCESS', `Tentative d'accès direct refusée vers ${req.path}`, {
         ip: extractClientIp(req),
@@ -659,7 +1395,7 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       res.status(403).json({
         success: false,
         code: 'FORBIDDEN_DIRECTORY',
-        message: 'Accès direct interdit (protection PrestaShop /.htaccess).',
+        message: 'Accès direct interdit (protection système SAV.IO).',
       });
       return;
     }
@@ -677,22 +1413,47 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       return;
     }
 
+    // Optional strict HTTPS redirect / upgrade enforcement
+    const isHttps = isRequestHttps(req);
+    const reqHost = getRequestHost(req);
+    if (process.env.FORCE_HTTPS === 'true' && !isHttps && reqHost && !isLoopbackHost(reqHost)) {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        res.redirect(301, `https://${reqHost}${rawUrl}`);
+        return;
+      }
+      res.status(426).json({
+        success: false,
+        code: 'HTTPS_REQUIRED',
+        message: 'Connexion HTTPS requise pour cette opération.',
+      });
+      return;
+    }
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('X-XSS-Protection', '0');
     res.setHeader('X-SAVIO-NF525-Compliance', 'STRICT-ENFORCED');
 
-    const frameAncestors = "frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com";
+    const strictFrameSelf = process.env.SAVIO_STRICT_FRAME_SELF === 'true';
+    const frameAncestors = strictFrameSelf
+      ? "frame-ancestors 'self'"
+      : "frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com";
+    if (strictFrameSelf) {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
+
     const csp = isProduction
-      ? `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`
-      : `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' ws: wss: https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`;
+      ? `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`
+      : `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' ws: wss: https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`;
 
     res.setHeader('Content-Security-Policy', csp);
 
-    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
     if (isHttps) {
-      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     }
 
     next();
@@ -745,6 +1506,7 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
 
 export function getSecurityPostureSummary() {
   const lockInfo = readInstallLockInfo();
+  const keyring = getKeyringPublicStatus();
   return {
     csrfEnabled: true,
     csrfRejectedCount,
@@ -752,26 +1514,38 @@ export function getSecurityPostureSummary() {
     trackedRateBuckets: rateBuckets.size,
     blockedAttemptsSession: totalBlockedCount,
     securityHeadersEnabled: true,
+    forceHttps: process.env.FORCE_HTTPS === 'true',
+    strictFrameSelf: process.env.SAVIO_STRICT_FRAME_SELF === 'true',
     compressionEnabled: true,
     compressedResponsesCount,
     rbacRoles: ['admin', 'technician', 'receptionist'],
+    rlsEnabled: true,
     rbacRejectedCount,
     sessionSecretEphemeral: SESSION_SECRET_IS_EPHEMERAL,
     sessionSecretSource: SESSION_SECRET_SOURCE,
     installLocked: Boolean(lockInfo),
     installLockInfo: lockInfo,
+    keyring,
+    sessionPolicy: {
+      accessTtlMinutes: Math.round(getAccessTokenTtlSeconds() / 60),
+      refreshTtlDays: getRefreshTokenTtlDays(),
+      maxFailedAttemptsBeforeLock: 5,
+      lockoutMinutes: 15,
+      cookieFlags: 'HttpOnly + Secure (HTTPS) + SameSite + Path-scoped',
+    },
     cryptoArchitecture: {
       passwords: 'Argon2id (@node-rs/argon2)',
-      sessions: `Ed25519 (EdDSA · jose · ${ED25519_KEY_SOURCE})`,
-      dbEncryption: 'AES-256-GCM authentifié (HKDF-SHA256)',
-      webhooks: 'HMAC-SHA512 + Anti-rejeu ≤ 5 min',
-      clientBoundary: 'Zéro secret navigateur (HTTPS + Cookie HttpOnly/SameSite=None)',
+      sessions: `Ed25519 (EdDSA · jose · ${ED25519_KEY_SOURCE} · kid=${keyring.jwt.currentKid})`,
+      dbEncryption: `AES-256-GCM authentifié (HKDF-SHA256 · kid=${keyring.dbKek.currentKid})`,
+      webhooks: `HMAC-SHA512 + Anti-rejeu ≤ 5 min (kid=${keyring.webhook.currentKid})`,
+      clientBoundary: 'Zéro secret navigateur (mémoire JS + Cookie HttpOnly)',
       replayBlockedCount,
       activeReplayNonces: seenWebhookNonces.size,
       maxReplayWindowSec: WEBHOOK_MAX_AGE_SEC,
     },
     headersActive: [
-      'Content-Security-Policy (frame-ancestors)',
+      'Content-Security-Policy (base-uri, form-action, object-src none, frame-ancestors)',
+      'Cross-Origin-Opener-Policy & Cross-Origin-Resource-Policy',
       'X-Content-Type-Options: nosniff',
       'Referrer-Policy: strict-origin-when-cross-origin',
       'Permissions-Policy',

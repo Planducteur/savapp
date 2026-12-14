@@ -25,7 +25,8 @@ import { cacheManager } from '../classes/CacheManager';
 import { logger, LogChannel, LogLevel } from '../classes/Logger';
 import { buildAndSaveIntegrityBaseline, runIntegrityCheck } from '../classes/IntegrityChecker';
 import { isPathWritable, readFilesystemModules } from '../classes/ZipUtils';
-import { currentDbConfig, requireAuthIfDbUsersExistOptional, requireRole } from '../classes/DatabaseManager';
+import { validatePrefix } from '../config/constants';
+import { currentDbConfig, DbAdapter, openConnection, qId, requireAuthIfDbUsersExistOptional, requireRole } from '../classes/DatabaseManager';
 import {
   extractClientIp,
   getSecurityPostureSummary,
@@ -33,7 +34,10 @@ import {
   removeInstallLock,
   requireCsrfToken,
   resetRateLimiters,
+  rotateApplicationSecrets,
+  SecretRotationTarget,
   signWebhookHmacSha512,
+  stripPrototypePollution,
   verifyWebhookHmacSha512AntiReplay,
   WEBHOOK_MAX_AGE_SEC,
   writeInstallLock,
@@ -267,13 +271,121 @@ export function registerSystemRoutes(app: Express) {
     installLocked: isInstallLocked(),
   });
 
-  app.get('/api/v1/system/security-status', requireAuthIfDbUsersExistOptional, requireRole(['admin']), (_req: Request, res: Response) => {
+  const buildLiveSecurityPayload = async () => {
+    const base = buildSecurityPayload();
+    let dbMetrics: {
+      activeSessions: number;
+      activeApiKeys: number;
+      lockedAccounts: number;
+      usersWith2FA: number;
+      totalUsers: number;
+    } | null = null;
+
+    if (currentDbConfig.connected) {
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        const nowIso = new Date().toISOString();
+        const [sessRows, keyRows, userRows] = await Promise.all([
+          db
+            .query(
+              `SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}auth_sessions`)} WHERE ${qId(db.engine, 'revoked_at')} IS NULL AND ${qId(db.engine, 'expires_at')} > ${db.engine === 'postgresql' ? '$1' : '?'}`,
+              [nowIso]
+            )
+            .catch(() => [{ cnt: 0 }]),
+          db
+            .query(
+              `SELECT COUNT(*) as cnt FROM ${qId(db.engine, `${p}api_keys`)} WHERE ${qId(db.engine, 'revoked_at')} IS NULL`
+            )
+            .catch(() => [{ cnt: 0 }]),
+          db
+            .query(
+              `SELECT ${qId(db.engine, 'has_totp_2fa')}, ${qId(db.engine, 'locked_until')} FROM ${qId(db.engine, `${p}users`)}`
+            )
+            .catch(() => []),
+        ]);
+        const lockedAccounts = userRows.filter(
+          (u: any) => u.locked_until && Date.now() < Date.parse(String(u.locked_until))
+        ).length;
+        const usersWith2FA = userRows.filter((u: any) => Boolean(u.has_totp_2fa)).length;
+        dbMetrics = {
+          activeSessions: Number(sessRows[0]?.cnt || 0),
+          activeApiKeys: Number(keyRows[0]?.cnt || 0),
+          lockedAccounts,
+          usersWith2FA,
+          totalUsers: userRows.length,
+        };
+      } catch {
+        dbMetrics = null;
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    return {
+      ...base,
+      dbMetrics,
+    };
+  };
+
+  app.get('/api/v1/system/security-status', requireAuthIfDbUsersExistOptional, requireRole(['admin']), async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       success: true,
-      security: buildSecurityPayload(),
+      security: await buildLiveSecurityPayload(),
     });
   });
+
+  app.post(
+    '/api/v1/system/secrets/rotate',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const body = stripPrototypePollution(req.body || {});
+      const allowedTargets: SecretRotationTarget[] = ['jwt', 'session', 'webhook', 'db_kek'];
+      let targets: SecretRotationTarget[] | 'all' = 'all';
+      if (body.targets && body.targets !== 'all') {
+        if (!Array.isArray(body.targets)) {
+          res.status(400).json({ success: false, message: 'Paramètre targets invalide.' });
+          return;
+        }
+        const filtered = body.targets.filter((t: any): t is SecretRotationTarget => allowedTargets.includes(t));
+        if (filtered.length === 0) {
+          res.status(400).json({ success: false, message: 'Aucune cible de rotation valide spécifiée.' });
+          return;
+        }
+        targets = filtered;
+      }
+
+      const result = rotateApplicationSecrets(targets);
+      logger.security(
+        'WARN',
+        'SECRETS_ROTATED',
+        `Rotation à chaud des secrets effectuée (${result.rotated.join(', ')})`,
+        {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        }
+      );
+
+      res.json({
+        success: true,
+        rotated: result.rotated,
+        security: await buildLiveSecurityPayload(),
+        message: `Rotation effectuée sur : ${result.rotated.join(', ')} (anciennes clés conservées en grâce pour zéro coupure).`,
+      });
+    }
+  );
 
   app.post(
     '/api/v1/system/install-lock',

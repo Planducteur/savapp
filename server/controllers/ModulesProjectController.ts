@@ -40,10 +40,19 @@ import {
   sanitizeTechnicalName,
   sanitizeZipRelPath,
   validateZipSafety,
+  verifyZipMagicBytes,
 } from '../classes/ZipUtils';
 import { cacheManager } from '../classes/CacheManager';
 import { logger } from '../classes/Logger';
-import { createRateLimiter, extractClientIp, requireCsrfToken } from '../classes/SecurityGuard';
+import {
+  assertSafeOutboundUrl,
+  createRateLimiter,
+  extractAccessTokenFromRequest,
+  extractClientIp,
+  requireCsrfToken,
+  stripPrototypePollution,
+  verifyAuthToken,
+} from '../classes/SecurityGuard';
 
 const uploadModuleZip = multer({
   storage: multer.memoryStorage(),
@@ -85,17 +94,43 @@ async function ensureCompiledSharedDist(): Promise<string> {
   return distDir;
 }
 
+const SENSITIVE_MODULE_KEY_REGEX = /secret|token|apikey|api_key|password|privatekey|webhooksecret|clientsecret/i;
+
+function redactModuleConfigSecrets(config: any, preserveAdminValues: boolean): Record<string, any> {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return {};
+  if (preserveAdminValues) return config;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(config)) {
+    if (SENSITIVE_MODULE_KEY_REGEX.test(k)) {
+      out[k] = '';
+      if (v) out[`${k}_configured`] = true;
+    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out[k] = redactModuleConfigSecrets(v, false);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export function registerModulesAndProjectRoutes(app: Express) {
   app.get('/api/v1/modules', async (req: Request, res: Response) => {
+    const token = extractAccessTokenFromRequest(req);
+    const caller = token ? await verifyAuthToken(token) : null;
+    const isAdminCaller = Boolean(caller && caller.role === 'admin');
+
     const cached = cacheManager.get<any[]>('modules', 'all_modules');
     if (cached) {
-      res.setHeader('ETag', cached.etag);
+      const modulesOut = isAdminCaller
+        ? cached.payload
+        : cached.payload.map((m) => ({ ...m, config: redactModuleConfigSecrets(m.config, false) }));
+      res.setHeader('ETag', isAdminCaller ? cached.etag : `${cached.etag}-r`);
       res.setHeader('X-SAVIO-Cache', 'HIT');
-      if (req.headers['if-none-match'] === cached.etag) {
+      if (req.headers['if-none-match'] === (isAdminCaller ? cached.etag : `${cached.etag}-r`)) {
         res.status(304).end();
         return;
       }
-      res.json({ success: true, modules: cached.payload });
+      res.json({ success: true, modules: modulesOut });
       return;
     }
 
@@ -148,9 +183,12 @@ export function registerModulesAndProjectRoutes(app: Express) {
       }
       const list = Array.from(byId.values());
       const env = cacheManager.set('modules', 'all_modules', list, 120);
-      res.setHeader('ETag', env.etag);
+      const modulesOut = isAdminCaller
+        ? list
+        : list.map((m) => ({ ...m, config: redactModuleConfigSecrets(m.config, false) }));
+      res.setHeader('ETag', isAdminCaller ? env.etag : `${env.etag}-r`);
       res.setHeader('X-SAVIO-Cache', 'MISS');
-      res.json({ success: true, modules: list });
+      res.json({ success: true, modules: modulesOut });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err?.message || 'Impossible de lister les modules.' });
     }
@@ -326,10 +364,17 @@ export function registerModulesAndProjectRoutes(app: Express) {
 
         const nextEnabled =
           req.body?.enabled !== undefined ? Boolean(req.body.enabled) : Boolean(currentManifest.enabled);
-        const nextConfig =
+        const sanitizedBodyConfig =
           req.body?.config && typeof req.body.config === 'object' && !Array.isArray(req.body.config)
-            ? { ...(currentManifest.config || {}), ...req.body.config }
-            : currentManifest.config || {};
+            ? stripPrototypePollution(req.body.config)
+            : null;
+        const nextConfig = sanitizedBodyConfig
+          ? { ...(currentManifest.config || {}), ...sanitizedBodyConfig }
+          : currentManifest.config || {};
+
+        if (typeof nextConfig.webhookUrl === 'string' && nextConfig.webhookUrl.trim()) {
+          await assertSafeOutboundUrl(nextConfig.webhookUrl.trim(), { allowHttp: false });
+        }
 
         const updatedManifest = {
           ...currentManifest,
@@ -401,7 +446,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         version: m.version,
         description: m.description,
         installPath: m.installPath,
-        config: m.config || {},
+        config: redactModuleConfigSecrets(m.config || {}, false),
         dashboardView: m.dashboardView || null,
         hookAction: m.hookActions?.[hookName] || null,
       }));
@@ -795,6 +840,7 @@ Exporté : ${projectMeta.exportedAt}
         res.status(400).json({ success: false, message: 'Aucun fichier .zip de projet reçu.' });
         return;
       }
+      verifyZipMagicBytes(zipBuffer);
       const zip = new AdmZip(zipBuffer);
       const entries = validateZipSafety(zip, { maxEntries: 2500, maxUncompressedBytes: 100 * 1024 * 1024 });
 
@@ -902,6 +948,7 @@ Exporté : ${projectMeta.exportedAt}
         const installModules = String(req.body?.installModules ?? 'true') !== 'false';
         const applyCoreFiles = String(req.body?.applyCoreFiles ?? 'false') === 'true';
 
+        verifyZipMagicBytes(zipBuffer);
         const zip = new AdmZip(zipBuffer);
         const entries = validateZipSafety(zip, { maxEntries: 2500, maxUncompressedBytes: 100 * 1024 * 1024 });
         const fileEntries = entries.filter((e) => !e.isDirectory);
@@ -932,7 +979,17 @@ Exporté : ${projectMeta.exportedAt}
         for (const entry of fileEntries) {
           const rel = stripWrap(sanitizeZipRelPath(entry.entryName));
           if (!rel) continue;
-          if (rel === 'install/install.lock' || rel === 'config/settings.inc.php' || rel === 'config/core-checksums.json' || rel.startsWith('var/unpack/')) {
+          if (
+            rel === 'install/install.lock' ||
+            rel === 'config/settings.inc.php' ||
+            rel === 'config/core-checksums.json' ||
+            rel === 'config/secrets-keyring.json' ||
+            rel === 'config/oidc-sso.json' ||
+            rel.startsWith('.env') ||
+            rel.endsWith('.key') ||
+            rel.endsWith('.pem') ||
+            rel.startsWith('var/unpack/')
+          ) {
             continue;
           }
 

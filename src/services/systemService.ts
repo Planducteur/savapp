@@ -10,8 +10,14 @@ import {
   InventoryItem,
   PaginatedResult,
   SAVTicket,
+  ScopedApiKeyItem,
+  SecretRotationTarget,
   SecurityPosture,
+  SecuritySessionItem,
+  SsoConfigInfo,
+  SsoStatusInfo,
   SystemLogEntry,
+  UserRole,
 } from '../types';
 import { httpClient } from './httpClient';
 
@@ -80,6 +86,15 @@ export const systemService = {
     return res.security;
   },
 
+  async rotateSecrets(
+    targets: 'all' | SecretRotationTarget[] = 'all'
+  ): Promise<{ success: boolean; rotated: SecretRotationTarget[]; security: SecurityPosture; message: string }> {
+    return httpClient.json('/api/v1/system/secrets/rotate', {
+      method: 'POST',
+      body: JSON.stringify({ targets }),
+    });
+  },
+
   async setInstallLock(locked: boolean): Promise<{ security: SecurityPosture; message: string }> {
     return httpClient.json<{ success: boolean; security: SecurityPosture; message: string }>(
       '/api/v1/system/install-lock',
@@ -104,6 +119,103 @@ export const systemService = {
     message: string;
   }> {
     return httpClient.json('/api/v1/system/crypto/webhook-test', { method: 'POST' });
+  },
+
+  async listSessions(): Promise<SecuritySessionItem[]> {
+    const res = await httpClient.json<{ success: boolean; sessions: SecuritySessionItem[] }>('/api/v1/auth/sessions');
+    return res.sessions || [];
+  },
+
+  async revokeSession(sessionId: string): Promise<{ success: boolean; message: string }> {
+    return httpClient.json(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async listApiKeys(): Promise<ScopedApiKeyItem[]> {
+    const res = await httpClient.json<{ success: boolean; apiKeys: ScopedApiKeyItem[] }>('/api/v1/auth/api-keys');
+    return res.apiKeys || [];
+  },
+
+  async createApiKey(payload: {
+    name: string;
+    role: UserRole;
+    scopes: string[];
+    expiresInDays?: number;
+  }): Promise<{ success: boolean; apiKey: ScopedApiKeyItem; rawSecretOnce: string }> {
+    return httpClient.json('/api/v1/auth/api-keys', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async revokeApiKey(keyId: string): Promise<{ success: boolean; message: string }> {
+    return httpClient.json(`/api/v1/auth/api-keys/${encodeURIComponent(keyId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async unlockAccount(userId: string): Promise<{ success: boolean; message: string }> {
+    return httpClient.json('/api/v1/auth/unlock-account', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  },
+
+  async adminCreateResetLink(userId: string): Promise<{ success: boolean; resetUrl: string; expiresAt: string }> {
+    return httpClient.json('/api/v1/auth/admin-reset-link', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  },
+
+  async setup2FA(): Promise<{ success: boolean; secret: string; otpauthUri: string; qrDataUrl: string }> {
+    return httpClient.json('/api/v1/auth/2fa/setup', { method: 'POST', body: '{}' });
+  },
+
+  async verify2FA(code: string): Promise<{ success: boolean; backupCodes: string[]; message: string }> {
+    return httpClient.json('/api/v1/auth/2fa/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  async disable2FA(payload: { code?: string; password?: string }): Promise<{ success: boolean; message: string }> {
+    return httpClient.json('/api/v1/auth/2fa/disable', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getSsoStatus(): Promise<SsoStatusInfo> {
+    const res = await httpClient.json<{ success: boolean } & SsoStatusInfo>('/api/v1/auth/sso/status', {
+      skipAuth: true,
+    });
+    return {
+      enabled: Boolean(res.enabled),
+      providerName: res.providerName || 'SSO OIDC',
+      issuerHost: res.issuerHost || '',
+    };
+  },
+
+  async getSsoConfig(): Promise<SsoConfigInfo> {
+    const res = await httpClient.json<{ success: boolean; config: SsoConfigInfo }>('/api/v1/auth/sso/config');
+    return res.config;
+  },
+
+  async saveSsoConfig(config: {
+    enabled: boolean;
+    providerName: string;
+    issuer: string;
+    clientId: string;
+    clientSecret?: string;
+    redirectUri?: string;
+    scopes?: string;
+  }): Promise<{ success: boolean; message: string }> {
+    return httpClient.json('/api/v1/auth/sso/config', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    });
   },
 
   async getTicketsPage(params: {

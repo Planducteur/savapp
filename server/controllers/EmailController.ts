@@ -16,7 +16,14 @@ import {
   upsertConfigEntry,
 } from '../classes/DatabaseManager';
 import { logger } from '../classes/Logger';
-import { decryptSecret, encryptSecret, extractClientIp, requireCsrfToken } from '../classes/SecurityGuard';
+import {
+  decryptSecret,
+  encryptSecret,
+  extractClientIp,
+  isBlockedIpAddress,
+  requireCsrfToken,
+} from '../classes/SecurityGuard';
+import dns from 'dns';
 
 export type EmailTransportMode = 'smtp' | 'sendmail' | 'brevo' | 'resend';
 
@@ -486,6 +493,7 @@ async function sendViaEmailConfig(
   }
 
   // Default: SMTP
+  await assertSafeSmtpHost(config.host);
   const transporter = createSmtpTransporter(config);
   const info = await transporter.sendMail({
     from: fromHeader,
@@ -501,6 +509,59 @@ async function sendViaEmailConfig(
     })),
   });
   return { messageId: info.messageId };
+}
+
+async function assertSafeSmtpHost(rawHost: string): Promise<void> {
+  if (isBlockedSmtpHost(rawHost)) {
+    throw new Error(`Hôte SMTP interdit (${rawHost}).`);
+  }
+  const host = rawHost.trim().toLowerCase();
+  if (!net.isIP(host)) {
+    const records = await dns.promises.lookup(host, { all: true, verbatim: true });
+    for (const r of records) {
+      if (isBlockedIpAddress(r.address)) {
+        throw new Error(`Résolution DNS SMTP vers IP privée interdite (${host}).`);
+      }
+    }
+  }
+}
+
+export async function sendTransactionalEmail(opts: {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+}): Promise<{ sent: boolean; reason?: string; messageId?: string }> {
+  await hydrateEmailConfigFromDbIfConnected();
+  const { config } = getEffectiveEmailConfig();
+  if (!config) {
+    return { sent: false, reason: 'SMTP_NOT_CONFIGURED' };
+  }
+  const to = stripHeaderBreaks(opts.to, 254);
+  if (!EMAIL_RE.test(to)) {
+    return { sent: false, reason: 'INVALID_RECIPIENT' };
+  }
+  const subject = stripHeaderBreaks(opts.subject, 200);
+  const text = String(opts.text || '').trim().slice(0, 20000);
+  const html =
+    opts.html ||
+    `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; font-size: 14px; line-height: 1.6; max-width: 640px;">${escapeHtml(
+      text
+    ).replace(/\n/g, '<br/>')}</div>`;
+  try {
+    const info = await sendViaEmailConfig(config, {
+      to,
+      replyTo: opts.replyTo ? stripHeaderBreaks(opts.replyTo, 254) : undefined,
+      subject,
+      text,
+      html,
+      attachments: [],
+    });
+    return { sent: true, messageId: info.messageId };
+  } catch (err: any) {
+    return { sent: false, reason: formatFriendlyMailError(err) };
+  }
 }
 
 export function registerEmailRoutes(app: Express) {
@@ -688,10 +749,12 @@ export function registerEmailRoutes(app: Express) {
       const pass = incomingPass || (currentEffective?.mode === 'smtp' ? currentEffective.pass : '') || '';
       const fromEmail = stripHeaderBreaks(body.fromEmail || user, 200);
 
-      if (!host || isBlockedSmtpHost(host)) {
+      try {
+        await assertSafeSmtpHost(host);
+      } catch (hostErr: any) {
         res.status(400).json({
           success: false,
-          message: "Nom d'hôte SMTP invalide ou non autorisé.",
+          message: hostErr?.message || "Nom d'hôte SMTP invalide ou non autorisé.",
         });
         return;
       }
