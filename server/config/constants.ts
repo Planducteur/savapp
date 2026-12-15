@@ -27,6 +27,7 @@ export const ENV_FILE_PATH = path.resolve(ROOT_DIR, '.env');
 export const INSTALL_LOCK_PATH = path.resolve(INSTALL_DIR, 'install.lock');
 export const SECRETS_KEYRING_PATH = path.resolve(CONFIG_DIR, 'secrets-keyring.json');
 export const OIDC_SSO_CONFIG_PATH = path.resolve(CONFIG_DIR, 'oidc-sso.json');
+export const SAVAPP_SYNC_CONFIG_PATH = path.resolve(CONFIG_DIR, 'savapp-sync.json');
 
 export const SAFE_TECH_NAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/;
 export const PREFIX_REGEX = /^[a-zA-Z][a-zA-Z0-9_]{0,19}$/;
@@ -45,6 +46,7 @@ export const SECRET_FILENAMES = new Set([
   'app-secret.key',
   'secrets-keyring.json',
   'oidc-sso.json',
+  'savapp-sync.json',
 ]);
 
 export const ALLOWED_MODULE_CATEGORIES = new Set([
@@ -53,6 +55,7 @@ export const ALLOWED_MODULE_CATEGORIES = new Set([
   'notification',
   'security',
   'compliance',
+  'plugin',
   'custom',
 ]);
 

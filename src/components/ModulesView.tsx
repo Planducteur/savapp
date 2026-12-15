@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { SAVModule, ModuleZipInspection, HookExecutionLog, SystemArchitectureInfo, ModuleFileEntry } from '../types';
 import { api } from '../services/api';
+import { SyncStorePanel } from './SyncStorePanel';
 import {
   Sliders,
   Puzzle,
@@ -71,7 +72,7 @@ const CONFIG_KEY_LABELS: Record<string, string> = {
 export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOpenComptabilite }) => {
   const [modules, setModules] = useState<SAVModule[]>(api.getModules());
   const [hookLogs, setHookLogs] = useState<HookExecutionLog[]>(api.getHookLogs());
-  const [activeTab, setActiveTab] = useState<'installed' | 'hooks'>('installed');
+  const [activeTab, setActiveTab] = useState<'installed' | 'store' | 'updates' | 'hooks'>('installed');
   const [configModule, setConfigModule] = useState<SAVModule | null>(null);
   const [draftConfig, setDraftConfig] = useState<Record<string, any>>({});
 
@@ -337,7 +338,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
           </button>
 
           {/* Tab switcher */}
-          <div className="flex items-center bg-slate-100 p-1 rounded-lg">
+          <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('installed')}
@@ -348,6 +349,28 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
               }`}
             >
               Modules ({modules.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('store')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeTab === 'store'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Boutique &amp; Recherche
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('updates')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeTab === 'updates'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Mises à jour
             </button>
             <button
               type="button"
@@ -394,7 +417,24 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
         </div>
       )}
 
-      {activeTab === 'installed' ? (
+      {activeTab === 'store' ? (
+        <SyncStorePanel
+          mode="store"
+          onModulesChanged={() => {
+            setModules([...api.getModules()]);
+            onModulesUpdated();
+          }}
+          onOpenSettingsTab={() => setActiveTab('updates')}
+        />
+      ) : activeTab === 'updates' ? (
+        <SyncStorePanel
+          mode="updates"
+          onModulesChanged={() => {
+            setModules([...api.getModules()]);
+            onModulesUpdated();
+          }}
+        />
+      ) : activeTab === 'installed' ? (
         /* Modules Cards Grid */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {modules.map((mod) => {

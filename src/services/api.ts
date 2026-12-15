@@ -55,6 +55,12 @@ import {
   ExpensePaymentMethod,
   AccountingIntegrityReport,
   AccountingIntegrityCheck,
+  SyncRegistryConfig,
+  SyncCatalogModule,
+  SyncCheckResult,
+  SyncCheckoutResult,
+  SyncReleaseChannel,
+  SyncTargetPlatform,
 } from '../types';
 import {
   INITIAL_CLIENTS,
@@ -4197,6 +4203,245 @@ ${taxSummaryXml}
       };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Erreur lors de l\'installation du package projet .zip.' };
+    }
+  }
+
+  // --- savapp-sync Registry (Updates, Catalog Search, Download & Paid Modules) ---
+  async getSyncRegistryConfig(): Promise<{ success: boolean; config?: SyncRegistryConfig; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/config');
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Impossible de charger la configuration savapp-sync.' };
+      }
+      return { success: true, config: data.config };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau savapp-sync.' };
+    }
+  }
+
+  async saveSyncRegistryConfig(payload: {
+    registryUrl?: string;
+    apiKey?: string;
+    clearApiKey?: boolean;
+    appId?: string;
+    channel?: SyncReleaseChannel;
+    platform?: SyncTargetPlatform;
+    autoCheckOnBoot?: boolean;
+  }): Promise<{ success: boolean; config?: SyncRegistryConfig; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/config', {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Impossible d’enregistrer la configuration.' };
+      }
+      return { success: true, config: data.config, message: data.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau lors de la sauvegarde.' };
+    }
+  }
+
+  async testSyncRegistryConnection(payload: {
+    registryUrl: string;
+    apiKey?: string;
+    appId?: string;
+    channel?: SyncReleaseChannel;
+  }): Promise<{ success: boolean; latencyMs?: number; service?: string; message: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/test', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return {
+          success: false,
+          latencyMs: data?.latencyMs,
+          message: data?.message || 'Connexion refusée par savapp-sync.',
+        };
+      }
+      return {
+        success: true,
+        latencyMs: data.latencyMs,
+        service: data.service,
+        message: data.message || 'Connexion réussie.',
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Impossible de contacter savapp-sync.' };
+    }
+  }
+
+  async searchSyncCatalog(
+    query = '',
+    category = 'Tous'
+  ): Promise<{ success: boolean; modules?: SyncCatalogModule[]; sourceLabel?: string; message?: string }> {
+    try {
+      const qs = new URLSearchParams();
+      if (query.trim()) qs.set('q', query.trim());
+      if (category && category !== 'Tous') qs.set('category', category);
+      const qStr = qs.toString() ? `?${qs.toString()}` : '';
+      const resp = await httpClient.request(`/api/v1/sync-registry/catalog${qStr}`);
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return {
+          success: false,
+          message: data?.message || 'Impossible de charger le catalogue distant.',
+        };
+      }
+      return { success: true, modules: data.modules || [], sourceLabel: data.sourceLabel };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la recherche dans le catalogue.' };
+    }
+  }
+
+  async checkSyncUpdates(options?: {
+    channel?: SyncReleaseChannel;
+    platform?: SyncTargetPlatform;
+  }): Promise<{ success: boolean; result?: SyncCheckResult; sourceLabel?: string; message?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/check', {
+        method: 'POST',
+        body: JSON.stringify(options || {}),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return {
+          success: false,
+          message: data?.message || 'Impossible de vérifier les mises à jour.',
+        };
+      }
+      return { success: true, result: data.result, sourceLabel: data.sourceLabel };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur réseau lors de la vérification.' };
+    }
+  }
+
+  async installSyncModule(params: {
+    name: string;
+    version?: string;
+    licenseKey?: string;
+    resolveDependencies?: boolean;
+  }): Promise<{
+    success: boolean;
+    module?: SAVModule;
+    installedModules?: SAVModule[];
+    paymentRequired?: boolean;
+    checkoutUrl?: string | null;
+    priceCents?: number;
+    currency?: string;
+    message?: string;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/modules/install', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return {
+          success: false,
+          paymentRequired: resp.status === 402 || Boolean(data?.paymentRequired),
+          checkoutUrl: data?.checkoutUrl || null,
+          priceCents: data?.priceCents || 0,
+          currency: data?.currency || 'EUR',
+          message: data?.message || 'Échec du téléchargement/installation du module.',
+        };
+      }
+
+      const installedMods: SAVModule[] = Array.isArray(data.installedModules)
+        ? data.installedModules
+        : data.module
+        ? [data.module]
+        : [];
+      for (const mod of installedMods) {
+        this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => id !== mod.id);
+        const exists = this.modules.some((m) => m.id === mod.id);
+        this.modules = exists ? this.modules.map((m) => (m.id === mod.id ? mod : m)) : [mod, ...this.modules];
+      }
+      this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
+      this.save(STORAGE_KEYS.MODULES, this.modules);
+      this.logAudit(
+        'SYNC_MODULE_INSTALLED',
+        'module',
+        params.name,
+        data.message || `Module ${params.name} installé depuis savapp-sync`
+      );
+      return {
+        success: true,
+        module: data.module,
+        installedModules: installedMods,
+        message: data.message,
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de l’installation du module.' };
+    }
+  }
+
+  async purchaseSyncModule(
+    name: string,
+    payload: { licenseKey?: string; version?: string; customerEmail?: string; returnUrl?: string }
+  ): Promise<SyncCheckoutResult> {
+    try {
+      const resp = await httpClient.request(`/api/v1/sync-registry/modules/${encodeURIComponent(name)}/purchase`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      return {
+        success: Boolean(resp.ok && data?.success),
+        unlocked: Boolean(data?.unlocked),
+        checkoutUrl: data?.checkoutUrl || undefined,
+        licenseKey: data?.licenseKey || undefined,
+        priceCents: typeof data?.priceCents === 'number' ? data.priceCents : undefined,
+        currency: data?.currency || 'EUR',
+        checkoutUnavailable: Boolean(data?.checkoutUnavailable),
+        message: data?.message || (resp.ok ? 'Opération réussie.' : `Erreur HTTP ${resp.status}`),
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de la procédure de paiement.' };
+    }
+  }
+
+  async applySyncAppUpdate(options?: {
+    applyCoreFiles?: boolean;
+    updateRequiredModules?: boolean;
+  }): Promise<{
+    success: boolean;
+    appliedVersion?: string;
+    extractedCount?: number;
+    updatedModules?: SAVModule[];
+    moduleErrors?: Array<{ name: string; message: string; paymentRequired?: boolean }>;
+    message?: string;
+  }> {
+    try {
+      const resp = await httpClient.request('/api/v1/sync-registry/updates/apply', {
+        method: 'POST',
+        body: JSON.stringify(options || {}),
+      });
+      const data = await httpClient.safeParseJson<any>(resp);
+      if (!resp.ok || !data?.success) {
+        return { success: false, message: data?.message || 'Impossible d’appliquer la mise à jour.' };
+      }
+      await this.syncModulesWithServer();
+      this.logAudit(
+        'SYNC_APP_UPDATED',
+        'module',
+        data.appliedVersion || 'savio',
+        data.message || 'Mise à jour SAV.IO appliquée depuis savapp-sync'
+      );
+      return {
+        success: true,
+        appliedVersion: data.appliedVersion,
+        extractedCount: data.extractedCount,
+        updatedModules: data.updatedModules || [],
+        moduleErrors: data.moduleErrors || [],
+        message: data.message,
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erreur lors de l’application de la mise à jour.' };
     }
   }
 

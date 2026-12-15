@@ -1121,6 +1121,115 @@ export interface AccountingIntegrityReport {
   checks: AccountingIntegrityCheck[];
 }
 
+export type SyncReleaseChannel = 'stable' | 'beta' | 'canary' | 'staging';
+export type SyncTargetPlatform = 'universal' | 'win32' | 'darwin' | 'linux';
 
+export interface SyncRegistryConfig {
+  registryUrl: string;
+  githubRepo?: string;
+  autoConnected?: boolean;
+  activeMode?: 'live' | 'github';
+  activeSourceLabel?: string;
+  appId: string;
+  channel: SyncReleaseChannel;
+  platform: SyncTargetPlatform;
+  autoCheckOnBoot: boolean;
+  hasApiKey: boolean;
+  apiKeyPreview: string;
+  currentAppVersion: string;
+  licensedModules: string[];
+  lastCheckedAt: string | null;
+}
 
+export interface SyncCatalogModuleVersion {
+  version: string;
+  description: string;
+  entryPoint: string;
+  dependencies: Record<string, string>;
+  minAppVersion: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  downloads: number;
+  publishedAt: string;
+}
 
+export interface SyncCatalogModule {
+  name: string;
+  displayName: string;
+  category: string;
+  author: string;
+  latestVersion: string;
+  versions: SyncCatalogModuleVersion[];
+  totalDownloads: number;
+  updatedAt: string;
+  // Local installation comparison
+  installed: boolean;
+  installedVersion: string | null;
+  updateAvailable: boolean;
+  // Paid module / licensing support
+  isPaid: boolean;
+  priceCents: number;
+  currency: string;
+  licensed: boolean;
+  checkoutUrl?: string | null;
+}
+
+export interface SyncAppRelease {
+  id: string;
+  appId: string;
+  version: string;
+  channel: SyncReleaseChannel;
+  platform: SyncTargetPlatform;
+  mandatory: boolean;
+  yanked: boolean;
+  releaseNotes: string;
+  requiredModules: Record<string, string>;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  downloads: number;
+  publishedAt: string;
+  downloadUrl: string;
+}
+
+export interface SyncResolvedModuleItem {
+  name: string;
+  version: string;
+  action: 'download' | 'upgrade' | 'up_to_date';
+  installedVersion: string | null;
+  sha256: string;
+  sizeBytes: number;
+  entryPoint: string;
+  dependencies: Record<string, string>;
+  downloadUrl: string;
+  requestedBy: string[];
+}
+
+export interface SyncCheckResult {
+  appId: string;
+  currentVersion: string;
+  channel: SyncReleaseChannel;
+  platform: SyncTargetPlatform;
+  updateAvailable: boolean;
+  latestRelease: SyncAppRelease | null;
+  checkedAt: string;
+  modulePlan: {
+    resolved: SyncResolvedModuleItem[];
+    downloadCount: number;
+    totalDownloadBytes: number;
+    unresolved: Array<{ name: string; range: string; reason: string }>;
+    resolvedAt: string;
+  } | null;
+}
+
+export interface SyncCheckoutResult {
+  success: boolean;
+  unlocked?: boolean;
+  checkoutUrl?: string;
+  licenseKey?: string;
+  priceCents?: number;
+  currency?: string;
+  checkoutUnavailable?: boolean;
+  message: string;
+}

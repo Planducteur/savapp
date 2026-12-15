@@ -18,6 +18,7 @@ import { registerAuthRoutes } from './server/controllers/AuthController';
 import { registerModulesAndProjectRoutes } from './server/controllers/ModulesProjectController';
 import { registerSystemRoutes } from './server/controllers/SystemController';
 import { registerEmailRoutes } from './server/controllers/EmailController';
+import { registerSyncRegistryRoutes } from './server/controllers/SyncRegistryController';
 
 async function startServer() {
   const app = express();
@@ -50,6 +51,7 @@ async function startServer() {
   registerModulesAndProjectRoutes(app);
   registerSystemRoutes(app);
   registerEmailRoutes(app);
+  registerSyncRegistryRoutes(app);
 
   // Ensure /api/* never returns HTML error pages or falls through to Vite SPA HTML
   app.use('/api', (_req: Request, res: Response) => {

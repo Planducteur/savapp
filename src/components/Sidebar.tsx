@@ -230,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'modules',
       label: 'Modules & Hooks',
-      description: 'Extensions & connecteurs',
+      description: 'Boutique, mises à jour & hooks',
       icon: Blocks,
       adminOnly: true,
       badge: 'Admin',

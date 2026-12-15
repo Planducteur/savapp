@@ -13,5 +13,6 @@ config/ed25519-public.pem
 config/webhook-secret.key
 config/secrets-keyring.json
 config/oidc-sso.json
+config/savapp-sync.json
 config/core-checksums.json
 install/install.lock
