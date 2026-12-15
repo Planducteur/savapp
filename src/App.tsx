@@ -8,6 +8,8 @@ import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
 import { Header } from './components/Header';
 import { Sidebar, DashboardTab } from './components/Sidebar';
+import { InstallerWizard } from './components/InstallerWizard';
+import { LoginScreen } from './components/LoginScreen';
 import { Shield } from 'lucide-react';
 
 const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
@@ -16,10 +18,23 @@ const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
 ): React.LazyExoticComponent<M[K]> =>
   React.lazy(async () => {
     try {
-      return { default: (await loader())[exportName] };
-    } catch {
-      await new Promise((r) => setTimeout(r, 600));
-      return { default: (await loader())[exportName] };
+      const mod = await loader();
+      sessionStorage.removeItem('savio_chunk_reload');
+      return { default: mod[exportName] };
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, 400));
+      try {
+        const mod = await loader();
+        sessionStorage.removeItem('savio_chunk_reload');
+        return { default: mod[exportName] };
+      } catch {
+        const alreadyReloaded = sessionStorage.getItem('savio_chunk_reload') === '1';
+        if (!alreadyReloaded) {
+          sessionStorage.setItem('savio_chunk_reload', '1');
+          window.location.reload();
+        }
+        throw err;
+      }
     }
   });
 
@@ -30,8 +45,6 @@ const ClientsView = lazyNamed(() => import('./components/ClientsView'), 'Clients
 const AccountingTiimeView = lazyNamed(() => import('./components/AccountingTiimeView'), 'AccountingTiimeView');
 const ModulesView = lazyNamed(() => import('./components/ModulesView'), 'ModulesView');
 const DatabaseManagerView = lazyNamed(() => import('./components/DatabaseManagerView'), 'DatabaseManagerView');
-const InstallerWizard = lazyNamed(() => import('./components/InstallerWizard'), 'InstallerWizard');
-const LoginScreen = lazyNamed(() => import('./components/LoginScreen'), 'LoginScreen');
 const IntakeModal = lazyNamed(() => import('./components/IntakeModal'), 'IntakeModal');
 const TicketDetailModal = lazyNamed(() => import('./components/TicketDetailModal'), 'TicketDetailModal');
 const ThermalReceiptModal = lazyNamed(() => import('./components/ThermalReceiptModal'), 'ThermalReceiptModal');
@@ -272,15 +285,13 @@ export default function App() {
   // 1. If not yet installed, display the PrestaShop-style Installation Wizard
   if (!isInstalled) {
     return (
-      <Suspense fallback={<PageLoadingSkeleton />}>
-        <InstallerWizard
-          onInstallationFinished={() => {
-            setIsInstalled(true);
-            setIsAuthenticated(false); // Move to login after install
-            reloadData();
-          }}
-        />
-      </Suspense>
+      <InstallerWizard
+        onInstallationFinished={() => {
+          setIsInstalled(true);
+          setIsAuthenticated(false); // Move to login after install
+          reloadData();
+        }}
+      />
     );
   }
 
@@ -304,25 +315,23 @@ export default function App() {
   // 3. If installed but not authenticated (or confirming a password reset), display the Login Screen
   if (!isAuthenticated || Boolean(pendingAuthTokens.resetToken)) {
     return (
-      <Suspense fallback={<PageLoadingSkeleton />}>
-        <LoginScreen
-          sessionNotice={authNotice}
-          initialAuthTokens={pendingAuthTokens}
-          onClearAuthTokens={() => setPendingAuthTokens({})}
-          onRequireInstall={() => {
-            setIsInstalled(false);
-            setIsAuthenticated(false);
-            reloadData();
-          }}
-          onLoginSuccess={(user) => {
-            setAuthNotice(null);
-            setPendingAuthTokens({});
-            setCurrentUser(user);
-            setIsAuthenticated(true);
-            reloadData();
-          }}
-        />
-      </Suspense>
+      <LoginScreen
+        sessionNotice={authNotice}
+        initialAuthTokens={pendingAuthTokens}
+        onClearAuthTokens={() => setPendingAuthTokens({})}
+        onRequireInstall={() => {
+          setIsInstalled(false);
+          setIsAuthenticated(false);
+          reloadData();
+        }}
+        onLoginSuccess={(user) => {
+          setAuthNotice(null);
+          setPendingAuthTokens({});
+          setCurrentUser(user);
+          setIsAuthenticated(true);
+          reloadData();
+        }}
+      />
     );
   }
 
