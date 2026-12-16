@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { SAVModule, ModuleZipInspection, HookExecutionLog, SystemArchitectureInfo, ModuleFileEntry } from '../types';
+import { SAVModule, ModuleZipInspection, HookExecutionLog, SystemArchitectureInfo } from '../types';
 import { api } from '../services/api';
 import { SyncStorePanel } from './SyncStorePanel';
 import {
@@ -26,10 +26,6 @@ import {
   AlertCircle,
   Activity,
   PackagePlus,
-  Code2,
-  FileText,
-  Copy,
-  Check,
 } from 'lucide-react';
 
 interface ModulesViewProps {
@@ -92,13 +88,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
   const [archInfo, setArchInfo] = useState<SystemArchitectureInfo | null>(null);
   const [bannerMessage, setBannerMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmUninstallId, setConfirmUninstallId] = useState<string | null>(null);
-  const [filesModule, setFilesModule] = useState<SAVModule | null>(null);
-  const [filesModuleDir, setFilesModuleDir] = useState<string>('');
-  const [moduleFiles, setModuleFiles] = useState<ModuleFileEntry[]>([]);
-  const [selectedFilePath, setSelectedFilePath] = useState<string>('');
-  const [filesLoading, setFilesLoading] = useState(false);
-  const [filesError, setFilesError] = useState<string | null>(null);
-  const [copiedFilePath, setCopiedFilePath] = useState<string | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -188,16 +177,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
     setZipInspection(null);
   };
 
-  const handleExportModuleZip = async (mod: SAVModule) => {
-    const res = await api.exportModuleAsZip(mod);
-    if (!res.success) {
-      setBannerMessage({
-        type: 'error',
-        text: res.message || 'Impossible d’exporter ce module en .zip.',
-      });
-    }
-  };
-
   const handleUninstallModule = async (mod: SAVModule) => {
     const res = await api.uninstallModule(mod.id);
     setConfirmUninstallId(null);
@@ -214,38 +193,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       type: 'success',
       text: `Module « ${mod.name} » désinstallé et son code supprimé de /modules/.`,
     });
-  };
-
-  const openFilesModal = async (mod: SAVModule) => {
-    setFilesModule(mod);
-    setFilesModuleDir(mod.installPath || `/modules/${mod.technicalName || mod.id}`);
-    setModuleFiles([]);
-    setSelectedFilePath('');
-    setFilesError(null);
-    setFilesLoading(true);
-    const res = await api.getModuleFiles(mod.id, mod.technicalName);
-    setFilesLoading(false);
-    if (!res.success || !res.files) {
-      setFilesError(res.message || 'Impossible de charger les fichiers du module.');
-      return;
-    }
-    if (res.moduleDir) setFilesModuleDir(res.moduleDir);
-    setModuleFiles(res.files);
-    const preferred =
-      res.files.find((f) => f.path.endsWith('.js')) ||
-      res.files.find((f) => f.path === 'views/dashboard.json') ||
-      res.files[0];
-    setSelectedFilePath(preferred ? preferred.path : '');
-  };
-
-  const handleCopyFileContent = async (file: ModuleFileEntry) => {
-    try {
-      await navigator.clipboard.writeText(file.content);
-      setCopiedFilePath(file.path);
-      setTimeout(() => setCopiedFilePath(null), 1500);
-    } catch {
-      // ignore clipboard restrictions
-    }
   };
 
   const handleDownloadSampleZip = async () => {
@@ -289,40 +236,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Gestionnaire de Modules & Hooks (Architecture PrestaShop)
+              Gestionnaire de modules
             </h1>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              /modules/*
-            </span>
-            {archInfo?.directories.unpackModules.writable && (
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                /var/unpack/modules/
-              </span>
-            )}
-            {archInfo?.directories.api.exists && (
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                /api/index.php
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mt-1 flex-wrap">
-            <span>Décompression via /var/unpack/ et installation d'extensions .zip</span>
-            <span aria-hidden="true">·</span>
-            <span>Crochets événementiels (Hooks Registry) & API PHP / Node.js</span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadSampleZip}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors shadow-2xs"
-            title="Télécharger un module exemple prêt à être installé en .zip"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>Module exemple (.zip)</span>
-          </button>
-
           <button
             type="button"
             onClick={() => {
@@ -529,26 +448,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                           <span>Ouvrir</span>
                         </button>
                       )}
-
-                    <button
-                      type="button"
-                      onClick={() => openFilesModal(mod)}
-                      className="flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800"
-                      title="Inspecter le code source et les fichiers du module"
-                    >
-                      <Code2 className="w-3 h-3" />
-                      <span>Code / Fichiers</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleExportModuleZip(mod)}
-                      className="flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
-                      title="Exporter ce module au format .zip"
-                    >
-                      <FolderArchive className="w-3 h-3" />
-                      <span>Exporter .zip</span>
-                    </button>
 
                     <button
                       type="button"
@@ -987,133 +886,6 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
         </div>
       )}
 
-      {/* Module Code & Files Inspector Modal */}
-      {filesModule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl my-6 overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <Code2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Code & Fichiers : {filesModule.name}
-                  </h2>
-                  <p className="text-[11px] font-mono text-slate-500">
-                    {filesModuleDir}/ · {moduleFiles.length} fichier(s)
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFilesModule(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200">
-              {/* File Tree */}
-              <div className="p-3 bg-slate-50 overflow-y-auto space-y-1">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 pb-1">
-                  Arborescence module
-                </div>
-                {filesLoading ? (
-                  <div className="p-4 text-xs text-slate-400 text-center">Chargement...</div>
-                ) : filesError ? (
-                  <div className="p-3 text-xs text-rose-700 bg-rose-50 rounded-lg border border-rose-200">
-                    {filesError}
-                  </div>
-                ) : moduleFiles.length === 0 ? (
-                  <div className="p-3 text-xs text-slate-400">Aucun fichier trouvé.</div>
-                ) : (
-                  moduleFiles.map((f) => {
-                    const active = f.path === selectedFilePath;
-                    return (
-                      <button
-                        key={f.path}
-                        type="button"
-                        onClick={() => setSelectedFilePath(f.path)}
-                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
-                          active
-                            ? 'bg-slate-900 text-white font-semibold'
-                            : 'text-slate-700 hover:bg-slate-200/70'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 truncate font-mono text-[11px]">
-                          <FileText className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                          <span className="truncate">{f.path}</span>
-                        </span>
-                        <span className={`text-[10px] font-mono shrink-0 ${active ? 'text-slate-300' : 'text-slate-400'}`}>
-                          {f.size} o
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Code Viewer */}
-              <div className="md:col-span-2 flex flex-col min-h-[320px] bg-slate-950 text-slate-100">
-                {(() => {
-                  const currentFile = moduleFiles.find((f) => f.path === selectedFilePath);
-                  if (!currentFile) {
-                    return (
-                      <div className="flex-1 flex items-center justify-center text-xs text-slate-500 p-6">
-                        Sélectionnez un fichier à gauche pour afficher son code.
-                      </div>
-                    );
-                  }
-                  return (
-                    <>
-                      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs shrink-0">
-                        <span className="font-mono text-slate-200">
-                          {filesModuleDir}/{currentFile.path}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyFileContent(currentFile)}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
-                        >
-                          {copiedFilePath === currentFile.path ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-400" />
-                              <span>Copié</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              <span>Copier</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="flex-1 p-4 overflow-auto text-[11px] font-mono leading-relaxed text-slate-100">
-                        <code>{currentFile.content}</code>
-                      </pre>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-
-            <div className="px-6 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 text-[11px] text-slate-500 shrink-0">
-              <span>
-                Architecture PrestaShop : la suppression du module efface le dossier <code className="font-mono">{filesModuleDir}/</code> et tous ces fichiers.
-              </span>
-              <button
-                type="button"
-                onClick={() => setFilesModule(null)}
-                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

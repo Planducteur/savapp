@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const ROOT_DIR = path.resolve(__dirname, '..', '..');
+export const ROOT_DIR = process.env.APP_DIR || process.cwd();
 export const MODULES_DIR = path.resolve(ROOT_DIR, 'modules');
 export const INSTALL_DIR = path.resolve(ROOT_DIR, 'install');
 export const VAR_DIR = path.resolve(ROOT_DIR, 'var');

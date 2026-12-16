@@ -276,7 +276,12 @@ class HttpClientService {
     const res = await this.request(url, options);
     const data = (await this.safeParseJson<any>(res)) || {};
     if (!res.ok) {
-      throw new Error(data?.message || data?.error || `Erreur HTTP ${res.status}`);
+      const msg =
+        (typeof data?.message === 'string' && data.message) ||
+        (typeof data?.error === 'string' && data.error) ||
+        (typeof data?.error?.message === 'string' && data.error.message) ||
+        `Erreur HTTP ${res.status}`;
+      throw new Error(msg);
     }
     return data as T;
   }

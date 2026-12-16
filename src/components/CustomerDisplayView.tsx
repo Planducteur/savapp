@@ -4,8 +4,9 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { api } from '../services/api';
-import { SAVTicket, Client } from '../types';
+import { api, computeFrTvaIntracom } from '../services/api';
+import { SAVTicket, Client, User } from '../types';
+import { CompanySearchBox } from './CompanySearchBox';
 import {
   UserPlus,
   FileSignature,
@@ -24,6 +25,11 @@ import {
   AlertTriangle,
   Tablet,
   Sparkles,
+  Eye,
+  EyeOff,
+  Loader2,
+  User as UserIcon,
+  Building2,
 } from 'lucide-react';
 
 interface CustomerDisplayViewProps {
@@ -37,22 +43,39 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
   const [activeTicketId, setActiveTicketId] = useState<string | null>(api.getActiveCustomerTicketId());
   const [activeTicket, setActiveTicket] = useState<SAVTicket | null>(null);
 
+  // Shop Info & Branding
+  const [shopInfo, setShopInfo] = useState(() => api.getShopInfo());
+
   // Time display
   const [currentTime, setCurrentTime] = useState(new Date());
 
-  // Show exit confirmation modal
+  // Show exit confirmation modal & password check
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [exitPassword, setExitPassword] = useState('');
+  const [showExitPassword, setShowExitPassword] = useState(false);
+  const [exitError, setExitError] = useState<string | null>(null);
+  const [isVerifyingExit, setIsVerifyingExit] = useState(false);
+  const [selectedStaffUser, setSelectedStaffUser] = useState<User>(() => api.getCurrentUser());
+  const [exit2FAToken, setExit2FAToken] = useState<string | null>(null);
+  const [exit2FACode, setExit2FACode] = useState('');
+  const availableStaffUsers = api.getUsers();
 
   // Registration form states
+  const [regClientType, setRegClientType] = useState<'particulier' | 'professionnel'>('particulier');
   const [regCivility, setRegCivility] = useState<'M.' | 'Mme'>('M.');
   const [regFirstName, setRegFirstName] = useState('');
   const [regLastName, setRegLastName] = useState('');
+  const [regCompany, setRegCompany] = useState('');
+  const [regSiret, setRegSiret] = useState('');
+  const [regTvaIntracom, setRegTvaIntracom] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [regSecondaryPhone, setRegSecondaryPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regAddress, setRegAddress] = useState('');
+  const [regAddressComplement, setRegAddressComplement] = useState('');
   const [regPostalCode, setRegPostalCode] = useState('');
   const [regCity, setRegCity] = useState('');
-  const [regSiret, setRegSiret] = useState('');
+  const [regError, setRegError] = useState<string | null>(null);
   const [rgpdConsent, setRgpdConsent] = useState(true);
   const [smsConsent, setSmsConsent] = useState(true);
   const [registeredClient, setRegisteredClient] = useState<Client | null>(null);
@@ -128,14 +151,21 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
     setRegisteredClient(null);
     setSignatureSuccess(false);
     setAutoResetTimer(null);
+    setRegClientType('particulier');
+    setRegCivility('M.');
     setRegFirstName('');
     setRegLastName('');
+    setRegCompany('');
+    setRegSiret('');
+    setRegTvaIntracom('');
     setRegPhone('');
+    setRegSecondaryPhone('');
     setRegEmail('');
     setRegAddress('');
+    setRegAddressComplement('');
     setRegPostalCode('');
     setRegCity('');
-    setRegSiret('');
+    setRegError(null);
     setHasDrawn(false);
     setAcceptTerms(false);
     setSearchTicketCode('');
@@ -148,26 +178,43 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
   // --- Handlers for Self-Registration ---
   const handleRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regFirstName.trim() || !regLastName.trim() || !regPhone.trim()) {
-      alert('Veuillez renseigner au minimum votre prénom, nom et numéro de téléphone.');
-      return;
+    setRegError(null);
+    const isPro = regClientType === 'professionnel';
+
+    if (isPro) {
+      if (!regCompany.trim() || !regPhone.trim()) {
+        setRegError('Veuillez renseigner la raison sociale (société) et le téléphone principal.');
+        return;
+      }
+    } else {
+      if (!regFirstName.trim() || !regLastName.trim() || !regPhone.trim()) {
+        setRegError('Veuillez renseigner au minimum votre prénom, nom et numéro de téléphone.');
+        return;
+      }
     }
 
     if (!rgpdConsent) {
-      alert('Veuillez accepter le consentement RGPD pour enregistrer vos coordonnées.');
+      setRegError('Veuillez accepter le consentement RGPD pour enregistrer vos coordonnées.');
       return;
     }
 
     const created = api.createClient({
+      clientType: regClientType,
       civility: regCivility,
       firstName: regFirstName.trim(),
       lastName: regLastName.trim(),
+      company: isPro ? regCompany.trim() || undefined : undefined,
+      siret: isPro ? regSiret.trim() || undefined : undefined,
+      tvaIntracom: isPro
+        ? regTvaIntracom.trim() || computeFrTvaIntracom(regSiret) || undefined
+        : undefined,
       phone: regPhone.trim(),
-      email: regEmail.trim() || 'contact@client.fr',
-      address: regAddress.trim() || 'Adresse non renseignée',
-      postalCode: regPostalCode.trim() || '75000',
-      city: regCity.trim() || 'Paris',
-      siret: regSiret.trim() || undefined,
+      secondaryPhone: regSecondaryPhone.trim() || undefined,
+      email: regEmail.trim(),
+      address: regAddress.trim(),
+      addressComplement: regAddressComplement.trim() || undefined,
+      postalCode: regPostalCode.trim(),
+      city: regCity.trim(),
       rgpdConsentDate: new Date().toISOString(),
       internalNotes: smsConsent
         ? 'Client auto-enregistré sur tablette d\'accueil (Notifications SMS acceptées).'
@@ -300,23 +347,94 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
     setAutoResetTimer(12);
   };
 
+  // Verification to exit customer kiosk back to workshop desk
+  const handleExitVerification = async () => {
+    if (exit2FAToken) {
+      if (!exit2FACode || exit2FACode.length < 6) {
+        setExitError('Veuillez saisir votre code de sécurité 2FA (6 chiffres).');
+        return;
+      }
+      setIsVerifyingExit(true);
+      setExitError(null);
+      try {
+        const res = await api.complete2FALoginAsync(exit2FAToken, exit2FACode);
+        if (res.success && res.user) {
+          api.switchUser(res.user);
+          setShowExitConfirm(false);
+          setExitPassword('');
+          setExit2FAToken(null);
+          setExit2FACode('');
+          onExitCustomerMode();
+        } else {
+          setExitError(res.message || 'Code 2FA invalide.');
+        }
+      } catch (err: any) {
+        setExitError(err?.message || 'Erreur lors de la validation 2FA.');
+      } finally {
+        setIsVerifyingExit(false);
+      }
+      return;
+    }
+
+    if (!exitPassword) {
+      setExitError('Veuillez saisir votre mot de passe pour quitter le mode client.');
+      return;
+    }
+
+    setIsVerifyingExit(true);
+    setExitError(null);
+    try {
+      const userToVerify = selectedStaffUser || api.getCurrentUser();
+      const res = await api.loginAsync(userToVerify.email, exitPassword);
+      if (res.requires2FA && res.challengeToken) {
+        setExit2FAToken(res.challengeToken);
+        setExit2FACode('');
+        setIsVerifyingExit(false);
+        return;
+      }
+      if (res.success && res.user) {
+        api.switchUser(res.user);
+        setShowExitConfirm(false);
+        setExitPassword('');
+        setExitError(null);
+        onExitCustomerMode();
+      } else {
+        setExitError(res.message || 'Mot de passe incorrect. Accès réservé au personnel de l\'atelier.');
+      }
+    } catch (err: any) {
+      setExitError(err?.message || 'Erreur lors de la vérification du mot de passe.');
+    } finally {
+      setIsVerifyingExit(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none">
       {/* Top Tablet Navigation Bar */}
       <header className="bg-slate-950/80 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30 px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-lg shadow-md">
-              S
-            </div>
+            {shopInfo.logoUrl ? (
+              <img
+                src={shopInfo.logoUrl}
+                alt={shopInfo.name || 'Logo Atelier'}
+                className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-700 shadow-md p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
+                {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
+              </div>
+            )}
             <div>
               <div className="font-bold text-base tracking-tight text-white flex items-center gap-2">
-                <span>SAV.IO</span>
+                <span>{shopInfo.name || 'Atelier SAV'}</span>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
                   Borne Accueil & Signature
                 </span>
               </div>
-              <p className="text-xs text-slate-400">Atelier Électronique & Service Réparation</p>
+              <p className="text-xs text-slate-400">
+                {shopInfo.city ? `${shopInfo.city} • Atelier & Réparation` : (shopInfo.address || 'Service Réparation & SAV')}
+              </p>
             </div>
           </div>
 
@@ -332,48 +450,172 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </span>
             </div>
 
-            {/* Discreet Button for Staff to Exit Kiosk Mode */}
+            {/* Button for Staff to Exit Kiosk Mode (Protected by Password) */}
             <button
               type="button"
-              onClick={() => setShowExitConfirm(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs font-medium border border-slate-700/60 transition-colors"
-              title="Retourner à l'interface comptoir / administrateur"
+              onClick={() => {
+                setShowExitConfirm(true);
+                setExitPassword('');
+                setExitError(null);
+                setExit2FAToken(null);
+                setExit2FACode('');
+                setSelectedStaffUser(api.getCurrentUser());
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors shadow-2xs"
+              title="Retourner à l'interface comptoir / administrateur (mot de passe requis)"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Mode Comptoir</span>
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span>Mode Comptoir</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Confirmation Modal to Exit Kiosk */}
+      {/* Confirmation & Password Modal to Exit Kiosk */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 rounded-full bg-blue-900/50 text-blue-400 flex items-center justify-center mx-auto">
-              <Tablet className="w-6 h-6" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-left space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-white text-base">Accès Atelier Sécurisé</h3>
+                <p className="text-xs text-slate-400">Mot de passe de session requis pour quitter le mode client</p>
+              </div>
             </div>
-            <h3 className="font-bold text-white text-base">Quitter l'Écran Client ?</h3>
-            <p className="text-xs text-slate-400">
-              Cette action fermera l'affichage client pour revenir au tableau de bord gestionnaire (Atelier / Caisse).
-            </p>
+
+            {/* Staff User Info */}
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                  {selectedStaffUser?.name ? selectedStaffUser.name.charAt(0).toUpperCase() : 'A'}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-200 truncate">{selectedStaffUser?.name || 'Personnel Atelier'}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{selectedStaffUser?.email}</div>
+                </div>
+              </div>
+              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+                {selectedStaffUser?.role === 'admin' ? 'Admin' : 'Technicien'}
+              </span>
+            </div>
+
+            {/* Optional Staff Switcher if multiple accounts */}
+            {availableStaffUsers.length > 1 && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-400">Compte à déverrouiller :</label>
+                <select
+                  value={selectedStaffUser?.id}
+                  onChange={(e) => {
+                    const u = availableStaffUsers.find((x) => x.id === e.target.value);
+                    if (u) setSelectedStaffUser(u);
+                    setExitError(null);
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-blue-500"
+                >
+                  {availableStaffUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.role}) - {u.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Password or 2FA Input */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                <span>{exit2FAToken ? 'Code d\'authentification 2FA' : 'Mot de passe Atelier'}</span>
+                {!exit2FAToken && <span className="text-[11px] text-slate-400">Personnel de caisse</span>}
+              </label>
+
+              {exit2FAToken ? (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoFocus
+                  value={exit2FACode}
+                  onChange={(e) => {
+                    setExit2FACode(e.target.value.replace(/\D/g, ''));
+                    if (exitError) setExitError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleExitVerification();
+                  }}
+                  placeholder="123456"
+                  className="w-full text-center tracking-widest text-lg font-mono px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-blue-500"
+                />
+              ) : (
+                <div className="relative">
+                  <input
+                    type={showExitPassword ? 'text' : 'password'}
+                    autoFocus
+                    value={exitPassword}
+                    onChange={(e) => {
+                      setExitPassword(e.target.value);
+                      if (exitError) setExitError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleExitVerification();
+                    }}
+                    placeholder="Mot de passe du compte..."
+                    className="w-full px-3 py-2.5 pr-10 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowExitPassword(!showExitPassword)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1"
+                    title={showExitPassword ? 'Masquer' : 'Afficher'}
+                  >
+                    {showExitPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              )}
+            </div>
+
+
+            {/* Error Message */}
+            {exitError && (
+              <div className="p-3 rounded-xl bg-red-950/60 border border-red-800/80 text-red-200 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span className="leading-tight">{exitError}</span>
+              </div>
+            )}
+
+            {/* Action Buttons */}
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowExitConfirm(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:bg-slate-700"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  setExitPassword('');
+                  setExitError(null);
+                  setExit2FAToken(null);
+                  setExit2FACode('');
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:bg-slate-700 border border-slate-700 transition-colors"
               >
                 Rester en Borne
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setShowExitConfirm(false);
-                  onExitCustomerMode();
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                disabled={isVerifyingExit}
+                onClick={handleExitVerification}
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-blue-900/30"
               >
-                Confirmer
+                {isVerifyingExit ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Vérification...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Déverrouiller</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -418,16 +660,9 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
             {/* Welcome Greeting */}
             <div className="text-center space-y-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800 text-blue-400 text-xs font-semibold border border-slate-700">
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                Borne Libre-Service Tablette
-              </span>
               <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">
-                Bienvenue à l'Atelier SAV
+                Bienvenue à {shopInfo.name || "l'Atelier"}
               </h1>
-              <p className="text-slate-400 text-sm max-w-lg mx-auto">
-                Choisissez une option ci-dessous sur l'écran tactile pour enregistrer votre dossier ou signer votre devis en quelques instants.
-              </p>
             </div>
 
             {/* The 3 Major Customer Touch Action Cards */}
@@ -504,30 +739,14 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 </div>
               </button>
             </div>
-
-            {/* Reassurance Footer */}
-            <div className="flex flex-wrap items-center justify-center gap-6 pt-6 text-xs text-slate-400 border-t border-slate-800/60">
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                Conformité RGPD France & Sécurité des Données
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-blue-400" />
-                Pièces garanties 6 mois atelier
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Wrench className="w-4 h-4 text-amber-400" />
-                Prise en charge forfaitaire 20 € TTC
-              </span>
-            </div>
           </div>
         )}
 
         {/* --- STEP 2: AUTO-ENREGISTREMENT CLIENT AUTONOME --- */}
         {currentStep === 'register' && (
-          <div className="animate-fadeIn max-w-2xl mx-auto w-full">
+          <div className="animate-fadeIn max-w-3xl mx-auto w-full">
             {!registeredClient ? (
-              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6">
+              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-2xl space-y-5">
                 <div className="flex items-center justify-between border-b border-slate-700/80 pb-4">
                   <div className="flex items-center gap-3">
                     <button
@@ -538,104 +757,281 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       <ArrowLeft className="w-5 h-5" />
                     </button>
                     <div>
-                      <h2 className="text-xl font-bold text-white">Nouveau Client : Coordonnées</h2>
-                      <p className="text-xs text-slate-400">Renseignez vos informations pour créer votre dossier SAV</p>
+                      <h2 className="text-xl font-bold text-white">Nouveau Client : Fiche Complète</h2>
+                      <p className="text-xs text-slate-400">Renseignez vos informations pour créer votre dossier client</p>
                     </div>
                   </div>
-
-                  <span className="text-[11px] font-mono text-blue-400 bg-blue-500/10 px-2.5 py-1 rounded-md border border-blue-500/20">
-                    Étape 1/2
-                  </span>
                 </div>
 
+                {regError && (
+                  <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{regError}</span>
+                  </div>
+                )}
+
                 <form onSubmit={handleRegisterSubmit} className="space-y-4">
-                  {/* Civilité */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1.5">Civilité *</label>
-                    <div className="grid grid-cols-2 gap-3">
-                      {(['M.', 'Mme'] as const).map((civ) => (
-                        <button
-                          key={civ}
-                          type="button"
-                          onClick={() => setRegCivility(civ)}
-                          className={`py-2.5 rounded-xl text-xs font-bold border transition-colors ${
-                            regCivility === civ
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                              : 'bg-slate-900/60 text-slate-300 border-slate-700 hover:bg-slate-700'
-                          }`}
-                        >
-                          {civ === 'M.' ? 'Monsieur (M.)' : 'Madame (Mme)'}
-                        </button>
-                      ))}
+                  {/* Type de client : Particulier / Professionnel */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-700/70">
+                    <span className="text-xs font-bold text-slate-300">Type de client</span>
+                    <div className="inline-grid grid-cols-2 p-1 bg-slate-900 rounded-xl border border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegClientType('particulier');
+                          setRegError(null);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                          regClientType === 'particulier'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <UserIcon className="w-3.5 h-3.5" />
+                        <span>Particulier</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegClientType('professionnel');
+                          setRegError(null);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                          regClientType === 'professionnel'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>Professionnel</span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Prénom & Nom */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Prénom *</label>
-                      <input
-                        type="text"
-                        required
-                        value={regFirstName}
-                        onChange={(e) => setRegFirstName(e.target.value)}
-                        placeholder="ex: Thomas"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                  {/* Identité adaptée au type de client */}
+                  {regClientType === 'professionnel' ? (
+                    <div className="space-y-4">
+                      <CompanySearchBox
+                        variant="dark"
+                        label="Rechercher votre entreprise (Nom, SIREN ou SIRET)"
+                        placeholder="Nom de l'entreprise ou n° SIRET..."
+                        onSelect={(company) => {
+                          setRegCompany(company.commercialName || company.name || regCompany);
+                          if (company.siret) {
+                            setRegSiret(company.siret);
+                            setRegTvaIntracom(
+                              company.tvaIntracom || computeFrTvaIntracom(company.siret) || regTvaIntracom
+                            );
+                          } else if (company.tvaIntracom) {
+                            setRegTvaIntracom(company.tvaIntracom);
+                          }
+                          if (company.address) setRegAddress(company.address);
+                          if (company.addressComplement) setRegAddressComplement(company.addressComplement);
+                          if (company.postalCode) setRegPostalCode(company.postalCode);
+                          if (company.city) setRegCity(company.city);
+                          if (!regFirstName.trim() && company.dirigeantFirstName) {
+                            setRegFirstName(company.dirigeantFirstName);
+                          }
+                          if (!regLastName.trim() && company.dirigeantLastName) {
+                            setRegLastName(company.dirigeantLastName);
+                          }
+                        }}
                       />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Nom *</label>
-                      <input
-                        type="text"
-                        required
-                        value={regLastName}
-                        onChange={(e) => setRegLastName(e.target.value)}
-                        placeholder="ex: Dupont"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
 
-                  {/* Téléphone & Email */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-slate-300 mb-1">Société / Raison sociale *</label>
+                          <input
+                            type="text"
+                            required
+                            value={regCompany}
+                            onChange={(e) => setRegCompany(e.target.value)}
+                            placeholder="ex: SAS Pixelune / Garage Martin"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-medium focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-300 mb-1">N° SIRET</label>
+                          <input
+                            type="text"
+                            value={regSiret}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const autoTva = computeFrTvaIntracom(val);
+                              setRegSiret(val);
+                              if (!regTvaIntracom || regTvaIntracom === computeFrTvaIntracom(regSiret)) {
+                                setRegTvaIntracom(autoTva);
+                              }
+                            }}
+                            placeholder="ex: 123 456 789 00012"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-300 mb-1">N° TVA Intracom</label>
+                          <input
+                            type="text"
+                            value={regTvaIntracom}
+                            onChange={(e) => setRegTvaIntracom(e.target.value)}
+                            placeholder="ex: FR12345678901"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-300 mb-1">Civilité du référent</label>
+                          <select
+                            value={regCivility}
+                            onChange={(e) => setRegCivility(e.target.value as 'M.' | 'Mme')}
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                          >
+                            <option value="M.">Monsieur (M.)</option>
+                            <option value="Mme">Madame (Mme)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-300 mb-1">Prénom du contact</label>
+                          <input
+                            type="text"
+                            value={regFirstName}
+                            onChange={(e) => setRegFirstName(e.target.value)}
+                            placeholder="ex: Thomas"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-300 mb-1">Nom du contact</label>
+                          <input
+                            type="text"
+                            value={regLastName}
+                            onChange={(e) => setRegLastName(e.target.value)}
+                            placeholder="ex: Dupont"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">Civilité *</label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['M.', 'Mme'] as const).map((civ) => (
+                            <button
+                              key={civ}
+                              type="button"
+                              onClick={() => setRegCivility(civ)}
+                              className={`py-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                                regCivility === civ
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                  : 'bg-slate-900/60 text-slate-300 border-slate-700 hover:bg-slate-700'
+                              }`}
+                            >
+                              {civ}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">Prénom *</label>
+                        <input
+                          type="text"
+                          required
+                          value={regFirstName}
+                          onChange={(e) => setRegFirstName(e.target.value)}
+                          placeholder="ex: Thomas"
+                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-300 mb-1">Nom *</label>
+                        <input
+                          type="text"
+                          required
+                          value={regLastName}
+                          onChange={(e) => setRegLastName(e.target.value)}
+                          placeholder="ex: Dupont"
+                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Téléphones & Email */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Téléphone Portable *</label>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {regClientType === 'professionnel' ? 'Téléphone principal (Pro) *' : 'Téléphone 1 *'}
+                      </label>
                       <input
                         type="tel"
                         required
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         placeholder="ex: 06 12 34 56 78"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Adresse Email *</label>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {regClientType === 'professionnel' ? 'Téléphone 2 (Direct / Mobile)' : 'Téléphone 2 (optionnel)'}
+                      </label>
+                      <input
+                        type="tel"
+                        value={regSecondaryPhone}
+                        onChange={(e) => setRegSecondaryPhone(e.target.value)}
+                        placeholder="ex: 01 23 45 67 89"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {regClientType === 'professionnel' ? 'Email professionnel' : 'Adresse Email'}
+                      </label>
                       <input
                         type="email"
-                        required
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="ex: t.dupont@email.fr"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        placeholder={regClientType === 'professionnel' ? 'ex: contact@entreprise.fr' : 'ex: t.dupont@email.fr'}
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  {/* Adresse postale */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Adresse (Rue & N°)</label>
-                    <input
-                      type="text"
-                      value={regAddress}
-                      onChange={(e) => setRegAddress(e.target.value)}
-                      placeholder="ex: 14 rue de la République"
-                      className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
-                    />
+                  {/* Adresse & Complément */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                        {regClientType === 'professionnel' ? 'Adresse du siège / établissement' : 'Adresse postale'}
+                      </label>
+                      <input
+                        type="text"
+                        value={regAddress}
+                        onChange={(e) => setRegAddress(e.target.value)}
+                        placeholder="ex: 14 rue de la République"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 mb-1">Complément d'adresse</label>
+                      <input
+                        type="text"
+                        value={regAddressComplement}
+                        onChange={(e) => setRegAddressComplement(e.target.value)}
+                        placeholder={
+                          regClientType === 'professionnel'
+                            ? 'ex: ZA Nord, Bâtiment B, Service IT...'
+                            : 'ex: Bâtiment A, Étage 3, Appt 12...'
+                        }
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
 
-                  {/* Code Postal, Ville & SIRET */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Code Postal & Ville */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-300 mb-1">Code Postal</label>
                       <input
@@ -643,33 +1039,23 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regPostalCode}
                         onChange={(e) => setRegPostalCode(e.target.value)}
                         placeholder="ex: 75011"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
                       />
                     </div>
-                    <div>
+                    <div className="sm:col-span-3">
                       <label className="block text-xs font-bold text-slate-300 mb-1">Ville</label>
                       <input
                         type="text"
                         value={regCity}
                         onChange={(e) => setRegCity(e.target.value)}
                         placeholder="ex: Paris"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">SIRET (Optionnel)</label>
-                      <input
-                        type="text"
-                        value={regSiret}
-                        onChange={(e) => setRegSiret(e.target.value)}
-                        placeholder="Professionnels"
-                        className="w-full text-sm p-3 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
                       />
                     </div>
                   </div>
 
                   {/* RGPD & SMS Consent */}
-                  <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-700/80 space-y-2.5 pt-3">
+                  <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-700/80 space-y-2.5">
                     <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-300">
                       <input
                         type="checkbox"
@@ -725,26 +1111,50 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     Enregistrement réussi
                   </span>
                   <h2 className="text-2xl font-bold text-white">
-                    Bienvenue, {registeredClient.firstName} {registeredClient.lastName} !
+                    Bienvenue, {registeredClient.company ? `${registeredClient.company} (${registeredClient.firstName} ${registeredClient.lastName})` : `${registeredClient.firstName} ${registeredClient.lastName}`} !
                   </h2>
                   <p className="text-xs text-slate-300 max-w-md mx-auto">
-                    Votre profil client a été enregistré dans le système de l'atelier.
+                    Votre fiche client {registeredClient.clientType === 'professionnel' ? 'professionnelle' : ''} a été enregistrée dans le système de l'atelier.
                   </p>
                 </div>
 
-                <div className="bg-slate-900/90 rounded-2xl p-4 max-w-sm mx-auto border border-slate-700 text-left font-mono text-xs space-y-1.5">
+                <div className="bg-slate-900/90 rounded-2xl p-4 max-w-md mx-auto border border-slate-700 text-left font-mono text-xs space-y-1.5">
                   <div className="flex justify-between text-slate-400">
                     <span>Référence Client :</span>
                     <strong className="text-white">{registeredClient.id.toUpperCase()}</strong>
                   </div>
+                  {registeredClient.company && (
+                    <div className="flex justify-between text-slate-400">
+                      <span>Société :</span>
+                      <strong className="text-blue-300">{registeredClient.company}</strong>
+                    </div>
+                  )}
+                  {registeredClient.siret && (
+                    <div className="flex justify-between text-slate-400">
+                      <span>SIRET :</span>
+                      <span className="text-slate-300">{registeredClient.siret}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-slate-400">
                     <span>Téléphone :</span>
                     <strong className="text-white">{registeredClient.phone}</strong>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Email :</span>
-                    <span className="text-slate-300 truncate max-w-[180px]">{registeredClient.email}</span>
-                  </div>
+                  {registeredClient.email && (
+                    <div className="flex justify-between text-slate-400">
+                      <span>Email :</span>
+                      <span className="text-slate-300 truncate max-w-[200px]">{registeredClient.email}</span>
+                    </div>
+                  )}
+                  {(registeredClient.address || registeredClient.city) && (
+                    <div className="flex justify-between text-slate-400 gap-2">
+                      <span>Adresse :</span>
+                      <span className="text-slate-300 text-right">
+                        {registeredClient.address}
+                        {registeredClient.addressComplement ? `, ${registeredClient.addressComplement}` : ''}
+                        {registeredClient.postalCode || registeredClient.city ? ` — ${registeredClient.postalCode} ${registeredClient.city}` : ''}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-4 rounded-xl bg-blue-900/20 border border-blue-500/30 text-blue-200 text-xs">
@@ -811,18 +1221,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     </p>
                   </div>
 
-                  {/* RGPD Guarantee Banner */}
-                  <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 text-left flex items-start gap-3 text-xs text-slate-300">
-                    <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white block font-semibold">
-                        Garantie de stricte confidentialité & RGPD
-                      </strong>
-                      <span className="text-slate-400 leading-relaxed block mt-0.5">
-                        Pour protéger la vie privée de nos clients, aucun devis d'un autre client n'est listé sur cet écran. Chaque devis est validé individuellement par notre équipe au comptoir.
-                      </span>
-                    </div>
-                  </div>
+
                 </div>
 
                 {/* Optional Private Lookup with Double Authentication */}
@@ -1064,7 +1463,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       className="w-4 h-4 rounded text-emerald-600 bg-slate-800 border-slate-700 mt-0.5"
                     />
                     <span>
-                      « Bon pour accord ». J'autorise l'atelier SAV.IO à exécuter les réparations désignées ci-dessus et j'accepte les conditions de garantie légale et contractuelle (6 mois pièces et main d'œuvre).
+                      « Bon pour accord ». J'autorise l'atelier {shopInfo.name || 'de réparation'} à exécuter les réparations désignées ci-dessus et j'accepte les conditions de garantie légale et contractuelle (pièces et main d'œuvre).
                     </span>
                   </label>
                 </div>
@@ -1285,7 +1684,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
       {/* Kiosk Bottom Status Bar */}
       <footer className="bg-slate-950/90 border-t border-slate-800/80 px-6 py-3 text-center text-xs text-slate-500">
-        SAV.IO Tablette Comptoir · Système Certifié NF525 & RGPD · 2ème Affichage Client
+        © {new Date().getFullYear()} {shopInfo.name || "L'Atelier"}. Tous droits réservés.
       </footer>
     </div>
   );

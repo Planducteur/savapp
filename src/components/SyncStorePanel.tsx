@@ -55,6 +55,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
 }
 
+function toDisplayText(val: unknown, fallback = 'Une erreur est survenue.'): string {
+  if (typeof val === 'string') return val;
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.message === 'string') return obj.message;
+    if (typeof obj.error === 'string') return obj.error;
+  }
+  return fallback;
+}
+
 export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
   mode,
   onModulesChanged,
@@ -539,7 +549,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
             ) : (
               <AlertCircle className="w-4 h-4 shrink-0" />
             )}
-            <span className="font-medium">{feedback.text}</span>
+            <span className="font-medium">{toDisplayText(feedback.text)}</span>
           </div>
           <button
             type="button"
@@ -1021,7 +1031,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                     : 'bg-blue-50 border-blue-200 text-blue-900'
                 }`}
               >
-                {payFeedback.text}
+                {toDisplayText(payFeedback.text)}
               </div>
             )}
 

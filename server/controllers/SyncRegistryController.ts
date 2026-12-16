@@ -191,6 +191,19 @@ function maskSecretPreview(secret: string): string {
   return `${s.slice(0, 6)}••••${s.slice(-4)}`;
 }
 
+function extractRemoteErrorMessage(payload: any, fallback: string): string {
+  if (!payload || typeof payload !== 'object') {
+    return typeof payload === 'string' && payload.trim() ? payload.trim() : fallback;
+  }
+  const candidates = [payload.message, payload.error?.message, payload.error, payload.detail];
+  for (const cand of candidates) {
+    if (typeof cand === 'string' && cand.trim()) {
+      return cand.trim();
+    }
+  }
+  return fallback;
+}
+
 function buildRegistryHeaders(cfg: StoredSyncRegistryConfig, licenseKey?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -1261,10 +1274,10 @@ async function downloadAndInstallModuleFromSource(params: {
         checkoutUrl: errBody?.checkoutUrl || pricing.checkoutUrl || null,
         priceCents: typeof errBody?.priceCents === 'number' ? errBody.priceCents : pricing.priceCents,
         currency: errBody?.currency || pricing.currency,
-        message: errBody?.error || errBody?.message || 'Ce module est payant. Veuillez finaliser le paiement ou saisir une clé de licence.',
+        message: extractRemoteErrorMessage(errBody, 'Ce module est payant. Veuillez finaliser le paiement ou saisir une clé de licence.'),
       };
     }
-    return { ok: false, status: dlRes.status, message: errBody?.error || errBody?.message || 'Accès refusé par le serveur savapp-sync.' };
+    return { ok: false, status: dlRes.status, message: extractRemoteErrorMessage(errBody, 'Accès refusé par le serveur savapp-sync.') };
   }
 
   if (dlRes.status === 401) {
@@ -1280,7 +1293,7 @@ async function downloadAndInstallModuleFromSource(params: {
     return {
       ok: false,
       status: dlRes.status,
-      message: errBody?.error || errBody?.message || `Échec téléchargement du module (${dlRes.status}).`,
+      message: extractRemoteErrorMessage(errBody, `Échec téléchargement du module (${dlRes.status}).`),
     };
   }
 
@@ -1501,7 +1514,7 @@ export function registerSyncRegistryRoutes(app: Express) {
             const errJson = await resp.json().catch(() => ({} as any));
             res.status(resp.status === 401 ? 401 : 502).json({
               success: false,
-              message: errJson?.error || errJson?.message || `Erreur du catalogue distant (${resp.status}).`,
+              message: extractRemoteErrorMessage(errJson, `Erreur du catalogue distant (${resp.status}).`),
             });
             return;
           }
@@ -1607,7 +1620,7 @@ export function registerSyncRegistryRoutes(app: Express) {
             const errJson = await updateRes.json().catch(() => ({} as any));
             res.status(updateRes.status === 401 ? 401 : 502).json({
               success: false,
-              message: errJson?.error || errJson?.message || `Échec vérification mises à jour (${updateRes.status}).`,
+              message: extractRemoteErrorMessage(errJson, `Échec vérification mises à jour (${updateRes.status}).`),
             });
             return;
           }
@@ -1846,7 +1859,7 @@ export function registerSyncRegistryRoutes(app: Express) {
                 const errJson = await verifyRes.json().catch(() => ({} as any));
                 res.status(verifyRes.status).json({
                   success: false,
-                  message: errJson?.error || errJson?.message || 'Clé de licence refusée par savapp-sync.',
+                  message: extractRemoteErrorMessage(errJson, 'Clé de licence refusée par savapp-sync.'),
                 });
                 return;
               }
@@ -1989,7 +2002,7 @@ export function registerSyncRegistryRoutes(app: Express) {
             const errJson = await checkRes.json().catch(() => ({} as any));
             res.status(502).json({
               success: false,
-              message: errJson?.error || errJson?.message || `Impossible de récupérer la mise à jour (${checkRes.status}).`,
+              message: extractRemoteErrorMessage(errJson, `Impossible de récupérer la mise à jour (${checkRes.status}).`),
             });
             return;
           }
@@ -2005,7 +2018,7 @@ export function registerSyncRegistryRoutes(app: Express) {
             const errJson = await pkgRes.json().catch(() => ({} as any));
             res.status(pkgRes.status === 401 ? 401 : 502).json({
               success: false,
-              message: errJson?.error || errJson?.message || `Échec téléchargement bundle applicatif (${pkgRes.status}).`,
+              message: extractRemoteErrorMessage(errJson, `Échec téléchargement bundle applicatif (${pkgRes.status}).`),
             });
             return;
           }
