@@ -21,7 +21,7 @@ import {
   WarrantyItem,
   PoliceRegisterEntry,
   CatalogServiceItem,
-} from '../types';
+} from '@/src/types';
 
 export const INITIAL_USERS: User[] = [];
 
@@ -147,26 +147,6 @@ export const INITIAL_MODULES: SAVModule[] = [
     },
   },
   {
-    id: 'mod_escpos',
-    technicalName: 'savio_escpos',
-    name: 'ESC/POS Thermal Print Engine',
-    version: '1.8.0',
-    description: 'Spooler et pilote d\'impression thermique pour reçus 80mm et 58mm avec QR code de suivi et code-barres Code128.',
-    author: 'Hardware Plugins Lab',
-    enabled: true,
-    isCore: true,
-    source: 'core',
-    installPath: '/modules/savio_escpos',
-    category: 'hardware',
-    hooks: ['actionPrintReceipt', 'displayIntakeModal', 'actionPrintZReport'],
-    config: {
-      paperWidth: '80mm',
-      density: 'high',
-      autoCut: true,
-      openDrawerOnCash: true,
-    },
-  },
-  {
     id: 'mod_qualirepar',
     technicalName: 'savio_qualirepar',
     name: 'Bonus Réparation QualiRépar (ADEME)',
@@ -184,25 +164,6 @@ export const INITIAL_MODULES: SAVModule[] = [
       defaultConsolesBonus: 25,
       defaultSmartphonesBonus: 25,
       defaultLaptopsBonus: 50,
-    },
-  },
-  {
-    id: 'mod_webauthn',
-    technicalName: 'savio_webauthn',
-    name: 'FIDO2 / WebAuthn & Passkeys Security',
-    version: '3.0.0',
-    description: 'Authentification forte biométrique par empreinte / FaceID / clé physique de sécurité conforme NF525.',
-    author: 'SecOps Division',
-    enabled: true,
-    isCore: true,
-    source: 'core',
-    installPath: '/modules/savio_webauthn',
-    category: 'security',
-    hooks: ['actionUserLogin', 'filterAuditLog'],
-    config: {
-      enforceForAdmins: false,
-      allowTotpFallback: true,
-      hstsEnabled: true,
     },
   },
   {

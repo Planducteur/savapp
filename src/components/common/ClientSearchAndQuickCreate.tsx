@@ -5,9 +5,9 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { AlertCircle, Building2, Search, User, UserPlus, X } from 'lucide-react';
-import { Client } from '../../types';
-import { api, computeFrTvaIntracom } from '../../services/api';
-import { CompanySearchBox } from '../CompanySearchBox';
+import { Client, CompanyLookupResult } from '@/src/types';
+import { api, computeFrTvaIntracom } from '@/src/services/api';
+import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 
 export interface ClientSearchAndQuickCreateHandle {
   /** Validates and returns the selected client (or creates one if in quick-create mode). Returns null if validation fails. */
@@ -305,7 +305,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                   variant="light"
                   label="Rechercher une entreprise (Nom, SIREN ou SIRET)"
                   placeholder="Nom de l'entreprise ou n° SIRET..."
-                  onSelect={(company) => {
+                  onSelect={(company: CompanyLookupResult) => {
                     setDraft((prev) => ({
                       ...prev,
                       company: company.commercialName || company.name || prev.company,

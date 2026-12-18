@@ -18,9 +18,7 @@
     "savio_indy",
     "savio_pennylane",
     "savio_accounting_other",
-    "savio_escpos",
     "savio_qualirepar",
-    "savio_webauthn",
     "savio_sms"
   ]
 }

@@ -537,8 +537,19 @@ class Store {
       'https://app.pennylane.com/api/external/v1',
       'https://api.votre-plateforme.fr/v1/invoices',
     ]);
-    const existingById = new Map(this.modules.map((m) => [m.id, m]));
     let changed = false;
+    const beforeLen = this.modules.length;
+    this.modules = this.modules.filter(
+      (m) =>
+        m.id !== 'mod_escpos' &&
+        m.technicalName !== 'savio_escpos' &&
+        m.id !== 'mod_webauthn' &&
+        m.technicalName !== 'savio_webauthn'
+    );
+    if (this.modules.length !== beforeLen) {
+      changed = true;
+    }
+    const existingById = new Map(this.modules.map((m) => [m.id, m]));
     for (const defMod of INITIAL_MODULES) {
       if (this.uninstalledModuleIds.includes(defMod.id)) continue;
       const existing = existingById.get(defMod.id);
@@ -4006,11 +4017,21 @@ ${taxSummaryXml}
         return { success: false, message: data.message || 'Impossible d\'installer le module .zip.' };
       }
       const installedMod: SAVModule = data.module;
-      this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => id !== installedMod.id);
+      const relatedInitialIds = INITIAL_MODULES.filter(
+        (m) => m.id === installedMod.id || (installedMod.technicalName && m.technicalName === installedMod.technicalName)
+      ).map((m) => m.id);
+      const idsToClear = new Set([installedMod.id, installedMod.technicalName, ...relatedInitialIds].filter(Boolean));
+      this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => !idsToClear.has(id));
       this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
-      const exists = this.modules.some((m) => m.id === installedMod.id);
+      const exists = this.modules.some(
+        (m) => m.id === installedMod.id || (installedMod.technicalName && m.technicalName === installedMod.technicalName)
+      );
       this.modules = exists
-        ? this.modules.map((m) => (m.id === installedMod.id ? installedMod : m))
+        ? this.modules.map((m) =>
+            m.id === installedMod.id || (installedMod.technicalName && m.technicalName === installedMod.technicalName)
+              ? installedMod
+              : m
+          )
         : [installedMod, ...this.modules];
       this.save(STORAGE_KEYS.MODULES, this.modules);
       this.logAudit(
@@ -4040,7 +4061,12 @@ ${taxSummaryXml}
       return { success: false, message: 'Les modules Core système ne peuvent pas être désinstallés.' };
     }
     try {
-      const q = target.technicalName ? `?technicalName=${encodeURIComponent(target.technicalName)}` : '';
+      const resolvedTechName =
+        target.technicalName ||
+        (target.installPath && target.installPath.startsWith('/modules/')
+          ? target.installPath.slice('/modules/'.length)
+          : '');
+      const q = resolvedTechName ? `?technicalName=${encodeURIComponent(resolvedTechName)}` : '';
       const resp = await httpClient.request(`/api/v1/modules/${encodeURIComponent(moduleId)}${q}`, {
         method: 'DELETE',
       });
@@ -4052,7 +4078,12 @@ ${taxSummaryXml}
       this.uninstalledModuleIds = Array.from(new Set([...this.uninstalledModuleIds, moduleId]));
       this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       this.save(STORAGE_KEYS.MODULES, this.modules);
-      this.logAudit('MODULE_ZIP_UNINSTALLED', 'module', moduleId, `Module ${target.name} désinstallé et code supprimé de /modules/.`);
+      this.logAudit(
+        'MODULE_ZIP_UNINSTALLED',
+        'module',
+        moduleId,
+        `Module ${target.name} désinstallé et dossier ${resolvedTechName ? `/modules/${resolvedTechName}/` : '/modules/'} supprimé.`
+      );
       return { success: true, message: data.message };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Erreur lors de la désinstallation.' };
@@ -4357,9 +4388,19 @@ ${taxSummaryXml}
         ? [data.module]
         : [];
       for (const mod of installedMods) {
-        this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => id !== mod.id);
-        const exists = this.modules.some((m) => m.id === mod.id);
-        this.modules = exists ? this.modules.map((m) => (m.id === mod.id ? mod : m)) : [mod, ...this.modules];
+        const relatedInitialIds = INITIAL_MODULES.filter(
+          (m) => m.id === mod.id || (mod.technicalName && m.technicalName === mod.technicalName)
+        ).map((m) => m.id);
+        const idsToClear = new Set([mod.id, mod.technicalName, ...relatedInitialIds].filter(Boolean));
+        this.uninstalledModuleIds = this.uninstalledModuleIds.filter((id) => !idsToClear.has(id));
+        const exists = this.modules.some(
+          (m) => m.id === mod.id || (mod.technicalName && m.technicalName === mod.technicalName)
+        );
+        this.modules = exists
+          ? this.modules.map((m) =>
+              m.id === mod.id || (mod.technicalName && m.technicalName === mod.technicalName) ? mod : m
+            )
+          : [mod, ...this.modules];
       }
       this.save(STORAGE_KEYS.UNINSTALLED_MODULES, this.uninstalledModuleIds);
       this.save(STORAGE_KEYS.MODULES, this.modules);

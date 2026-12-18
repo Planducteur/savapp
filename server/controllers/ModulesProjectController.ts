@@ -647,7 +647,9 @@ export function registerModulesAndProjectRoutes(app: Express) {
       let db: DbAdapter | null = null;
       try {
         const fsModules = readFilesystemModules();
-        const matched = fsModules.find((m) => m.id === moduleId || m.technicalName === technicalNameRaw);
+        const matched = fsModules.find(
+          (m) => m.id === moduleId || m.technicalName === technicalNameRaw || m.technicalName === moduleId
+        );
         if (matched?.isCore) {
           res.status(403).json({
             success: false,
@@ -656,11 +658,32 @@ export function registerModulesAndProjectRoutes(app: Express) {
           return;
         }
 
-        const techName = matched?.technicalName || (technicalNameRaw ? sanitizeTechnicalName(technicalNameRaw) : '');
-        if (techName) {
-          const targetDir = safeResolveUnder(MODULES_DIR, techName);
-          if (fs.existsSync(targetDir)) {
-            fs.rmSync(targetDir, { recursive: true, force: true });
+        const dirCandidates = new Set<string>();
+        if (matched?.installPath && String(matched.installPath).startsWith('/modules/')) {
+          dirCandidates.add(String(matched.installPath).slice('/modules/'.length));
+        }
+        if (matched?.technicalName) {
+          dirCandidates.add(String(matched.technicalName));
+        }
+        if (technicalNameRaw) {
+          dirCandidates.add(sanitizeTechnicalName(technicalNameRaw));
+        }
+        if (moduleId && /^[a-zA-Z0-9_-]+$/.test(moduleId)) {
+          dirCandidates.add(moduleId);
+        }
+
+        const deletedDirs: string[] = [];
+        for (const candidate of dirCandidates) {
+          if (!candidate) continue;
+          try {
+            const safeName = sanitizeTechnicalName(candidate);
+            const targetDir = safeResolveUnder(MODULES_DIR, safeName);
+            if (fs.existsSync(targetDir)) {
+              fs.rmSync(targetDir, { recursive: true, force: true });
+              deletedDirs.push(`/modules/${safeName}`);
+            }
+          } catch {
+            // ignore invalid candidate name
           }
         }
 
@@ -676,12 +699,20 @@ export function registerModulesAndProjectRoutes(app: Express) {
         cacheManager.invalidateNamespace('modules');
         cacheManager.invalidateNamespace('architecture');
         cacheManager.invalidateNamespace('integrity');
-        logger.info('MODULE_ZIP_UNINSTALLED', `Module ${moduleId} désinstallé.`, {
+        logger.info('MODULE_ZIP_UNINSTALLED', `Module ${moduleId} désinstallé (${deletedDirs.join(', ') || 'aucun dossier'}).`, {
           actorId: (req as any).sessionUser?.sub,
           ip: extractClientIp(req),
         });
 
-        res.json({ success: true, moduleId, message: 'Module désinstallé avec succès.' });
+        res.json({
+          success: true,
+          moduleId,
+          deletedDirs,
+          message:
+            deletedDirs.length > 0
+              ? `Module désinstallé et dossier ${deletedDirs[0]} supprimé. Vous pouvez le retélécharger depuis la boutique.`
+              : 'Module désinstallé avec succès.',
+        });
       } catch (err: any) {
         res.status(400).json({ success: false, message: err?.message || 'Impossible de désinstaller le module.' });
       } finally {

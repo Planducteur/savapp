@@ -1400,7 +1400,10 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       return;
     }
 
-    if ((cleanPath === '/install' || cleanPath.startsWith('/install/')) && isInstallLocked()) {
+    const isDevInstallModule =
+      !isProduction && (cleanPath === '/install/installerwizard.tsx' || cleanPath === '/install/index.ts');
+
+    if ((cleanPath === '/install' || cleanPath.startsWith('/install/')) && !isDevInstallModule && isInstallLocked()) {
       logger.security('WARN', 'INSTALL_LOCKED_ACCESS', `Accès /install bloqué par install.lock (${req.path})`, {
         ip: extractClientIp(req),
         status: 'blocked',

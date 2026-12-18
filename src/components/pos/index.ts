@@ -1,0 +1,1 @@
+export { POSCaisseView } from './POSCaisseView';

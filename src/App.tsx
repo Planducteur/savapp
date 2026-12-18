@@ -6,10 +6,9 @@
 import React, { Suspense, useState, useEffect } from 'react';
 import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
-import { Header } from './components/Header';
-import { Sidebar, DashboardTab } from './components/Sidebar';
-import { InstallerWizard } from './components/InstallerWizard';
-import { LoginScreen } from './components/LoginScreen';
+import { Header } from './components/layout/Header';
+import { Sidebar, DashboardTab } from './components/layout/Sidebar';
+import { LoginScreen } from './components/auth/LoginScreen';
 import { Shield } from 'lucide-react';
 
 const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
@@ -38,25 +37,76 @@ const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
     }
   });
 
-const TicketsView = lazyNamed(() => import('./components/TicketsView'), 'TicketsView');
-const InventoryView = lazyNamed(() => import('./components/InventoryView'), 'InventoryView');
-const POSCaisseView = lazyNamed(() => import('./components/POSCaisseView'), 'POSCaisseView');
-const ClientsView = lazyNamed(() => import('./components/ClientsView'), 'ClientsView');
-const AccountingTiimeView = lazyNamed(() => import('./components/AccountingTiimeView'), 'AccountingTiimeView');
-const ModulesView = lazyNamed(() => import('./components/ModulesView'), 'ModulesView');
-const DatabaseManagerView = lazyNamed(() => import('./components/DatabaseManagerView'), 'DatabaseManagerView');
-const IntakeModal = lazyNamed(() => import('./components/IntakeModal'), 'IntakeModal');
-const TicketDetailModal = lazyNamed(() => import('./components/TicketDetailModal'), 'TicketDetailModal');
-const ThermalReceiptModal = lazyNamed(() => import('./components/ThermalReceiptModal'), 'ThermalReceiptModal');
-const DevisSignatureModal = lazyNamed(() => import('./components/DevisSignatureModal'), 'DevisSignatureModal');
-const TiimeInvoiceModal = lazyNamed(() => import('./components/TiimeInvoiceModal'), 'TiimeInvoiceModal');
-const WebAuthnModal = lazyNamed(() => import('./components/WebAuthnModal'), 'WebAuthnModal');
-const CustomerDisplayView = lazyNamed(() => import('./components/CustomerDisplayView'), 'CustomerDisplayView');
-const PublicTrackingView = lazyNamed(() => import('./components/PublicTrackingView'), 'PublicTrackingView');
-const SettingsView = lazyNamed(() => import('./components/SettingsView'), 'SettingsView');
-const OperationsHubView = lazyNamed(() => import('./components/OperationsHubView'), 'OperationsHubView');
-const FinancialDashboardView = lazyNamed(() => import('./components/FinancialDashboardView'), 'FinancialDashboardView');
-const AccountingModuleView = lazyNamed(() => import('./components/AccountingModuleView'), 'AccountingModuleView');
+const moduleViewLoaders = import.meta.glob<Record<string, any>>('/modules/**/views/*.tsx');
+
+const lazyModuleView = <P extends Record<string, any> = any>(
+  moduleFilePath: string,
+  exportName: string,
+  fallbackTitle: string
+): React.LazyExoticComponent<React.ComponentType<P>> =>
+  React.lazy(async () => {
+    const loader = moduleViewLoaders[moduleFilePath];
+    if (!loader) {
+      return {
+        default: (() => (
+          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2">
+            <h2 className="text-base font-bold text-slate-900">{fallbackTitle}</h2>
+            <p className="text-xs text-slate-500">
+              Ce module n&apos;est pas installé sur le disque. Vous pouvez le télécharger depuis l&apos;onglet Modules.
+            </p>
+          </div>
+        )) as React.ComponentType<P>,
+      };
+    }
+    const mod = await loader();
+    return { default: mod[exportName] as React.ComponentType<P> };
+  });
+
+const TicketsView = lazyNamed(() => import('./components/tickets/TicketsView'), 'TicketsView');
+const InventoryView = lazyNamed(() => import('./components/inventory/InventoryView'), 'InventoryView');
+const POSCaisseView = lazyNamed(() => import('./components/pos/POSCaisseView'), 'POSCaisseView');
+const ClientsView = lazyNamed(() => import('./components/clients/ClientsView'), 'ClientsView');
+const AccountingTiimeView = lazyModuleView<{
+  tickets: SAVTicket[];
+  onOpenTiimeModal: (ticket: SAVTicket) => void;
+  onDataUpdated?: () => void;
+}>(
+  '/modules/savio_tiime/views/AccountingTiimeView.tsx',
+  'AccountingTiimeView',
+  'Synchronisation Comptable'
+);
+const ModulesView = lazyNamed(() => import('./components/modules-manager/ModulesView'), 'ModulesView');
+const DatabaseManagerView = lazyNamed(() => import('./components/database/DatabaseManagerView'), 'DatabaseManagerView');
+const IntakeModal = lazyNamed(() => import('./components/tickets/IntakeModal'), 'IntakeModal');
+const TicketDetailModal = lazyNamed(() => import('./components/tickets/TicketDetailModal'), 'TicketDetailModal');
+const ThermalReceiptModal = lazyNamed(() => import('./components/common/ThermalReceiptModal'), 'ThermalReceiptModal');
+const DevisSignatureModal = lazyNamed(() => import('./components/operations/DevisSignatureModal'), 'DevisSignatureModal');
+const TiimeInvoiceModal = lazyModuleView<{
+  ticket: SAVTicket;
+  onClose: () => void;
+  onInvoiceCreated: (updatedTicket: SAVTicket) => void;
+  onNavigateToInvoices?: () => void;
+  onNavigateToSync?: () => void;
+}>(
+  '/modules/savio_tiime/views/TiimeInvoiceModal.tsx',
+  'TiimeInvoiceModal',
+  'Facturation & Synchro Tiime'
+);
+const WebAuthnModal = lazyNamed(() => import('./components/common/WebAuthnModal'), 'WebAuthnModal');
+const CustomerDisplayView = lazyNamed(() => import('./components/customer/CustomerDisplayView'), 'CustomerDisplayView');
+const PublicTrackingView = lazyNamed(() => import('./components/customer/PublicTrackingView'), 'PublicTrackingView');
+const SettingsView = lazyNamed(() => import('./components/settings/SettingsView'), 'SettingsView');
+const OperationsHubView = lazyNamed(() => import('./components/operations/OperationsHubView'), 'OperationsHubView');
+const FinancialDashboardView = lazyNamed(() => import('./components/dashboard/FinancialDashboardView'), 'FinancialDashboardView');
+const AccountingModuleView = lazyModuleView<{
+  onDataUpdated?: () => void;
+}>(
+  '/modules/savio_comptabilite/views/AccountingModuleView.tsx',
+  'AccountingModuleView',
+  'Comptabilité & Dossier Expert-Comptable'
+);
+const UpdatesView = lazyNamed(() => import('./components/updates/UpdatesView'), 'UpdatesView');
+const InstallerWizard = lazyNamed(() => import('@/install/InstallerWizard'), 'InstallerWizard');
 
 const PageLoadingSkeleton: React.FC = () => (
   <div className="space-y-4 p-4 sm:p-6">
@@ -146,13 +196,13 @@ export default function App() {
   const handleSwitchUser = (user: User) => {
     const updated = api.switchUser(user);
     setCurrentUser(updated);
-    if (updated.role !== 'admin' && ['clients', 'database', 'modules'].includes(currentTab)) {
+    if (updated.role !== 'admin' && ['clients', 'database', 'modules', 'updates', 'settings_system'].includes(currentTab)) {
       setCurrentTab('tickets');
     }
   };
 
   const handleTabChange = (tab: DashboardTab) => {
-    if (['clients', 'database', 'modules'].includes(tab) && currentUser.role !== 'admin') {
+    if (['clients', 'database', 'modules', 'updates', 'settings_system'].includes(tab) && currentUser.role !== 'admin') {
       return;
     }
     setCurrentTab(tab);
@@ -285,13 +335,15 @@ export default function App() {
   // 1. If not yet installed, display the PrestaShop-style Installation Wizard
   if (!isInstalled) {
     return (
-      <InstallerWizard
-        onInstallationFinished={() => {
-          setIsInstalled(true);
-          setIsAuthenticated(false); // Move to login after install
-          reloadData();
-        }}
-      />
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <InstallerWizard
+          onInstallationFinished={() => {
+            setIsInstalled(true);
+            setIsAuthenticated(false); // Move to login after install
+            reloadData();
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -348,6 +400,10 @@ export default function App() {
         onLogout={handleLogout}
         onOpenCustomerDisplay={() => setIsCustomerDisplay(true)}
         onNavigateTab={handleTabChange}
+        onOpenTicket={(ticket) => {
+          handleTabChange('tickets');
+          setSelectedTicketDetail(ticket);
+        }}
       />
 
       {/* Main Workspace Layout with Collapsible Left Menu */}
@@ -364,7 +420,7 @@ export default function App() {
         />
 
         {/* Main Viewport Container */}
-        <main className="flex-1 min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 min-w-0 w-full max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <Suspense fallback={<PageLoadingSkeleton />}>
         {currentTab === 'dashboard' && (
           <FinancialDashboardView
@@ -381,6 +437,7 @@ export default function App() {
             onOpenDevis={(t) => setSelectedTicketDevis(t)}
             onOpenTiime={(t) => setSelectedTicketTiime(t)}
             onNewTicket={() => setShowIntakeModal(true)}
+            onTicketsUpdated={reloadData}
           />
         )}
 
@@ -461,14 +518,27 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'settings' && (
+        {currentTab === 'updates' && currentUser.role === 'admin' && (
+          <UpdatesView onModulesChanged={reloadData} />
+        )}
+
+        {currentTab === 'settings_system' && currentUser.role === 'admin' && (
           <SettingsView
             currentUser={currentUser}
             onUserDataUpdated={reloadData}
+            section="system"
           />
         )}
 
-        {['clients', 'database', 'modules'].includes(currentTab) && currentUser.role !== 'admin' && (
+        {(currentTab === 'settings_users' || currentTab === 'settings') && (
+          <SettingsView
+            currentUser={currentUser}
+            onUserDataUpdated={reloadData}
+            section={currentTab === 'settings' && currentUser.role === 'admin' ? 'system' : 'users'}
+          />
+        )}
+
+        {['clients', 'database', 'modules', 'updates', 'settings_system'].includes(currentTab) && currentUser.role !== 'admin' && (
           <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 shadow-sm space-y-3">
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <Shield className="w-6 h-6" />

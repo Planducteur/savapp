@@ -1,0 +1,1 @@
+export { DatabaseManagerView } from './DatabaseManagerView';
