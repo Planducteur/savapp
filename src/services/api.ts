@@ -3169,7 +3169,12 @@ ${taxSummaryXml}
   }
 
   openCashRegisterSession(openingFloat?: number): DailyZReport {
-    if (this.zReport && (this.zReport.salesCount > 0 || this.zReport.status === 'closed')) {
+    if (
+      this.zReport &&
+      (this.zReport.salesCount > 0 ||
+        Boolean(this.zReport.closedAt) ||
+        Boolean(this.zReport.openedAt))
+    ) {
       const existingIdx = this.zReportsHistory.findIndex((z) => z.id === this.zReport.id);
       if (existingIdx >= 0) {
         this.zReportsHistory[existingIdx] = this.zReport;
@@ -5517,12 +5522,22 @@ ${taxSummaryXml}
         }
         if (Array.isArray(d.hookLogs)) this.hookLogs = d.hookLogs;
         if (d.zReport) {
-          this.zReport = d.zReport;
-          if (d.zReport.status === 'closed') {
+          const isUntouchedLegacyDefault =
+            d.zReport.status === 'open' &&
+            !d.zReport.cashierName &&
+            (d.zReport.salesCount || 0) === 0 &&
+            (d.zReport.totalTTC || 0) === 0 &&
+            (d.zReport.cashOpeningDrawer || 0) === 0 &&
+            (!d.zReport.cashMovements || d.zReport.cashMovements.length === 0);
+          const normalizedZ = isUntouchedLegacyDefault
+            ? { ...d.zReport, status: 'closed' as const, openedAt: '' }
+            : d.zReport;
+          this.zReport = normalizedZ;
+          if (normalizedZ.status === 'closed') {
             this.lastClosingFloat =
-              d.zReport.carryoverFloatNextSession ?? d.zReport.cashClosingActual ?? this.lastClosingFloat;
-          } else if (typeof d.zReport.previousClosingFloat === 'number') {
-            this.lastClosingFloat = d.zReport.previousClosingFloat;
+              normalizedZ.carryoverFloatNextSession ?? normalizedZ.cashClosingActual ?? this.lastClosingFloat;
+          } else if (typeof normalizedZ.previousClosingFloat === 'number') {
+            this.lastClosingFloat = normalizedZ.previousClosingFloat;
           }
         }
         if (d.catalogs) {
@@ -8220,7 +8235,13 @@ SET FOREIGN_KEY_CHECKS = 1;
     for (const z of this.zReportsHistory) {
       byId.set(z.id, z);
     }
-    if (this.zReport && (this.zReport.salesCount > 0 || this.zReport.status === 'closed' || (this.zReport.cashMovements?.length || 0) > 0)) {
+    if (
+      this.zReport &&
+      (this.zReport.salesCount > 0 ||
+        Boolean(this.zReport.closedAt) ||
+        Boolean(this.zReport.openedAt) ||
+        (this.zReport.cashMovements?.length || 0) > 0)
+    ) {
       byId.set(this.zReport.id, this.zReport);
     }
     return Array.from(byId.values()).sort(

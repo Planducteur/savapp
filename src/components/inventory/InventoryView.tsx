@@ -57,11 +57,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
   // Modals & UI States
   const [showAddModal, setShowAddModal] = useState(false);
-  const [showManageModal, setShowManageModal] = useState(false);
   const [showMovementsModal, setShowMovementsModal] = useState(false);
   const [showValuationModal, setShowValuationModal] = useState(false);
   const [showDeviceCatalogModal, setShowDeviceCatalogModal] = useState(false);
-  const [manageTab, setManageTab] = useState<'categories' | 'brandsModels'>('brandsModels');
   const [, setVersion] = useState(0);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
 
@@ -74,11 +72,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
   const [customEditCategoryInput, setCustomEditCategoryInput] = useState(false);
   const [customEditBrandInput, setCustomEditBrandInput] = useState(false);
   const [customEditModelInput, setCustomEditModelInput] = useState(false);
-
-  // Management inputs
-  const [newCatInput, setNewCatInput] = useState('');
-  const [newBrandInput, setNewBrandInput] = useState('');
-  const [newModelInput, setNewModelInput] = useState<{ [brand: string]: string }>({});
 
   const itemsInStock = inventory.filter((i) => i.stockType === activeStockType);
 
@@ -408,16 +401,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
               </button>
             )}
           </div>
-
-          {/* Bouton Gérer Catégories / Marques / Modèles - après la barre de recherche */}
-          <button
-            type="button"
-            onClick={() => setShowManageModal(true)}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 shadow-2xs transition-colors shrink-0 whitespace-nowrap"
-          >
-            <Layers className="w-4 h-4 text-indigo-600" />
-            <span>Gérer Catégories / Marques / Modèles</span>
-          </button>
         </div>
 
         {/* 3 Cascading Dropdowns: Catégorie -> Marque (Sous-catégorie 1) -> Modèle (Sous-catégorie 2) */}
@@ -1604,227 +1587,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
         </div>
       )}
 
-      {/* Category / Brand / Model Management Modal */}
-      {showManageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <Layers className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Gestion des Catégories, Marques & Modèles
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Structurez la hiérarchie à 3 niveaux : Catégorie &gt; Marque &gt; Modèle
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowManageModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Sub-nav Tabs */}
-            <div className="flex border-b border-slate-200 bg-slate-50 px-6 pt-2">
-              <button
-                type="button"
-                onClick={() => setManageTab('brandsModels')}
-                className={`flex items-center gap-2 py-2.5 px-4 text-xs font-bold border-b-2 transition-colors ${
-                  manageTab === 'brandsModels'
-                    ? 'border-indigo-600 text-indigo-700 bg-white rounded-t-lg'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>Marques & Modèles d'appareils ({allBrands.length})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setManageTab('categories')}
-                className={`flex items-center gap-2 py-2.5 px-4 text-xs font-bold border-b-2 transition-colors ${
-                  manageTab === 'categories'
-                    ? 'border-indigo-600 text-indigo-700 bg-white rounded-t-lg'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <Tag className="w-4 h-4" />
-                <span>Catégories de Pièces ({allCategories.length})</span>
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto text-xs">
-              {manageTab === 'brandsModels' ? (
-                <div className="space-y-4">
-                  {/* Add Brand Form */}
-                  <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Ajouter une nouvelle marque (ex: Google, Huawei, Dyson...)"
-                      value={newBrandInput}
-                      onChange={(e) => setNewBrandInput(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={!newBrandInput.trim()}
-                      onClick={() => {
-                        api.addBrand(newBrandInput.trim());
-                        setNewBrandInput('');
-                        setVersion((v) => v + 1);
-                      }}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-semibold disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Ajouter Marque</span>
-                    </button>
-                  </div>
-
-                  {/* Brands & their Models Tree */}
-                  <div className="space-y-3">
-                    {allBrands.map((b) => {
-                      const mList = getModelsForBrand(b);
-                      const curVal = newModelInput[b] || '';
-                      return (
-                        <div key={b} className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-                          <div className="flex items-center justify-between p-3 bg-slate-50 border-b border-slate-200">
-                            <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">
-                              <Cpu className="w-4 h-4 text-blue-600" />
-                              <span>{b}</span>
-                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-                                {mList.length} modèle{mList.length > 1 ? 's' : ''}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="p-3 space-y-2.5">
-                            {/* Models chips */}
-                            <div className="flex flex-wrap gap-1.5">
-                              {mList.map((m) => (
-                                <span
-                                  key={m}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200"
-                                >
-                                  <Smartphone className="w-3 h-3 text-slate-400" />
-                                  <span>{m}</span>
-                                </span>
-                              ))}
-                            </div>
-
-                            {/* Add model to brand */}
-                            <div className="flex gap-2 pt-1">
-                              <input
-                                type="text"
-                                placeholder={`Ajouter un modèle à ${b} (ex: iPhone 12, Switch Lite...)`}
-                                value={curVal}
-                                onChange={(e) =>
-                                  setNewModelInput({ ...newModelInput, [b]: e.target.value })
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    if (curVal.trim()) {
-                                      api.addModel(curVal.trim(), b);
-                                      setNewModelInput({ ...newModelInput, [b]: '' });
-                                      setVersion((v) => v + 1);
-                                    }
-                                  }
-                                }}
-                                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                              />
-                              <button
-                                type="button"
-                                disabled={!curVal.trim()}
-                                onClick={() => {
-                                  api.addModel(curVal.trim(), b);
-                                  setNewModelInput({ ...newModelInput, [b]: '' });
-                                  setVersion((v) => v + 1);
-                                }}
-                                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Ajouter</span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {/* Add Category Form */}
-                  <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Ajouter une nouvelle catégorie de pièce (ex: Micro-soudure, Diagnostic...)"
-                      value={newCatInput}
-                      onChange={(e) => setNewCatInput(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={!newCatInput.trim()}
-                      onClick={() => {
-                        api.addStockCategory(newCatInput.trim(), activeStockType);
-                        setNewCatInput('');
-                        setVersion((v) => v + 1);
-                      }}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-semibold disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Ajouter Catégorie</span>
-                    </button>
-                  </div>
-
-                  {/* Categories list */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {allCategories.map((cat) => {
-                      const count = itemsInStock.filter((i) => i.category === cat).length;
-                      return (
-                        <div
-                          key={cat}
-                          className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-colors"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Tag className="w-3.5 h-3.5 text-indigo-500" />
-                            <span className="font-semibold text-slate-800">{cat}</span>
-                          </div>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                            {count} art.
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-end px-6 py-3.5 border-t border-slate-200 bg-slate-50">
-              <button
-                type="button"
-                onClick={() => setShowManageModal(false)}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal: Mouvements de stock */}
       <StockMovementsModal
         isOpen={showMovementsModal}
@@ -1861,6 +1623,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
             </div>
             <div className="p-5 overflow-y-auto flex-1">
               <DeviceCatalogSettings
+                initialSection={activeStockType === 'boutique' ? 'stock_categories' : 'devices'}
+                initialStockType={activeStockType}
                 onUpdated={() => {
                   setVersion((v) => v + 1);
                   onStockUpdated();

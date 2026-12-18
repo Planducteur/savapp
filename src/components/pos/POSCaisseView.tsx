@@ -1022,17 +1022,29 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
               <Lock className="w-3.5 h-3.5" />
-              <span>Session clôturée le {zReport.closedAt ? new Date(zReport.closedAt).toLocaleString('fr-FR') : zReport.date}</span>
+              <span>
+                {zReport.closedAt
+                  ? `Session clôturée le ${new Date(zReport.closedAt).toLocaleString('fr-FR')}`
+                  : 'Caisse fermée par défaut'}
+              </span>
             </div>
             <h2 className="text-lg font-bold text-slate-900">
-              Ouverture de caisse avec reprise du fond de fermeture précédent
+              {zReport.closedAt
+                ? 'Ouverture de caisse avec reprise du fond de fermeture précédent'
+                : 'Ouvrir la session de caisse'}
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Le montant laissé en caisse lors de la clôture précédente (
-              <span className="font-bold font-mono text-slate-900">
-                {previousClosingFloat.toFixed(2)} €
-              </span>
-              ) est automatiquement repris comme fond initial pour la nouvelle session.
+              {zReport.closedAt ? (
+                <>
+                  Le montant laissé en caisse lors de la clôture précédente (
+                  <span className="font-bold font-mono text-slate-900">
+                    {previousClosingFloat.toFixed(2)} €
+                  </span>
+                  ) est automatiquement repris comme fond initial pour la nouvelle session.
+                </>
+              ) : (
+                'La caisse est fermée tant que vous ne l’ouvrez pas manuellement. Renseignez votre fond de caisse initial puis cliquez sur « Ouvrir la caisse ».'
+              )}
             </p>
           </div>
 

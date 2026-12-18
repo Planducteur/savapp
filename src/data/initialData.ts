@@ -190,7 +190,7 @@ export const INITIAL_MODULES: SAVModule[] = [
 export const INITIAL_Z_REPORT: DailyZReport = {
   id: `z_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}_01`,
   date: new Date().toISOString().slice(0, 10),
-  openedAt: new Date().toISOString(),
+  openedAt: '',
   closedAt: '',
   cashierName: '',
   salesCount: 0,
@@ -207,7 +207,7 @@ export const INITIAL_Z_REPORT: DailyZReport = {
   cashClosingExpected: 0,
   cashClosingActual: 0,
   discrepancy: 0,
-  status: 'open',
+  status: 'closed',
 };
 
 export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [];
