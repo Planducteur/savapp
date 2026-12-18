@@ -9,7 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import { ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
 import { autoConnectFromEnv } from './classes/DatabaseManager';
-import { apiCompressionMiddleware, securityHeadersAndPathGuard } from './classes/SecurityGuard';
+import { apiCompressionMiddleware, publicErrorMessage, securityHeadersAndPathGuard } from './classes/SecurityGuard';
 import { logger } from './classes/Logger';
 import { registerPublicRoutes } from './controllers/PublicController';
 import { registerDatabaseRoutes } from './controllers/DatabaseController';
@@ -21,7 +21,16 @@ import { registerSyncRegistryRoutes } from './controllers/SyncRegistryController
 
 export async function startServer() {
   const app = express();
-  app.set('trust proxy', true);
+  const rawTrustProxy = (process.env.TRUST_PROXY || '').trim();
+  const trustProxySetting: boolean | number | string =
+    rawTrustProxy === 'true'
+      ? true
+      : rawTrustProxy === 'false' || rawTrustProxy === ''
+      ? false
+      : /^\d+$/.test(rawTrustProxy)
+      ? Number(rawTrustProxy)
+      : rawTrustProxy;
+  app.set('trust proxy', trustProxySetting);
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -60,7 +69,7 @@ export async function startServer() {
     const status = Number(err?.status || err?.statusCode) || 500;
     res.status(status).json({
       success: false,
-      message: err?.type === 'entity.parse.failed' ? 'Corps JSON invalide.' : err?.message || 'Erreur interne API.',
+      message: err?.type === 'entity.parse.failed' ? 'Corps JSON invalide.' : publicErrorMessage(err, 'Erreur interne API.'),
     });
   });
 

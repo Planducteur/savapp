@@ -16,7 +16,15 @@ declare(strict_types=1);
 
 function savio_send_security_headers(bool $isJson = true): void {
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com");
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header('Cross-Origin-Resource-Policy: same-origin');
+    header('X-Permitted-Cross-Domain-Policies: none');
+    header('X-XSS-Protection: 0');
+    $frameAncestors = getenv('SAVIO_STRICT_FRAME_SELF') === 'false'
+        ? "frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com"
+        : "frame-ancestors 'self'";
+    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' https://fonts.googleapis.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://recherche-entreprises.api.gouv.fr; {$frameAncestors}");
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
     header('X-SAVIO-NF525-Compliance: STRICT-ENFORCED');
@@ -32,22 +40,167 @@ function savio_send_security_headers(bool $isJson = true): void {
 }
 
 function savio_handle_same_origin_cors(): void {
-    $requestOrigin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
-    $requestHost = (string)($_SERVER['HTTP_HOST'] ?? '');
-    if ($requestOrigin !== '' && $requestHost !== '') {
-        $parsedOriginHost = parse_url($requestOrigin, PHP_URL_HOST);
-        $serverHostOnly = explode(':', $requestHost)[0];
-        if ($parsedOriginHost === $serverHostOnly) {
+    $requestOrigin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $allowlistRaw = trim((string)getenv('SAVIO_CORS_ALLOWED_ORIGINS'));
+    if ($requestOrigin !== '' && $allowlistRaw !== '') {
+        $allowed = array_filter(array_map('trim', explode(',', $allowlistRaw)));
+        if (in_array($requestOrigin, $allowed, true)) {
             header('Access-Control-Allow-Origin: ' . $requestOrigin);
+            header('Access-Control-Allow-Credentials: true');
             header('Vary: Origin');
         }
     }
     header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token, X-SAVIO-CONFIG');
+    $allowDynCfg = getenv('SAVIO_ALLOW_DYNAMIC_DB_CONFIG') === 'true';
+    $allowedHeaders = $allowDynCfg
+        ? 'Content-Type, Authorization, X-CSRF-Token, X-SAVIO-CONFIG'
+        : 'Content-Type, Authorization, X-CSRF-Token';
+    header('Access-Control-Allow-Headers: ' . $allowedHeaders);
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
         http_response_code(200);
         exit;
     }
+}
+
+function savio_public_error(Throwable $e, string $fallback = 'Erreur interne du serveur.'): string {
+    return getenv('SAVIO_DEBUG') === 'true' ? $e->getMessage() : $fallback;
+}
+
+function savio_redact_module_config_secrets(mixed $config, bool $isAdmin): array {
+    if (!is_array($config)) return [];
+    if ($isAdmin) return $config;
+    $out = [];
+    foreach ($config as $k => $v) {
+        if (preg_match('/secret|token|apikey|api_key|password|privatekey|webhooksecret|clientsecret/i', (string)$k)) {
+            $out[$k] = '';
+            if (!empty($v)) {
+                $out[$k . '_configured'] = true;
+            }
+        } elseif (is_array($v) && array_keys($v) !== range(0, count($v) - 1)) {
+            $out[$k] = savio_redact_module_config_secrets($v, false);
+        } else {
+            $out[$k] = $v;
+        }
+    }
+    return $out;
+}
+
+function savio_redact_modules_list(array $modules, bool $isAdmin): array {
+    if ($isAdmin) return $modules;
+    return array_values(array_map(static function ($m) {
+        if (!is_array($m)) return $m;
+        $m['config'] = savio_redact_module_config_secrets($m['config'] ?? [], false);
+        return $m;
+    }, $modules));
+}
+
+function savio_is_allowed_module_extension(string $relPath, ?bool $allowPhp = null): bool {
+    $allowPhp = $allowPhp ?? (getenv('SAVIO_ALLOW_PHP_MODULES') === 'true');
+    $ext = strtolower((string)pathinfo($relPath, PATHINFO_EXTENSION));
+    if ($ext === '') return false;
+    $allowed = ['json', 'js', 'mjs', 'ts', 'css', 'html', 'md', 'txt', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'xml'];
+    if ($allowPhp) {
+        $allowed[] = 'php';
+    }
+    return in_array($ext, $allowed, true);
+}
+
+function savio_can_actor_access_ticket(?array $actor, array $ticket): bool {
+    if (!$actor) return false;
+    $role = (string)($actor['role'] ?? '');
+    if ($role === 'admin' || $role === 'receptionist') return true;
+    if ($role === 'technician') {
+        $assignedId = $ticket['assignedTechnicianId'] ?? $ticket['assigned_technician_id'] ?? null;
+        return $assignedId === null || $assignedId === '' || (string)$assignedId === (string)($actor['sub'] ?? '');
+    }
+    return false;
+}
+
+function savio_redact_client_for_actor(?array $actor, array $client): array {
+    $role = (string)($actor['role'] ?? '');
+    if ($role === 'admin' || $role === 'receptionist') return $client;
+    unset($client['internalNotes'], $client['internal_notes'], $client['loyaltyHistory'], $client['documents'], $client['extra_json']);
+    return $client;
+}
+
+function savio_redact_ticket_for_actor(?array $actor, array $ticket): array {
+    $role = (string)($actor['role'] ?? '');
+    if ($role === 'admin' || $role === 'receptionist') return $ticket;
+    if (isset($ticket['client']) && is_array($ticket['client'])) {
+        $ticket['client'] = savio_redact_client_for_actor($actor, $ticket['client']);
+    }
+    return $ticket;
+}
+
+function savio_redact_full_state_for_actor(?array $actor, array $state): array {
+    $role = (string)($actor['role'] ?? '');
+    if ($role === 'admin') return $state;
+    $actorId = (string)($actor['sub'] ?? '');
+    $state['users'] = array_values(array_map(static function ($u) use ($actorId) {
+        return [
+            'id' => $u['id'] ?? '',
+            'name' => $u['name'] ?? '',
+            'email' => $u['email'] ?? '',
+            'role' => $u['role'] ?? '',
+            'title' => $u['title'] ?? '',
+            'phone' => ((string)($u['id'] ?? '') === $actorId) ? ($u['phone'] ?? '') : '',
+            'hasPasskey' => (bool)($u['hasPasskey'] ?? false),
+            'has2FA' => (bool)($u['has2FA'] ?? false),
+            'createdAt' => $u['createdAt'] ?? '',
+        ];
+    }, $state['users'] ?? []));
+    $state['clients'] = array_values(array_map(static fn($c) => savio_redact_client_for_actor($actor, $c), $state['clients'] ?? []));
+    $state['tickets'] = array_values(array_map(
+        static fn($t) => savio_redact_ticket_for_actor($actor, $t),
+        array_filter($state['tickets'] ?? [], static fn($t) => is_array($t) && savio_can_actor_access_ticket($actor, $t))
+    ));
+    if (isset($state['tiimeConfig']) && is_array($state['tiimeConfig'])) {
+        $state['tiimeConfig']['configured'] = !empty($state['tiimeConfig']['apiKey']);
+        $state['tiimeConfig']['apiKey'] = '';
+    }
+    return $state;
+}
+
+function savio_sanitize_client_dto(array $input): array {
+    $civility = (string)($input['civility'] ?? 'M.');
+    if (!in_array($civility, ['M.', 'Mme', 'Autre', 'Société'], true)) {
+        $civility = 'M.';
+    }
+    $firstName = mb_substr(trim((string)($input['firstName'] ?? '')), 0, 128);
+    $lastName = mb_substr(trim((string)($input['lastName'] ?? '')), 0, 128);
+    $company = isset($input['company']) ? mb_substr(trim((string)$input['company']), 0, 191) : null;
+    if ($firstName === '' && $lastName === '' && ($company === null || $company === '')) {
+        throw new InvalidArgumentException('Nom, prénom ou société requis.');
+    }
+    $email = mb_substr(strtolower(trim((string)($input['email'] ?? ''))), 0, 191);
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException('Adresse e-mail client invalide.');
+    }
+    $id = trim((string)($input['id'] ?? ('cli_' . bin2hex(random_bytes(6)))));
+    if (!preg_match('/^[a-zA-Z0-9_-]{3,64}$/', $id)) {
+        throw new InvalidArgumentException('Identifiant client invalide.');
+    }
+    $siret = isset($input['siret']) && trim((string)$input['siret']) !== ''
+        ? preg_replace('/\s+/', '', (string)$input['siret'])
+        : null;
+    if ($siret !== null && !preg_match('/^[0-9]{9,14}$/', $siret)) {
+        throw new InvalidArgumentException('Numéro SIRET/SIREN invalide.');
+    }
+    return [
+        'id' => $id,
+        'civility' => $civility,
+        'firstName' => $firstName,
+        'lastName' => $lastName,
+        'company' => $company !== '' ? $company : null,
+        'email' => $email,
+        'phone' => mb_substr(trim((string)($input['phone'] ?? '')), 0, 64),
+        'address' => mb_substr(trim((string)($input['address'] ?? '')), 0, 1000),
+        'postalCode' => isset($input['postalCode']) ? mb_substr(trim((string)$input['postalCode']), 0, 32) : null,
+        'city' => isset($input['city']) ? mb_substr(trim((string)$input['city']), 0, 128) : null,
+        'siret' => $siret,
+        'loyaltyPoints' => max(0, (int)($input['loyaltyPoints'] ?? 0)),
+        'anonymized' => !empty($input['anonymized']) ? 1 : 0,
+    ];
 }
 
 function savio_client_ip(): string {
@@ -176,9 +329,27 @@ function savio_validate_db_host(string $host, int $port = 3306): void {
     }
 }
 
+function savio_load_keyring(string $rootDir): ?array {
+    static $cache = [];
+    if (array_key_exists($rootDir, $cache)) return $cache[$rootDir];
+    $path = $rootDir . '/config/secrets-keyring.json';
+    if (!file_exists($path)) {
+        $cache[$rootDir] = null;
+        return null;
+    }
+    $decoded = json_decode((string)@file_get_contents($path), true);
+    $cache[$rootDir] = is_array($decoded) ? $decoded : null;
+    return $cache[$rootDir];
+}
+
 function savio_resolve_php_secret(string $rootDir): string {
     $envSecret = trim((string)getenv('SESSION_SECRET'));
     if (strlen($envSecret) >= 16) return $envSecret;
+    $keyring = savio_load_keyring($rootDir);
+    if (is_array($keyring)) {
+        $krSecret = (string)($keyring['session']['current']['secret'] ?? '');
+        if (strlen($krSecret) >= 16) return $krSecret;
+    }
     $configFile = $rootDir . '/config/settings.inc.php';
     if (file_exists($configFile)) {
         include_once $configFile;
@@ -187,6 +358,12 @@ function savio_resolve_php_secret(string $rootDir): string {
         }
     }
     return '';
+}
+
+function savio_get_access_ttl_seconds(): int {
+    $mins = (int)(getenv('SAVIO_ACCESS_TTL_MIN') ?: 15);
+    $clamped = max(5, min(1440, $mins));
+    return $clamped * 60;
 }
 
 function savio_issue_bearer_token(string $rootDir, array $user): string {
@@ -200,7 +377,7 @@ function savio_issue_bearer_token(string $rootDir, array $user): string {
         'email' => (string)($user['email'] ?? ''),
         'role' => (string)($user['role'] ?? 'technician'),
         'iat' => $nowMs,
-        'exp' => $nowMs + (7 * 24 * 60 * 60 * 1000),
+        'exp' => $nowMs + (savio_get_access_ttl_seconds() * 1000),
     ];
     $payloadB64 = rtrim(strtr(base64_encode((string)json_encode($payloadArr)), '+/', '-_'), '=');
     $sigRaw = hash_hmac('sha256', $payloadB64, $secret, true);
@@ -211,7 +388,7 @@ function savio_issue_bearer_token(string $rootDir, array $user): string {
 function savio_issue_csrf_token(string $rootDir, string $subject = 'same-origin'): string {
     $secret = savio_resolve_php_secret($rootDir);
     if ($secret === '') {
-        $secret = hash('sha256', __DIR__ . '|' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        throw new RuntimeException('Secret CSRF serveur manquant (SESSION_SECRET, _SAVIO_SECRET_ ou secrets-keyring.json requis).');
     }
     $ts = (string)(int)(microtime(true) * 1000);
     $nonce = bin2hex(random_bytes(8));
@@ -231,7 +408,7 @@ function savio_verify_csrf_token_php(string $rootDir, string $token, ?array $ses
     if ($ts <= 0 || ((microtime(true) * 1000) - $ts) > (12 * 60 * 60 * 1000)) return false;
     $secret = savio_resolve_php_secret($rootDir);
     if ($secret === '') {
-        $secret = hash('sha256', __DIR__ . '|' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        return false;
     }
     if ($mode === 'u') {
         if (!$session || empty($session['sub'])) return false;
@@ -252,8 +429,56 @@ function savio_verify_csrf_token_php(string $rootDir, string $token, ?array $ses
     return hash_equals($expected, $sig);
 }
 
+function savio_verify_node_ed25519_jwt(string $rootDir, string $token): ?array {
+    if (!function_exists('sodium_crypto_sign_verify_detached')) return null;
+    $parts = explode('.', trim($token));
+    if (count($parts) !== 3) return null;
+    [$hdrB64, $payloadB64, $sigB64] = $parts;
+    $b64UrlDecode = static function (string $val): string|false {
+        $pad = strlen($val) % 4;
+        if ($pad > 0) $val .= str_repeat('=', 4 - $pad);
+        return base64_decode(strtr($val, '-_', '+/'), true);
+    };
+    $hdrRaw = $b64UrlDecode($hdrB64);
+    $payloadRaw = $b64UrlDecode($payloadB64);
+    $sigRaw = $b64UrlDecode($sigB64);
+    if ($hdrRaw === false || $payloadRaw === false || $sigRaw === false || strlen($sigRaw) !== 64) return null;
+    $hdr = json_decode($hdrRaw, true);
+    if (!is_array($hdr) || ($hdr['alg'] ?? '') !== 'EdDSA') return null;
+    $keyring = savio_load_keyring($rootDir);
+    if (!is_array($keyring)) return null;
+    $candidates = [];
+    if (!empty($keyring['jwt']['current'])) $candidates[] = $keyring['jwt']['current'];
+    foreach ($keyring['jwt']['previous'] ?? [] as $prev) {
+        if (is_array($prev)) $candidates[] = $prev;
+    }
+    $kid = (string)($hdr['kid'] ?? '');
+    if ($kid !== '') {
+        usort($candidates, static fn($a, $b) => (($b['kid'] ?? '') === $kid ? 1 : 0) <=> (($a['kid'] ?? '') === $kid ? 1 : 0));
+    }
+    $signingInput = "{$hdrB64}.{$payloadB64}";
+    foreach ($candidates as $kv) {
+        $pem = (string)($kv['publicKeyPem'] ?? '');
+        if ($pem === '') continue;
+        $derB64 = preg_replace('/-----(BEGIN|END) PUBLIC KEY-----|\s+/', '', $pem);
+        $der = base64_decode((string)$derB64, true);
+        if ($der === false || strlen($der) < 32) continue;
+        $rawPub = substr($der, -32);
+        if (@sodium_crypto_sign_verify_detached($sigRaw, $signingInput, $rawPub)) {
+            $payload = json_decode($payloadRaw, true);
+            if (!is_array($payload) || empty($payload['sub']) || empty($payload['exp'])) return null;
+            if ((int)$payload['exp'] < time()) return null;
+            return $payload;
+        }
+    }
+    return null;
+}
+
 function savio_verify_bearer_token(string $rootDir, string $token): ?array {
     $parts = explode('.', trim($token));
+    if (count($parts) === 3) {
+        return savio_verify_node_ed25519_jwt($rootDir, $token);
+    }
     if (count($parts) !== 2) return null;
     [$payloadB64, $sigB64] = $parts;
     if ($payloadB64 === '' || $sigB64 === '') return null;
@@ -271,6 +496,16 @@ function savio_verify_bearer_token(string $rootDir, string $token): ?array {
         return null;
     }
     return $payload;
+}
+
+function savio_validate_password_strength(string $password): ?string {
+    if (strlen($password) < 8) {
+        return 'Le mot de passe doit contenir au moins 8 caractères.';
+    }
+    if (!preg_match('/[a-z]/', $password) || !preg_match('/[A-Z]/', $password) || !preg_match('/[0-9]/', $password)) {
+        return 'Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.';
+    }
+    return null;
 }
 
 function savio_hash_password_argon2id(string $password): string {
@@ -297,17 +532,25 @@ function savio_derive_db_cipher_key(string $rootDir): string {
 
 function savio_encrypt_db_field(string $rootDir, string $plaintext): string {
     if ($plaintext === '') return '';
-    if (str_starts_with($plaintext, 'enc:xchacha20:') || str_starts_with($plaintext, 'enc:aes256gcm:')) {
+    if (str_starts_with($plaintext, 'enc:v2:') || str_starts_with($plaintext, 'enc:xchacha20:') || str_starts_with($plaintext, 'enc:aes256gcm:')) {
         return $plaintext;
     }
-    $key = savio_derive_db_cipher_key($rootDir);
-    if (function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_encrypt')) {
-        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
-        $cipher = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plaintext, '', $nonce, $key);
-        return 'enc:xchacha20:' .
-            rtrim(strtr(base64_encode($nonce), '+/', '-_'), '=') . '.' .
-            rtrim(strtr(base64_encode($cipher), '+/', '-_'), '=');
+    $keyring = savio_load_keyring($rootDir);
+    $kekCurrent = is_array($keyring) ? ($keyring['dbKek']['current'] ?? null) : null;
+    if (is_array($kekCurrent) && !empty($kekCurrent['kid']) && !empty($kekCurrent['secret'])) {
+        $key = hash_hkdf('sha256', (string)$kekCurrent['secret'], 32, 'savio-pii-and-secrets-v1', 'savio-db-aes256gcm-salt');
+        $iv = random_bytes(12);
+        $tag = '';
+        $encrypted = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($encrypted === false || $tag === '') {
+            throw new RuntimeException('Échec du chiffrement AES-256-GCM (v2).');
+        }
+        return 'enc:v2:' . $kekCurrent['kid'] . ':aes256gcm:' .
+            rtrim(strtr(base64_encode($iv), '+/', '-_'), '=') . '.' .
+            rtrim(strtr(base64_encode($tag), '+/', '-_'), '=') . '.' .
+            rtrim(strtr(base64_encode($encrypted), '+/', '-_'), '=');
     }
+    $key = savio_derive_db_cipher_key($rootDir);
     $iv = random_bytes(12);
     $tag = '';
     $encrypted = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
@@ -322,12 +565,41 @@ function savio_encrypt_db_field(string $rootDir, string $plaintext): string {
 
 function savio_decrypt_db_field(string $rootDir, string $encoded): string {
     if ($encoded === '') return '';
-    $key = savio_derive_db_cipher_key($rootDir);
     $b64UrlDecode = static function (string $val): string|false {
         $pad = strlen($val) % 4;
         if ($pad > 0) $val .= str_repeat('=', 4 - $pad);
         return base64_decode(strtr($val, '-_', '+/'), true);
     };
+    if (str_starts_with($encoded, 'enc:v2:')) {
+        $rest = substr($encoded, strlen('enc:v2:'));
+        $marker = ':aes256gcm:';
+        $idx = strpos($rest, $marker);
+        if ($idx === false || $idx <= 0) return $encoded;
+        $kid = substr($rest, 0, $idx);
+        $parts = explode('.', substr($rest, $idx + strlen($marker)));
+        if (count($parts) !== 3) return $encoded;
+        $iv = $b64UrlDecode($parts[0]);
+        $tag = $b64UrlDecode($parts[1]);
+        $data = $b64UrlDecode($parts[2]);
+        if ($iv === false || $tag === false || $data === false) return $encoded;
+        $keyring = savio_load_keyring($rootDir);
+        $keks = [];
+        if (is_array($keyring)) {
+            if (!empty($keyring['dbKek']['current'])) $keks[] = $keyring['dbKek']['current'];
+            foreach ($keyring['dbKek']['previous'] ?? [] as $prev) {
+                if (is_array($prev)) $keks[] = $prev;
+            }
+        }
+        usort($keks, static fn($a, $b) => (($b['kid'] ?? '') === $kid ? 1 : 0) <=> (($a['kid'] ?? '') === $kid ? 1 : 0));
+        foreach ($keks as $kek) {
+            if (empty($kek['secret'])) continue;
+            $key = hash_hkdf('sha256', (string)$kek['secret'], 32, 'savio-pii-and-secrets-v1', 'savio-db-aes256gcm-salt');
+            $plain = openssl_decrypt($data, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+            if ($plain !== false) return $plain;
+        }
+        return $encoded;
+    }
+    $key = savio_derive_db_cipher_key($rootDir);
     if (str_starts_with($encoded, 'enc:xchacha20:') && function_exists('sodium_crypto_aead_xchacha20poly1305_ietf_decrypt')) {
         $parts = explode('.', substr($encoded, strlen('enc:xchacha20:')));
         if (count($parts) !== 2) return $encoded;
@@ -402,7 +674,7 @@ function savio_load_db_config(string $rootDir): array {
         if (defined('_DB_USER_'))   $cfg['username'] = (string)_DB_USER_;
         if (defined('_DB_PASSWD_')) $cfg['password'] = (string)_DB_PASSWD_;
         if (defined('_DB_PREFIX_')) $cfg['prefix'] = (string)_DB_PREFIX_;
-    } elseif (!empty($_SERVER['HTTP_X_SAVIO_CONFIG'])) {
+    } elseif (getenv('SAVIO_ALLOW_DYNAMIC_DB_CONFIG') === 'true' && !empty($_SERVER['HTTP_X_SAVIO_CONFIG'])) {
         $dyn = json_decode((string)$_SERVER['HTTP_X_SAVIO_CONFIG'], true);
         if (is_array($dyn)) {
             if (!empty($dyn['host']))     $cfg['host'] = (string)$dyn['host'];
@@ -464,7 +736,7 @@ function savio_safe_resolve(string $baseDir, string $relPath): string {
     return $normTarget;
 }
 
-function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFiles, int $maxBytes): array {
+function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFiles, int $maxBytes, bool $enforceExtAllowlist = false, ?bool $allowPhp = null): array {
     if (!class_exists('ZipArchive')) {
         throw new RuntimeException('Extension PHP ZipArchive (ext-zip) manquante.');
     }
@@ -501,6 +773,10 @@ function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFi
         }
         $rel = savio_sanitize_rel_path($entryName);
         if ($rel === '') continue;
+        if ($enforceExtAllowlist && !savio_is_allowed_module_extension($rel, $allowPhp)) {
+            $zip->close();
+            throw new RuntimeException("Extension de fichier non autorisée dans l'archive : {$rel}");
+        }
         $dest = savio_safe_resolve($stagingDir, $rel);
         if (!is_dir(dirname($dest))) mkdir(dirname($dest), 0775, true);
         $stream = $zip->getStream($entryName);

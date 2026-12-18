@@ -119,7 +119,23 @@ class LoggerService {
       const filePath = getLogFilePath(ch);
       if (!fs.existsSync(filePath)) continue;
       try {
-        const raw = fs.readFileSync(filePath, 'utf8');
+        const MAX_TAIL_BYTES = 512 * 1024;
+        const size = fs.statSync(filePath).size;
+        let raw = '';
+        if (size > MAX_TAIL_BYTES) {
+          const fd = fs.openSync(filePath, 'r');
+          try {
+            const buf = Buffer.alloc(MAX_TAIL_BYTES);
+            fs.readSync(fd, buf, 0, MAX_TAIL_BYTES, size - MAX_TAIL_BYTES);
+            raw = buf.toString('utf8');
+            const firstNl = raw.indexOf('\n');
+            if (firstNl >= 0) raw = raw.slice(firstNl + 1);
+          } finally {
+            fs.closeSync(fd);
+          }
+        } else {
+          raw = fs.readFileSync(filePath, 'utf8');
+        }
         const lines = raw.split('\n').filter(Boolean);
         for (const line of lines) {
           try {

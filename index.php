@@ -24,11 +24,29 @@ $configFile = $rootDir . '/config/settings.inc.php';
 $installLock = $rootDir . '/install/install.lock';
 $coreArchive = $rootDir . '/savio.zip';
 
-if (file_exists($coreArchive) && !file_exists($installLock) && !file_exists($rootDir . '/install/index.php')) {
+$allowAutoBootstrap = getenv('SAVIO_ALLOW_AUTO_BOOTSTRAP_ZIP') === 'true' || file_exists($rootDir . '/.allow-bootstrap-extract');
+if ($allowAutoBootstrap && file_exists($coreArchive) && !file_exists($installLock) && !file_exists($rootDir . '/install/index.php')) {
     try {
         if (!function_exists('savio_extract_to_unpack')) {
             throw new RuntimeException('Noyau SavioCore.php introuvable.');
         }
+        $expectedSha = strtolower(trim((string)getenv('SAVIO_BOOTSTRAP_ZIP_SHA256')));
+        $hmacSecret = trim((string)getenv('SAVIO_BOOTSTRAP_ZIP_HMAC_SECRET'));
+        $sigFile = $coreArchive . '.sig';
+        $sigValid = false;
+        if ($hmacSecret !== '' && file_exists($sigFile)) {
+            $provided = strtolower(trim((string)file_get_contents($sigFile)));
+            if (str_starts_with($provided, 'sha256=')) $provided = substr($provided, 7);
+            $actual = hash_hmac_file('sha256', $coreArchive, $hmacSecret);
+            $sigValid = preg_match('/^[a-f0-9]{64}$/', $provided) === 1 && hash_equals($actual, $provided);
+        } elseif (preg_match('/^[a-f0-9]{64}$/', $expectedSha) === 1) {
+            $sigValid = hash_equals($expectedSha, hash_file('sha256', $coreArchive));
+        }
+        if (!$sigValid) {
+            savio_log($rootDir, 'security', 'SECURITY', 'BOOTSTRAP_ZIP_REJECTED', 'savio.zip refusé : intégrité SHA-256/HMAC non vérifiée.');
+            throw new RuntimeException('Vérification d’intégrité de savio.zip échouée.');
+        }
+        savio_log($rootDir, 'security', 'WARN', 'BOOTSTRAP_ZIP_STARTED', 'Extraction bootstrap savio.zip vérifiée.');
         $extracted = savio_extract_to_unpack($coreArchive, $unpackDir, 2500, 100 * 1024 * 1024);
         foreach ($extracted as $rel) {
             if ($rel === 'config/settings.inc.php' || $rel === 'install/install.lock' || str_starts_with($rel, 'var/unpack/')) {
@@ -42,7 +60,9 @@ if (file_exists($coreArchive) && !file_exists($installLock) && !file_exists($roo
     } catch (Throwable $e) {
         http_response_code(500);
         header('Content-Type: text/plain; charset=UTF-8');
-        echo 'Erreur lors de la décompression initiale : ' . $e->getMessage();
+        echo getenv('SAVIO_DEBUG') === 'true'
+            ? ('Erreur lors de la décompression initiale : ' . $e->getMessage())
+            : 'Erreur lors de la décompression initiale.';
         exit;
     }
 }

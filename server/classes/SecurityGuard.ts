@@ -342,8 +342,14 @@ export function hashSecretToken(token: string): string {
   return crypto.createHash('sha256').update(String(token), 'utf8').digest('hex');
 }
 
+export function isTrustProxyEnabled(req: Request): boolean {
+  return Boolean(req.app?.get?.('trust proxy'));
+}
+
 export function isRequestHttps(req: Request): boolean {
-  if (req.secure || req.headers['x-forwarded-proto'] === 'https') return true;
+  if (req.secure) return true;
+  if (!isTrustProxyEnabled(req)) return false;
+  if (String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https') return true;
   const appUrl = (process.env.APP_URL || '').trim().toLowerCase();
   return appUrl.startsWith('https://') && req.headers['x-forwarded-host'] !== undefined;
 }
@@ -376,11 +382,12 @@ export function setAuthCookies(
   const accessTtlMs = (opts.accessTtlSec ?? getAccessTokenTtlSeconds()) * 1000;
   const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
 
+  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES === 'true' && isHttps;
   res.cookie('savio_access', opts.accessToken, {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
+    sameSite: crossSite ? 'none' : 'lax',
+    ...(crossSite ? { partitioned: true } : {}),
     path: '/api',
     maxAge: accessTtlMs,
   } as any);
@@ -389,8 +396,8 @@ export function setAuthCookies(
     res.cookie('savio_refresh', opts.refreshToken, {
       httpOnly: true,
       secure: isHttps,
-      sameSite: isHttps ? 'none' : 'lax',
-      partitioned: isHttps,
+      sameSite: crossSite ? 'none' : 'lax',
+      ...(crossSite ? { partitioned: true } : {}),
       path: '/api/v1/auth',
       maxAge: refreshTtlMs,
     } as any);
@@ -399,11 +406,12 @@ export function setAuthCookies(
 
 export function clearAuthCookies(req: Request, res: Response): void {
   const isHttps = isRequestHttps(req);
+  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES === 'true' && isHttps;
   const baseOpts = {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
+    sameSite: crossSite ? 'none' : 'lax',
+    ...(crossSite ? { partitioned: true } : {}),
   } as any;
   res.clearCookie('savio_access', { ...baseOpts, path: '/api' });
   res.clearCookie('savio_refresh', { ...baseOpts, path: '/api/v1/auth' });
@@ -811,9 +819,11 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
 }
 
 export function extractClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+  if (isTrustProxyEnabled(req)) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) {
+      return fwd.split(',')[0].trim();
+    }
   }
   return req.socket?.remoteAddress || req.ip || '127.0.0.1';
 }
@@ -1034,7 +1044,7 @@ export function sanitizeInlineSvgDataUrl(rawUrl: string): { safe: boolean; reaso
 // ============================================================================
 
 function getRequestHost(req: Request): string {
-  const fwdHost = req.headers['x-forwarded-host'];
+  const fwdHost = isTrustProxyEnabled(req) ? req.headers['x-forwarded-host'] : undefined;
   const raw = typeof fwdHost === 'string' && fwdHost.trim() ? fwdHost.split(',')[0].trim() : String(req.headers.host || '');
   return raw.toLowerCase();
 }
@@ -1463,6 +1473,18 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
   };
 }
 
+export function publicErrorMessage(err: any, fallback = 'Erreur interne du serveur.'): string {
+  const debug = process.env.SAVIO_DEBUG === 'true' || process.env.NODE_ENV !== 'production';
+  if (debug && typeof err?.message === 'string' && err.message.trim()) {
+    return err.message;
+  }
+  return fallback;
+}
+
+export function shouldExposeJsonAccessToken(): boolean {
+  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true';
+}
+
 export function apiCompressionMiddleware(req: Request, res: Response, next: NextFunction) {
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
   const supportsBr = acceptEncoding.includes('br');
@@ -1480,25 +1502,42 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Vary', 'Accept-Encoding');
 
-      if (buf.length < 1024) {
+      const maxCompressBytes = Number(process.env.SAVIO_MAX_COMPRESS_BYTES || 2 * 1024 * 1024);
+      if (buf.length < 1024 || buf.length > maxCompressBytes) {
         return origJson(body);
       }
 
       if (supportsBr) {
-        const compressed = zlib.brotliCompressSync(buf, {
-          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-        });
-        compressedResponsesCount++;
-        res.setHeader('Content-Encoding', 'br');
-        res.setHeader('Content-Length', compressed.length);
-        return res.send(compressed);
+        zlib.brotliCompress(
+          buf,
+          { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+          (err, compressed) => {
+            if (res.headersSent) return;
+            if (err || !compressed) {
+              origJson(body);
+              return;
+            }
+            compressedResponsesCount++;
+            res.setHeader('Content-Encoding', 'br');
+            res.setHeader('Content-Length', compressed.length);
+            res.send(compressed);
+          }
+        );
+        return res;
       }
 
-      const compressed = zlib.gzipSync(buf, { level: 6 });
-      compressedResponsesCount++;
-      res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Content-Length', compressed.length);
-      return res.send(compressed);
+      zlib.gzip(buf, { level: 6 }, (err, compressed) => {
+        if (res.headersSent) return;
+        if (err || !compressed) {
+          origJson(body);
+          return;
+        }
+        compressedResponsesCount++;
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', compressed.length);
+        res.send(compressed);
+      });
+      return res;
     } catch {
       return origJson(body);
     }

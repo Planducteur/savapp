@@ -88,12 +88,16 @@ class HttpClientService {
         });
         if (!res.ok) return null;
         const data = await this.safeParseJson<{ success?: boolean; token?: string; csrfToken?: string; user?: any }>(res);
-        if (data?.success && data?.token) {
-          this.setAuthToken(String(data.token));
+        if (data?.success && (data?.token || data?.user)) {
+          if (data.token) {
+            this.setAuthToken(String(data.token));
+          } else {
+            this.setAuthToken(null);
+          }
           if (data.csrfToken) {
             this.setCsrfToken(String(data.csrfToken));
           }
-          return { token: String(data.token), user: data.user };
+          return { token: data.token ? String(data.token) : null, user: data.user };
         }
         return null;
       } catch {
@@ -237,12 +241,14 @@ class HttpClientService {
       !this.isAuthRefreshExcludedUrl(url)
     ) {
       const refreshed = await this.refreshAccessToken();
-      if (refreshed?.token) {
+      if (refreshed && (refreshed.token || refreshed.user)) {
         const retryHeaders = new Headers(options.headers || {});
         if (!isFormData && !isBinary && options.body !== undefined && !retryHeaders.has('Content-Type')) {
           retryHeaders.set('Content-Type', 'application/json');
         }
-        retryHeaders.set('Authorization', `Bearer ${refreshed.token}`);
+        if (refreshed.token) {
+          retryHeaders.set('Authorization', `Bearer ${refreshed.token}`);
+        }
         if (!options.skipCsrf && !SAFE_METHODS.has(method) && this.getCsrfToken()) {
           retryHeaders.set('X-CSRF-Token', this.getCsrfToken()!);
         }

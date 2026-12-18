@@ -95,7 +95,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     if (sessionNotice) setInfoMsg(sessionNotice);
   }, [sessionNotice]);
 
-  // Handle incoming one-time tokens from URL (?magic_token=, ?sso_code=, ?sso_error=, ?reset_token=)
+  // Handle incoming one-time tokens from URL fragment (#magic_token=, #reset_token=) and query (?sso_code=, ?sso_error=)
   useEffect(() => {
     if (!initialAuthTokens) return;
 

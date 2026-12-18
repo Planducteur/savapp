@@ -18,6 +18,13 @@ if (file_exists($apiCore)) {
 
 // Mode autonome si savio_api.php est déposé seul dans www/ ou public_html/
 header('Content-Type: application/json; charset=UTF-8');
+header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: frame-ancestors 'self'");
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+}
 $requestOrigin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
 $requestHost = (string)($_SERVER['HTTP_HOST'] ?? '');
 if ($requestOrigin !== '' && $requestHost !== '') {
@@ -29,7 +36,7 @@ if ($requestOrigin !== '' && $requestHost !== '') {
     }
 }
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-SAVIO-CONFIG');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CSRF-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -58,15 +65,66 @@ if (file_exists($configFile)) {
     if (defined('_DB_PREFIX_')) $DB_PREFIX = (string)_DB_PREFIX_;
 }
 
-if (!file_exists($configFile) && !empty($_SERVER['HTTP_X_SAVIO_CONFIG'])) {
-    $dynamicConfig = json_decode((string)$_SERVER['HTTP_X_SAVIO_CONFIG'], true);
-    if (is_array($dynamicConfig)) {
-        if (!empty($dynamicConfig['host']))     $DB_HOST = (string)$dynamicConfig['host'];
-        if (!empty($dynamicConfig['port']))     $DB_PORT = (int)$dynamicConfig['port'];
-        if (!empty($dynamicConfig['database'])) $DB_NAME = (string)$dynamicConfig['database'];
-        if (!empty($dynamicConfig['username'])) $DB_USER = (string)$dynamicConfig['username'];
-        if (isset($dynamicConfig['password']))  $DB_PASS = (string)$dynamicConfig['password'];
-        if (!empty($dynamicConfig['prefix']))   $DB_PREFIX = (string)$dynamicConfig['prefix'];
+// X-SAVIO-CONFIG désactivé en mode autonome (protection SSRF / probing réseau interne).
+$SAVIO_SECRET = defined('_SAVIO_SECRET_') ? (string)_SAVIO_SECRET_ : trim((string)getenv('SESSION_SECRET'));
+
+function standaloneRateLimit(string $rootDir, string $bucket, int $maxReq = 20, int $windowSec = 60): void {
+    $dir = $rootDir . '/var/cache/ratelimit';
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    $ip = trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'))[0]);
+    $file = $dir . '/' . hash('sha256', $bucket . ':' . $ip) . '.json';
+    $now = time();
+    $hits = [];
+    if (file_exists($file)) {
+        $dec = json_decode((string)@file_get_contents($file), true);
+        if (is_array($dec)) {
+            $hits = array_values(array_filter($dec, static fn($ts) => is_int($ts) && ($now - $ts) < $windowSec));
+        }
+    }
+    $hits[] = $now;
+    @file_put_contents($file, json_encode($hits), LOCK_EX);
+    if (count($hits) > $maxReq) {
+        header('Retry-After: ' . $windowSec);
+        http_response_code(429);
+        echo json_encode(['success' => false, 'code' => 'RATE_LIMITED', 'error' => 'Trop de requêtes.']);
+        exit;
+    }
+}
+
+function standaloneRequireAdminBearer(string $secret): void {
+    if (strlen($secret) < 16) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'code' => 'STANDALONE_AUTH_UNCONFIGURED', 'error' => 'Endpoint désactivé sans _SAVIO_SECRET_.']);
+        exit;
+    }
+    $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (!str_starts_with($auth, 'Bearer ')) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'code' => 'AUTH_REQUIRED', 'error' => 'Authentification administrateur requise.']);
+        exit;
+    }
+    $parts = explode('.', trim(substr($auth, 7)));
+    if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'code' => 'TOKEN_INVALID', 'error' => 'Jeton invalide.']);
+        exit;
+    }
+    $expected = rtrim(strtr(base64_encode(hash_hmac('sha256', $parts[0], $secret, true)), '+/', '-_'), '=');
+    if (!hash_equals($expected, $parts[1])) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'code' => 'TOKEN_INVALID', 'error' => 'Jeton invalide.']);
+        exit;
+    }
+    $payload = json_decode((string)base64_decode(strtr($parts[0], '-_', '+/'), true), true);
+    if (!is_array($payload) || empty($payload['exp']) || ($payload['exp'] / 1000) < time()) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'code' => 'TOKEN_EXPIRED', 'error' => 'Jeton expiré.']);
+        exit;
+    }
+    if (($payload['role'] ?? '') !== 'admin') {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'code' => 'FORBIDDEN_ROLE', 'error' => 'Droits administrateur requis.']);
+        exit;
     }
 }
 
@@ -108,6 +166,7 @@ if (!is_array($body)) $body = [];
 try {
     switch ($action) {
         case 'health':
+            standaloneRateLimit($rootDir, 'standalone_health', 60, 60);
             echo json_encode([
                 'status' => 'ok',
                 'service' => 'SAV.IO PHP API Bridge Standalone',
@@ -120,6 +179,8 @@ try {
             break;
 
         case 'test':
+            standaloneRateLimit($rootDir, 'standalone_test', 10, 60);
+            standaloneRequireAdminBearer($SAVIO_SECRET);
             $start = microtime(true);
             $pdo = getStandalonePDO($DB_HOST, $DB_PORT, $DB_NAME, $DB_USER, $DB_PASS);
             $info = $pdo->query('SELECT VERSION() as v, DATABASE() as db, NOW() as server_now')->fetch();
@@ -144,5 +205,6 @@ try {
     }
 } catch (Throwable $e) {
     http_response_code(500);
-    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    $debug = getenv('SAVIO_DEBUG') === 'true';
+    echo json_encode(['success' => false, 'error' => $debug ? $e->getMessage() : 'Erreur interne du service PHP.']);
 }

@@ -111,7 +111,22 @@ class CacheManagerService {
 
     if (diskAllowed) {
       try {
-        fs.writeFileSync(filePath, JSON.stringify(envelope), 'utf8');
+        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify(envelope), 'utf8');
+        fs.renameSync(tmpPath, filePath);
+        const nsDir = path.dirname(filePath);
+        const entries = fs.readdirSync(nsDir).filter((f) => f.endsWith('.json'));
+        if (entries.length > 500) {
+          const sorted = entries
+            .map((f) => {
+              const p = path.join(nsDir, f);
+              return { p, mtime: fs.statSync(p).mtimeMs };
+            })
+            .sort((a, b) => a.mtime - b.mtime);
+          for (const old of sorted.slice(0, sorted.length - 500)) {
+            fs.unlinkSync(old.p);
+          }
+        }
       } catch {
         // Non-fatal disk write skip
       }

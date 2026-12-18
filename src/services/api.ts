@@ -4607,8 +4607,8 @@ ${taxSummaryXml}
       if (!data.authenticated || !data.user) {
         // Attempt silent HttpOnly refresh token rotation before falling back to LoginScreen
         const refreshed = await httpClient.refreshAccessToken();
-        if (refreshed?.token && refreshed?.user) {
-          this.authToken = refreshed.token;
+        if (refreshed?.user) {
+          this.authToken = refreshed.token || null;
           this.currentUser = refreshed.user;
           this.authenticated = true;
           return {
@@ -5332,7 +5332,7 @@ ${taxSummaryXml}
         syncError: undefined,
       };
 
-      if (options?.pullExisting && (!data.hasUsers || this.authToken)) {
+      if (options?.pullExisting && (!data.hasUsers || this.authenticated)) {
         await this.pullFromDatabase({ mergePending: false });
       }
 
@@ -5742,7 +5742,7 @@ ${taxSummaryXml}
     );
     if (hasRemoteDb) {
       const tryAdminLogin = async (): Promise<
-        { ok: true; user: User; token: string; csrfToken?: string } | { ok: false; message: string }
+        { ok: true; user: User; token: string | null; csrfToken?: string } | { ok: false; message: string }
       > => {
         const loginResp = await httpClient.request('/api/v1/auth/login', {
           method: 'POST',
@@ -5753,7 +5753,7 @@ ${taxSummaryXml}
           }),
         });
         const loginData = await httpClient.safeParseJson(loginResp);
-        if (!loginResp.ok || !loginData?.success || !loginData?.token) {
+        if (!loginResp.ok || !loginData?.success || !loginData?.user) {
           return {
             ok: false,
             message: loginData?.requires2FA
@@ -5771,7 +5771,7 @@ ${taxSummaryXml}
         return {
           ok: true,
           user: loginData.user,
-          token: String(loginData.token),
+          token: loginData.token ? String(loginData.token) : null,
           csrfToken: loginData.csrfToken ? String(loginData.csrfToken) : undefined,
         };
       };
@@ -5910,7 +5910,7 @@ ${taxSummaryXml}
         };
       }
 
-      this.authToken = bootData.token;
+      this.authToken = bootData.token ? String(bootData.token) : null;
       httpClient.setAuthToken(this.authToken);
       if (bootData.csrfToken) httpClient.setCsrfToken(String(bootData.csrfToken));
       this.currentUser = bootData.user;

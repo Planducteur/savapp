@@ -49,12 +49,14 @@ import {
   needsPasswordRehash,
   parseRefreshTokenSid,
   pickAllowedFields,
+  publicErrorMessage,
   requireCsrfToken,
   resolveCsrfSubject,
   revokeSessionIdInMemory,
   safeFetchOutbound,
   sanitizeSafeRedirectUrl,
   setAuthCookies,
+  shouldExposeJsonAccessToken,
   stripPrototypePollution,
   validatePasswordStrength,
   verifyAuthToken,
@@ -116,8 +118,14 @@ function getAppBaseUrl(req: Request): string {
   if (/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?$/.test(envUrl)) {
     return envUrl;
   }
-  const proto = req.headers['x-forwarded-proto'] === 'https' || req.secure ? 'https' : 'http';
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
+  const trusted = Boolean(req.app?.get?.('trust proxy'));
+  const proto =
+    req.secure || (trusted && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https')
+      ? 'https'
+      : 'http';
+  const host = String((trusted ? req.headers['x-forwarded-host'] : undefined) || req.headers.host || 'localhost:3000')
+    .split(',')[0]
+    .trim();
   return `${proto}://${host}`;
 }
 
@@ -402,9 +410,9 @@ export function registerAuthRoutes(app: Express) {
         ip: extractClientIp(req),
         status: 'ok',
       });
-      res.json({ success: true, user: adminUser, token, csrfToken });
+      res.json({ success: true, user: adminUser, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -527,7 +535,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip,
       });
-      res.json({ success: true, user, token, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
     } finally {
@@ -625,9 +633,9 @@ export function registerAuthRoutes(app: Express) {
         refreshTtlSec: getRefreshTokenTtlDays() * 86400,
       });
 
-      res.json({ success: true, user, token: accessToken, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token: accessToken } : {}), csrfToken });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lors du rafraîchissement de session.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lors du rafraîchissement de session.') });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -742,7 +750,7 @@ export function registerAuthRoutes(app: Express) {
         dbConnected: true,
         hasUsers: true,
         user: dbUser,
-        token: dbUser && token ? token : undefined,
+        token: dbUser && token && shouldExposeJsonAccessToken() ? token : undefined,
         csrfToken,
       });
     } catch {
@@ -798,7 +806,7 @@ export function registerAuthRoutes(app: Express) {
         })),
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -836,7 +844,7 @@ export function registerAuthRoutes(app: Express) {
       });
       res.json({ success: true, message: 'Session révoquée.' });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -866,7 +874,7 @@ export function registerAuthRoutes(app: Express) {
         qrDataUrl,
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -913,7 +921,7 @@ export function registerAuthRoutes(app: Express) {
         message: 'Double authentification 2FA activée. Conservez vos codes de secours en lieu sûr.',
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -958,7 +966,7 @@ export function registerAuthRoutes(app: Express) {
       });
       res.json({ success: true, message: 'Double authentification désactivée.' });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1026,9 +1034,9 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, token, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1073,7 +1081,7 @@ export function registerAuthRoutes(app: Express) {
           [`tok_${crypto.randomBytes(10).toString('hex')}`, user.id_user, tokenHash, expiresAt, extractClientIp(req), nowIso]
         );
 
-        const magicUrl = `${getAppBaseUrl(req)}/?magic_token=${encodeURIComponent(rawToken)}`;
+        const magicUrl = `${getAppBaseUrl(req)}/#magic_token=${encodeURIComponent(rawToken)}`;
         await sendTransactionalEmail({
           to: user.email,
           subject: 'Votre lien de connexion sécurisé — SAV.IO',
@@ -1091,7 +1099,7 @@ export function registerAuthRoutes(app: Express) {
         message: 'Si ce compte existe et que la messagerie est configurée, un lien de connexion vient d’être envoyé.',
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1147,9 +1155,9 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, token, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1193,7 +1201,7 @@ export function registerAuthRoutes(app: Express) {
           )}, ${ph(db.engine, 6)})`,
           [`rst_${crypto.randomBytes(10).toString('hex')}`, user.id_user, tokenHash, expiresAt, extractClientIp(req), nowIso]
         );
-        const resetUrl = `${getAppBaseUrl(req)}/?reset_token=${encodeURIComponent(rawToken)}`;
+        const resetUrl = `${getAppBaseUrl(req)}/#reset_token=${encodeURIComponent(rawToken)}`;
         await sendTransactionalEmail({
           to: user.email,
           subject: 'Réinitialisation de votre mot de passe — SAV.IO',
@@ -1210,7 +1218,7 @@ export function registerAuthRoutes(app: Express) {
         message: 'Si cet e-mail correspond à un compte actif, un lien de réinitialisation a été envoyé.',
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1274,7 +1282,7 @@ export function registerAuthRoutes(app: Express) {
       res.json({ success: true, message: 'Mot de passe mis à jour avec succès. Connectez-vous maintenant.' });
     } catch (err: any) {
       if (db) await db.rollback().catch(() => {});
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1317,14 +1325,14 @@ export function registerAuthRoutes(app: Express) {
           )}, ${ph(db.engine, 6)})`,
           [`rst_${crypto.randomBytes(10).toString('hex')}`, userId, tokenHash, expiresAt, extractClientIp(req), nowIso]
         );
-        const resetUrl = `${getAppBaseUrl(req)}/?reset_token=${encodeURIComponent(rawToken)}`;
+        const resetUrl = `${getAppBaseUrl(req)}/#reset_token=${encodeURIComponent(rawToken)}`;
         logger.security('SECURITY', 'ADMIN_RESET_LINK_CREATED', `Lien de réinitialisation généré par admin pour ${uRows[0].email}`, {
           actorId: actor.sub,
           ip: extractClientIp(req),
         });
         res.json({ success: true, resetUrl, expiresAt });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) await db.end().catch(() => {});
       }
@@ -1357,7 +1365,7 @@ export function registerAuthRoutes(app: Express) {
         });
         res.json({ success: true, message: 'Compte déverrouillé avec succès.' });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) await db.end().catch(() => {});
       }
@@ -1545,7 +1553,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip,
       });
-      res.json({ success: true, user, token, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
       res.status(401).json({ success: false, message: err?.message || 'Erreur de validation FIDO2.' });
     } finally {
@@ -1669,7 +1677,7 @@ export function registerAuthRoutes(app: Express) {
 
       res.redirect(302, targetUrl.toString());
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur initialisation SSO.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur initialisation SSO.') });
     }
   });
 
@@ -1815,9 +1823,9 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, token, csrfToken });
+      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1860,7 +1868,7 @@ export function registerAuthRoutes(app: Express) {
         })),
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1930,7 +1938,7 @@ export function registerAuthRoutes(app: Express) {
           rawSecretOnce: rawKey,
         });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) await db.end().catch(() => {});
       }
@@ -1959,7 +1967,7 @@ export function registerAuthRoutes(app: Express) {
         });
         res.json({ success: true, message: 'Clé API révoquée.' });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) await db.end().catch(() => {});
       }
@@ -2026,7 +2034,7 @@ export function registerAuthRoutes(app: Express) {
       );
       res.json({ success: true, user: mapUserRowPublic(refreshed[0]) });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -2120,7 +2128,7 @@ export function registerAuthRoutes(app: Express) {
         });
         res.json({ success: true });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) await db.end().catch(() => {});
       }

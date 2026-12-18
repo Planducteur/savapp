@@ -33,6 +33,7 @@ import {
   addDirectoryToZip,
   copyDirContentsRecursive,
   getZipBufferFromRequest,
+  isAllowedModuleExtension,
   parseModuleZipBuffer,
   readFilesystemModules,
   safeJsonParse,
@@ -49,6 +50,7 @@ import {
   createRateLimiter,
   extractAccessTokenFromRequest,
   extractClientIp,
+  publicErrorMessage,
   requireCsrfToken,
   stripPrototypePollution,
   verifyAuthToken,
@@ -190,7 +192,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
       res.setHeader('X-SAVIO-Cache', 'MISS');
       res.json({ success: true, modules: modulesOut });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Impossible de lister les modules.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Impossible de lister les modules.') });
     }
   });
 
@@ -237,7 +239,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
       res.setHeader('Content-Length', zipBuf.length);
       res.send(zipBuf);
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur génération module exemple.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur génération module exemple.') });
     }
   });
 
@@ -453,7 +455,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
 
       res.json({ success: true, hookName, widgets });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lors de la résolution du hook.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lors de la résolution du hook.') });
     }
   });
 
@@ -741,7 +743,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         modules: fsModules,
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lecture manifeste projet.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lecture manifeste projet.') });
     }
   });
 
@@ -853,7 +855,7 @@ Exporté : ${projectMeta.exportedAt}
       res.setHeader('Content-Length', zipBuf.length);
       res.send(zipBuf);
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lors de la compilation et création du ZIP projet.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lors de la compilation et création du ZIP projet.') });
     }
   });
 
@@ -969,15 +971,59 @@ Exporté : ${projectMeta.exportedAt}
     async (req: Request, res: Response) => {
       let db: DbAdapter | null = null;
       let stagingJobDir: string | null = null;
+      const backups: Array<{ dest: string; existed: boolean; data?: Buffer }> = [];
       try {
+        if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY !== 'true') {
+          res.status(403).json({
+            success: false,
+            code: 'PROJECT_DEPLOY_DISABLED',
+            message: 'Déploiement ZIP projet désactivé par sécurité (SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true requis).',
+          });
+          return;
+        }
+        const sigSecret = String(process.env.SAVIO_PROJECT_ZIP_HMAC_SECRET || '').trim();
+        if (!sigSecret) {
+          res.status(403).json({
+            success: false,
+            code: 'SIGNATURE_CONFIG_REQUIRED',
+            message: "SAVIO_PROJECT_ZIP_HMAC_SECRET requis pour vérifier l'intégrité du package.",
+          });
+          return;
+        }
         const zipBuffer = getZipBufferFromRequest(req, 50 * 1024 * 1024);
         if (!zipBuffer) {
           res.status(400).json({ success: false, message: 'Veuillez sélectionner une archive .zip de projet.' });
           return;
         }
+        const rawSig = String(req.headers['x-savio-zip-signature'] || '').trim().toLowerCase();
+        const providedSig = rawSig.startsWith('sha256=') ? rawSig.slice(7) : rawSig;
+        const expectedSig = crypto.createHmac('sha256', sigSecret).update(zipBuffer).digest('hex');
+        const sigMatches =
+          /^[a-f0-9]{64}$/.test(providedSig) &&
+          crypto.timingSafeEqual(Buffer.from(expectedSig, 'hex'), Buffer.from(providedSig, 'hex'));
+        if (!sigMatches) {
+          logger.security('SECURITY', 'PROJECT_ZIP_BAD_SIGNATURE', 'Signature HMAC-SHA256 invalide sur /api/v1/project/install-zip', {
+            actorId: (req as any).sessionUser?.sub,
+            ip: extractClientIp(req),
+            status: 'blocked',
+          });
+          res.status(403).json({
+            success: false,
+            code: 'INVALID_SIGNATURE',
+            message: "Signature d'intégrité ZIP invalide.",
+          });
+          return;
+        }
 
         const installModules = String(req.body?.installModules ?? 'true') !== 'false';
         const applyCoreFiles = String(req.body?.applyCoreFiles ?? 'false') === 'true';
+
+        const backupAndCopy = (src: string, dest: string) => {
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          const existed = fs.existsSync(dest);
+          backups.push({ dest, existed, data: existed ? fs.readFileSync(dest) : undefined });
+          fs.copyFileSync(src, dest);
+        };
 
         verifyZipMagicBytes(zipBuffer);
         const zip = new AdmZip(zipBuffer);
@@ -1039,15 +1085,17 @@ Exporté : ${projectMeta.exportedAt}
             const sub = rel.slice('modules/'.length);
             const segs = sub.split('/').filter(Boolean);
             if (segs.length >= 1) {
+              const ext = path.extname(rel).toLowerCase();
+              if (!isAllowedModuleExtension(ext)) {
+                throw new Error(`Extension de fichier non autorisée dans un module (${rel}).`);
+              }
               if (segs.length === 1 && segs[0] === 'README.md') {
                 const dest = safeResolveUnder(MODULES_DIR, 'README.md');
-                fs.mkdirSync(path.dirname(dest), { recursive: true });
-                fs.copyFileSync(stagedFile, dest);
+                backupAndCopy(stagedFile, dest);
                 extractedCount++;
               } else if (SAFE_TECH_NAME_REGEX.test(segs[0])) {
                 const dest = safeResolveUnder(MODULES_DIR, sub);
-                fs.mkdirSync(path.dirname(dest), { recursive: true });
-                fs.copyFileSync(stagedFile, dest);
+                backupAndCopy(stagedFile, dest);
                 extractedCount++;
                 if (segs.length === 2 && segs[1] === 'manifest.json') {
                   const modJson = safeJsonParse<any>(fs.readFileSync(stagedFile, 'utf8'), null);
@@ -1066,8 +1114,7 @@ Exporté : ${projectMeta.exportedAt}
 
           if (safeCorePrefixes.some((pref) => rel.startsWith(pref)) || rel === 'index.php') {
             const dest = safeResolveUnder(ROOT_DIR, rel);
-            fs.mkdirSync(path.dirname(dest), { recursive: true });
-            fs.copyFileSync(stagedFile, dest);
+            backupAndCopy(stagedFile, dest);
             extractedCount++;
           }
         }
@@ -1108,9 +1155,17 @@ Exporté : ${projectMeta.exportedAt}
           message: `Package projet décompressé via ${unpackDirRel}/ et déployé (${extractedCount} fichiers extraits, ${installedModules.length} modules synchronisés).`,
         });
       } catch (err: any) {
+        for (const b of backups.reverse()) {
+          try {
+            if (b.existed && b.data) fs.writeFileSync(b.dest, b.data);
+            else if (!b.existed && fs.existsSync(b.dest)) fs.unlinkSync(b.dest);
+          } catch {
+            // best-effort rollback
+          }
+        }
         res.status(400).json({
           success: false,
-          message: err?.message || 'Échec du déploiement du package projet .zip.',
+          message: publicErrorMessage(err, 'Échec du déploiement du package projet .zip (rollback effectué).'),
         });
       } finally {
         if (stagingJobDir && fs.existsSync(stagingJobDir)) {

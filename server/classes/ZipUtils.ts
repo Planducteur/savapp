@@ -40,8 +40,12 @@ const ALLOWED_MODULE_EXTENSIONS = new Set([
   '.jpeg',
   '.webp',
   '.xml',
-  '.php',
 ]);
+
+export function isAllowedModuleExtension(ext: string): boolean {
+  if (ALLOWED_MODULE_EXTENSIONS.has(ext)) return true;
+  return ext === '.php' && process.env.SAVIO_ALLOW_PHP_MODULES === 'true';
+}
 
 export function verifyZipMagicBytes(buffer: Buffer): void {
   if (!Buffer.isBuffer(buffer) || buffer.length < 22) {
@@ -121,7 +125,7 @@ export function validateZipSafety(
       const cleanRel = sanitizeZipRelPath(entry.entryName);
       if (opts.enforceExtensionAllowlist) {
         const ext = path.extname(cleanRel).toLowerCase();
-        if (!ext || !ALLOWED_MODULE_EXTENSIONS.has(ext)) {
+        if (!ext || !isAllowedModuleExtension(ext)) {
           throw new Error(`Extension de fichier non autorisée dans un module (${cleanRel}).`);
         }
       }

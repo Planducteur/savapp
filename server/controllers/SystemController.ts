@@ -31,6 +31,7 @@ import {
   extractClientIp,
   getSecurityPostureSummary,
   isInstallLocked,
+  publicErrorMessage,
   removeInstallLock,
   requireCsrfToken,
   resetRateLimiters,
@@ -114,7 +115,7 @@ export function registerSystemRoutes(app: Express) {
       cacheManager.set('architecture', 'system_arch', payload, 60);
       res.json(payload);
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur lecture architecture.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lecture architecture.') });
     }
   });
 
@@ -139,7 +140,8 @@ export function registerSystemRoutes(app: Express) {
       const cacheWritable = isPathWritable(VAR_CACHE_DIR);
       const logsWritable = isPathWritable(VAR_LOGS_DIR);
 
-      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const trusted = Boolean(req.app?.get?.('trust proxy'));
+      const forwardedProto = trusted ? String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() : '';
       const hostname = String(req.hostname || '').toLowerCase();
       const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
       const secureTransport = Boolean(req.secure || forwardedProto === 'https' || isLocalhost);
@@ -157,7 +159,7 @@ export function registerSystemRoutes(app: Express) {
         },
       });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err?.message || 'Erreur vérification prérequis.' });
+      res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur vérification prérequis.') });
     }
   });
 

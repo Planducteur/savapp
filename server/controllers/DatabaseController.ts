@@ -52,6 +52,7 @@ import {
   extractClientIp,
   hasInstallLockFile,
   isInstallLocked,
+  publicErrorMessage,
   readInstallLockInfo,
   removeInstallLock,
   requireCsrfToken,
@@ -554,7 +555,7 @@ export function registerDatabaseRoutes(app: Express) {
       });
     } catch (err: any) {
       logger.sql('ERROR', 'DB_SYNC_ERROR', err?.message || 'Erreur sync SQL');
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) {
         try {
@@ -854,7 +855,7 @@ export function registerDatabaseRoutes(app: Express) {
       cacheManager.invalidateNamespace('sql_lists');
       res.json({ success: true, clientId: client.id });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) {
         try {
@@ -888,7 +889,7 @@ export function registerDatabaseRoutes(app: Express) {
         cacheManager.invalidateNamespace('sql_lists');
         res.json({ success: true, clientId });
       } catch (err: any) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: publicErrorMessage(err) });
       } finally {
         if (db) {
           try {
@@ -961,7 +962,7 @@ export function registerDatabaseRoutes(app: Express) {
       cacheManager.invalidateNamespace('tracking');
       res.json({ success: true, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber });
     } catch (err: any) {
-      res.status(500).json({ success: false, message: err.message });
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
       if (db) {
         try {
@@ -980,25 +981,35 @@ export function registerDatabaseRoutes(app: Express) {
     });
   });
 
-  app.get('/api/v1/database/export-phpmyadmin', (_req: Request, res: Response) => {
-    const filePath = path.resolve(ROOT_DIR, 'public', 'savio_mysql_ovh_hostinger.sql');
-    if (fs.existsSync(filePath)) {
-      res.setHeader('Content-Type', 'application/sql');
-      res.setHeader('Content-Disposition', 'attachment; filename="savio_ovh_hostinger.sql"');
-      res.sendFile(filePath);
-    } else {
-      res.status(404).send('Fichier SQL introuvable');
+  app.get(
+    '/api/v1/database/export-phpmyadmin',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    (_req: Request, res: Response) => {
+      const filePath = path.resolve(ROOT_DIR, 'install', 'sql', 'savio_mysql_ovh_hostinger.sql');
+      if (fs.existsSync(filePath)) {
+        res.setHeader('Content-Type', 'application/sql');
+        res.setHeader('Content-Disposition', 'attachment; filename="savio_ovh_hostinger.sql"');
+        res.sendFile(filePath);
+      } else {
+        res.status(404).send('Fichier SQL introuvable');
+      }
     }
-  });
+  );
 
-  app.get('/api/v1/database/download-php-bridge', (_req: Request, res: Response) => {
-    const filePath = path.resolve(ROOT_DIR, 'public', 'savio_api.php');
-    if (fs.existsSync(filePath)) {
-      res.setHeader('Content-Type', 'application/x-httpd-php');
-      res.setHeader('Content-Disposition', 'attachment; filename="savio_api.php"');
-      res.sendFile(filePath);
-    } else {
-      res.status(404).send('Fichier PHP bridge introuvable');
+  app.get(
+    '/api/v1/database/download-php-bridge',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    (_req: Request, res: Response) => {
+      const filePath = path.resolve(ROOT_DIR, 'public', 'savio_api.php');
+      if (fs.existsSync(filePath)) {
+        res.setHeader('Content-Type', 'application/x-httpd-php');
+        res.setHeader('Content-Disposition', 'attachment; filename="savio_api.php"');
+        res.sendFile(filePath);
+      } else {
+        res.status(404).send('Fichier PHP bridge introuvable');
+      }
     }
-  });
+  );
 }

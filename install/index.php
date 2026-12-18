@@ -50,6 +50,21 @@ $checks = [
     'config_writable' => is_dir($rootDir . '/config') ? is_writable($rootDir . '/config') : is_writable($rootDir),
 ];
 
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    session_set_cookie_params([
+        'httponly' => true,
+        'secure' => $isHttps,
+        'samesite' => 'Lax',
+        'path' => '/',
+    ]);
+    session_start();
+}
+if (empty($_SESSION['install_csrf_token'])) {
+    $_SESSION['install_csrf_token'] = bin2hex(random_bytes(32));
+}
+$installCsrfToken = (string)$_SESSION['install_csrf_token'];
+
 $error = null;
 $success = null;
 $unpackLogs = [];
@@ -61,6 +76,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($originHeader !== '' && $hostHeader !== '' && parse_url($originHeader, PHP_URL_HOST) !== $hostHeader) {
         http_response_code(403);
         exit('Origine non autorisée.');
+    }
+    $postedCsrf = (string)($_POST['csrf_token'] ?? '');
+    if ($postedCsrf === '' || !hash_equals($installCsrfToken, $postedCsrf)) {
+        http_response_code(403);
+        exit('Jeton CSRF invalide ou expiré. Rechargez la page.');
     }
     $action = (string)($_POST['action'] ?? 'install_db');
 
@@ -76,6 +96,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $copiedCount = 0;
             foreach ($extracted as $rel) {
                 // Promotion uniquement pour modules/, public/, api/ (jamais settings.inc.php ni install.lock)
+                if (str_starts_with($rel, 'modules/') && !savio_is_allowed_module_extension($rel)) {
+                    continue;
+                }
                 if ((str_starts_with($rel, 'modules/') || str_starts_with($rel, 'public/') || str_starts_with($rel, 'api/'))
                     && $rel !== 'config/settings.inc.php' && $rel !== 'install/install.lock') {
                     $stagePath = savio_safe_resolve($jobDir, $rel);
@@ -92,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $success = "Archive .zip décompressée et appliquée via /var/unpack/ ({$copiedCount} fichiers).";
         } catch (Throwable $e) {
             savio_log($rootDir, 'security', 'WARN', 'PHP_INSTALL_UNPACK_ERROR', $e->getMessage(), ['status' => 'blocked']);
-            $error = $e->getMessage();
+            $error = savio_public_error($e, "Erreur lors de la décompression de l'archive.");
         }
     } elseif ($action === 'install_db') {
         $dbHost = trim((string)($_POST['db_host'] ?? '127.0.0.1'));
@@ -114,8 +137,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException("Nom de base et utilisateur SQL obligatoires.");
             }
             savio_validate_db_host($dbHost, $dbPort);
-            if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL) || strlen($adminPass) < 6) {
-                throw new RuntimeException("Email administrateur valide et mot de passe (>= 6 caractères) requis.");
+            if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+                throw new RuntimeException("Email administrateur valide requis.");
+            }
+            $pwdErr = savio_validate_password_strength($adminPass);
+            if ($pwdErr !== null) {
+                throw new RuntimeException($pwdErr);
             }
 
             $dsn = "mysql:host={$dbHost};port={$dbPort};dbname={$dbName};charset=utf8mb4";
@@ -143,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Créer le compte administrateur
             $adminId = 'usr_admin_' . time();
-            $passHash = password_hash($adminPass, PASSWORD_DEFAULT);
+            $passHash = savio_hash_password_argon2id($adminPass);
             $usrStmt = $pdo->prepare("INSERT INTO `{$dbPrefix}users` (`id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at`) VALUES (?, ?, ?, ?, 'admin', 'Directeur & Administrateur', 0, 0, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `password_hash` = VALUES(`password_hash`)");
             $usrStmt->execute([$adminId, $adminName, $adminEmail, $passHash, date('c')]);
 
@@ -168,7 +195,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $success = "Installation PHP terminée ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et /install verrouillé.";
         } catch (Throwable $e) {
-            $error = $e->getMessage();
+            savio_log($rootDir, 'app', 'ERROR', 'PHP_INSTALL_ERROR', $e->getMessage());
+            $error = savio_public_error($e, "Erreur lors de l'installation. Vérifiez les paramètres SQL et consultez les journaux.");
         }
     }
 }
@@ -215,6 +243,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <h2>1. Décompresser un package Projet ou Module (.zip via /var/unpack/)</h2>
       <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="action" value="unpack_zip" />
+        <input type="hidden" name="csrf_token" value="<?= esc($installCsrfToken) ?>" />
         <label>Archive .zip (package SAV.IO ou module)</label>
         <input type="file" name="package_zip" accept=".zip" required />
         <button class="btn" type="submit">Décompresser dans /var/unpack/ et Déployer</button>
@@ -230,6 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <h2>2. Base de données MySQL / MariaDB &amp; Compte Administrateur</h2>
       <form method="post">
         <input type="hidden" name="action" value="install_db" />
+        <input type="hidden" name="csrf_token" value="<?= esc($installCsrfToken) ?>" />
         <div class="grid2">
           <div><label>Hôte MySQL</label><input name="db_host" value="127.0.0.1" required /></div>
           <div><label>Port</label><input name="db_port" type="number" value="3306" required /></div>
@@ -242,7 +272,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <div><label>Nom de l'atelier</label><input name="shop_name" value="Mon Atelier SAV" required /></div>
           <div><label>Nom Administrateur</label><input name="admin_name" value="Administrateur" required /></div>
           <div><label>Email Administrateur</label><input name="admin_email" type="email" required /></div>
-          <div><label>Mot de passe Administrateur (min 6)</label><input name="admin_pass" type="password" required /></div>
+          <div><label>Mot de passe Administrateur (min 8, Maj/Min/Chiffre)</label><input name="admin_pass" type="password" minlength="8" required /></div>
         </div>
         <button class="btn" type="submit">Exécuter /install/sql/schema.sql et Installer</button>
       </form>

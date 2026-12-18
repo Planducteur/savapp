@@ -20,6 +20,7 @@ import {
   hashSecretToken,
   isSessionIdRevokedInMemory,
   pickAllowedFields,
+  publicErrorMessage,
   recordRbacRejection,
   removeInstallLock,
   stripPrototypePollution,
@@ -49,6 +50,7 @@ export interface ActiveDbConfig {
   database: string;
   prefix: string;
   ssl?: boolean;
+  sslRejectUnauthorized?: boolean;
   connected: boolean;
   version?: string;
   lastConnectedAt?: string;
@@ -242,7 +244,9 @@ async function openPgClient(cfg: ActiveDbConfig, useSsl: boolean, timeoutMs = 80
     password: cfg.password ?? '',
     database: cfg.database.trim() || 'postgres',
     connectionTimeoutMillis: timeoutMs,
-    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    ssl: useSsl
+      ? { rejectUnauthorized: cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false') }
+      : false,
   });
   await client.connect();
   return client;
@@ -358,7 +362,9 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
     password: cfg.password ?? '',
     database: cfg.database.trim(),
     connectTimeout: 7000,
-    ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined,
+    ssl: cfg.ssl
+      ? { rejectUnauthorized: cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false') }
+      : undefined,
   });
 
   return {
@@ -1877,7 +1883,7 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
     }
     next();
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: publicErrorMessage(err, "Erreur de vérification d'accès.") });
   } finally {
     if (db) {
       try {
@@ -1889,9 +1895,21 @@ export async function requireDbAuthIfUsersExist(req: Request, res: Response, nex
   }
 }
 
+function isPreInstallBootstrap(): boolean {
+  return !hasInstallLockFile() && !currentDbConfig.host && !currentDbConfig.database;
+}
+
 export async function requireAuthIfDbUsersExistOptional(req: Request, res: Response, next: NextFunction) {
   if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
-    next();
+    if (isPreInstallBootstrap()) {
+      next();
+      return;
+    }
+    res.status(503).json({
+      success: false,
+      code: 'NO_DB',
+      message: 'Base de données déconnectée : accès refusé par sécurité (fail-closed).',
+    });
     return;
   }
   let db: DbAdapter | null = null;
@@ -1922,7 +1940,7 @@ export async function requireAuthIfDbUsersExistOptional(req: Request, res: Respo
     }
     next();
   } catch (err: any) {
-    res.status(500).json({ success: false, message: err?.message || "Erreur de vérification d'accès." });
+    res.status(500).json({ success: false, message: publicErrorMessage(err, "Erreur de vérification d'accès.") });
   } finally {
     if (db) {
       try {
@@ -1959,12 +1977,16 @@ export function requireRole(allowedRoles: Array<'admin' | 'technician' | 'recept
   return (req: Request, res: Response, next: NextFunction) => {
     const sessionUser = (req as any).sessionUser;
     if (!sessionUser) {
-      if (!currentDbConfig.connected) {
+      if (!currentDbConfig.connected && isPreInstallBootstrap()) {
         next();
         return;
       }
       recordRbacRejection();
-      res.status(401).json({ success: false, code: 'AUTH_REQUIRED', message: 'Session requise.' });
+      res.status(currentDbConfig.connected ? 401 : 503).json({
+        success: false,
+        code: currentDbConfig.connected ? 'AUTH_REQUIRED' : 'NO_DB',
+        message: currentDbConfig.connected ? 'Session requise.' : 'Base de données déconnectée : accès refusé par sécurité.',
+      });
       return;
     }
     if (!allowedRoles.includes(sessionUser.role)) {

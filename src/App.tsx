@@ -129,9 +129,11 @@ export default function App() {
     ssoError?: string;
   }>(() => {
     const params = new URLSearchParams(window.location.search);
+    const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(rawHash);
     const extracted = {
-      magicToken: params.get('magic_token') || undefined,
-      resetToken: params.get('reset_token') || undefined,
+      magicToken: hashParams.get('magic_token') || params.get('magic_token') || undefined,
+      resetToken: hashParams.get('reset_token') || params.get('reset_token') || undefined,
       ssoCode: params.get('sso_code') || undefined,
       ssoError: params.get('sso_error') || undefined,
     };
@@ -140,8 +142,15 @@ export default function App() {
       params.delete('reset_token');
       params.delete('sso_code');
       params.delete('sso_error');
+      hashParams.delete('magic_token');
+      hashParams.delete('reset_token');
       const qs = params.toString();
-      window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+      const nextHash = hashParams.toString();
+      window.history.replaceState(
+        {},
+        '',
+        window.location.pathname + (qs ? `?${qs}` : '') + (nextHash ? `#${nextHash}` : '')
+      );
     }
     return extracted;
   });
