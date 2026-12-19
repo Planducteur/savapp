@@ -8,6 +8,33 @@
   }
 }
 
+/* SAV.IO Design System Tokens & Components */
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors min-h-[40px] cursor-pointer;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl shadow-2xs transition-colors min-h-[40px] cursor-pointer;
+  }
+
+  .btn-tertiary {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 bg-transparent hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-xs font-medium rounded-lg transition-colors cursor-pointer;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors min-h-[40px] cursor-pointer;
+  }
+
+  .card-base {
+    @apply bg-white rounded-2xl border border-slate-200 shadow-2xs p-5;
+  }
+
+  .heading-section {
+    @apply text-base font-extrabold text-slate-900 tracking-tight;
+  }
+}
+
 .font-mono {
   font-family: 'JetBrains Mono', monospace;
 }

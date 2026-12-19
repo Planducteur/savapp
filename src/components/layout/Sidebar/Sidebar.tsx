@@ -61,20 +61,21 @@ interface SidebarProps {
   currentUser: User;
   onNewTicket: () => void;
   modulesRevision?: number;
+  isRail?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
-  onClose,
+  onClose: _onClose,
   currentTab,
   onTabChange,
   currentUser,
   modulesRevision: _modulesRevision,
+  isRail = false,
 }) => {
   if (!isOpen) return null;
 
   const isAdmin = currentUser.role === 'admin';
-  const shopInfo = api.getShopInfo();
   const allModules = api.getModules();
   const activeSyncModules = allModules.filter(
     (m) =>
@@ -88,6 +89,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
         m.technicalName === 'savio_comptabilite' ||
         m.hooks.includes('displayComptabiliteModule'))
   );
+
+  // Collapsible section states persisted in localStorage
+  const [isOperationsOpen, setIsOperationsOpen] = React.useState(() => {
+    try {
+      return localStorage.getItem('savio_sidebar_ops_open') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [isAdminOpen, setIsAdminOpen] = React.useState(() => {
+    try {
+      return localStorage.getItem('savio_sidebar_admin_open') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleOperations = () => {
+    const next = !isOperationsOpen;
+    setIsOperationsOpen(next);
+    try {
+      localStorage.setItem('savio_sidebar_ops_open', String(next));
+    } catch {}
+  };
+
+  const toggleAdmin = () => {
+    const next = !isAdminOpen;
+    setIsAdminOpen(next);
+    try {
+      localStorage.setItem('savio_sidebar_admin_open', String(next));
+    } catch {}
+  };
 
   // Group 1: Activités Principales
   const mainItems: Array<{
@@ -117,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
-  // Group 2: Documents Commerciaux & Opérations (les 7 sections séparées)
+  // Group 2: Documents Commerciaux & Opérations
   const operationsItems: Array<{
     id: DashboardTab;
     label: string;
@@ -230,11 +264,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const isActive = currentTab === item.id;
     const IconComponent = item.icon;
 
+    // Compute live badge count for atelier & SAV tickets if applicable
+    const pendingTicketsCount =
+      item.id === 'tickets'
+        ? api.getTickets().filter((t) => t.status !== 'closed' && t.status !== 'ready').length
+        : 0;
+
+    if (isRail) {
+      return (
+        <button
+          type="button"
+          key={item.id}
+          onClick={() => onTabChange(item.id)}
+          aria-current={isActive ? 'page' : undefined}
+          aria-label={item.label}
+          className={`w-10 h-10 mx-auto rounded-xl transition-all flex items-center justify-center group relative ${
+            isActive
+              ? 'bg-slate-900 text-white shadow-xs font-semibold'
+              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+          title={item.label}
+        >
+          <IconComponent className="w-4 h-4" />
+          {pendingTicketsCount > 0 && (
+            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 bg-rose-600 text-white text-[9px] font-mono font-bold rounded-full">
+              {pendingTicketsCount}
+            </span>
+          )}
+        </button>
+      );
+    }
+
     return (
       <button
         type="button"
         key={item.id}
         onClick={() => onTabChange(item.id)}
+        aria-current={isActive ? 'page' : undefined}
+        aria-label={item.label}
         className={`w-full text-left p-2.5 rounded-xl transition-all flex items-center gap-3 group relative ${
           isActive
             ? 'bg-slate-900 text-white shadow-xs font-semibold'
@@ -251,48 +318,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <IconComponent className="w-3.5 h-3.5" />
         </div>
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
           <span className="text-xs truncate font-medium">{item.label}</span>
+          {pendingTicketsCount > 0 && (
+            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
+              isActive ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-700 border border-blue-200'
+            }`}>
+              {pendingTicketsCount}
+            </span>
+          )}
         </div>
       </button>
     );
   };
 
   return (
-    <aside className="w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col transition-all duration-200 z-30 select-none shadow-xs">
-
-      
-
+    <aside className={`${isRail ? 'w-16' : 'w-64'} shrink-0 bg-white border-r border-slate-200 flex flex-col transition-all duration-200 z-30 select-none shadow-xs`}>
       {/* Navigation Links (Scrollable) */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
         {/* Section 1 : Atelier & Vente */}
         <div className="space-y-1">
-          <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Atelier & Vente
-          </div>
+          {!isRail && (
+            <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              Principal
+            </div>
+          )}
           {mainItems.map(renderNavItem)}
         </div>
 
-        {/* Section 2 : Documents & Suivi Opérations (7 séparés) */}
+        {/* Section 2 : Documents & Suivi Opérations */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
-          <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Documents & Opérations
-          </div>
-          {operationsItems.map(renderNavItem)}
+          {!isRail ? (
+            <button
+              type="button"
+              onClick={toggleOperations}
+              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-700 transition-colors"
+            >
+              <span>Documents & Opérations</span>
+              <span className="text-[11px] font-mono">{isOperationsOpen ? '▼' : '▶'}</span>
+            </button>
+          ) : (
+            <div className="my-1 border-t border-slate-200" />
+          )}
+          {(isRail || isOperationsOpen) && <div className="space-y-1 pt-1">{operationsItems.map(renderNavItem)}</div>}
         </div>
 
         {/* Section 3 : Administration & Réglages */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
-          <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Administration & Config
-          </div>
-          {adminItems.map((item) => {
-            if (item.adminOnly && !isAdmin) return null;
-            return renderNavItem(item);
-          })}
+          {!isRail ? (
+            <button
+              type="button"
+              onClick={toggleAdmin}
+              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-700 transition-colors"
+            >
+              <span>Administration & Config</span>
+              <span className="text-[11px] font-mono">{isAdminOpen ? '▼' : '▶'}</span>
+            </button>
+          ) : (
+            <div className="my-1 border-t border-slate-200" />
+          )}
+          {(isRail || isAdminOpen) && (
+            <div className="space-y-1 pt-1">
+              {adminItems.map((item) => {
+                if (item.adminOnly && !isAdmin) return null;
+                return renderNavItem(item);
+              })}
+            </div>
+          )}
         </div>
       </div>
-
     </aside>
   );
 };

@@ -172,11 +172,23 @@ export default function App() {
 
   const [currentTab, setCurrentTab] = useState<DashboardTab>('tickets');
 
-  // Collapsible Left Navigation Menu state (in memory only)
-  const [isMenuOpen, setIsMenuOpen] = useState<boolean>(true);
+  // Menu state: 'expanded' | 'rail' | 'hidden'
+  const [isMenuOpen, setIsMenuOpen] = useState<'expanded' | 'rail' | 'hidden'>(() => {
+    try {
+      return (localStorage.getItem('savio_sidebar_mode') as any) || 'expanded';
+    } catch {
+      return 'expanded';
+    }
+  });
 
   const handleToggleMenu = () => {
-    setIsMenuOpen((prev) => !prev);
+    setIsMenuOpen((prev) => {
+      const next = prev === 'expanded' ? 'rail' : prev === 'rail' ? 'hidden' : 'expanded';
+      try {
+        localStorage.setItem('savio_sidebar_mode', next);
+      } catch {}
+      return next;
+    });
   };
 
   const [currentUser, setCurrentUser] = useState<User>(() => api.getCurrentUser());
@@ -234,8 +246,30 @@ export default function App() {
       setShowWebAuthnModal(true);
     };
     window.addEventListener('openWebAuthnModal', handleOpenWebAuthn);
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable;
+      if (isInput) return;
+
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setShowIntakeModal(true);
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        setCurrentTab('tickets');
+        setTimeout(() => {
+          const searchInput = document.querySelector('input[type="text"]') as HTMLInputElement;
+          searchInput?.focus();
+        }, 50);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+
     return () => {
       window.removeEventListener('openWebAuthnModal', handleOpenWebAuthn);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
     };
   }, []);
 
@@ -399,9 +433,9 @@ export default function App() {
   // 4. Main SAV.IO Authenticated Dashboard
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
-      {/* Top Bar Navigation: Only Toggle, Logo, Company name, Client display, Profile */}
+      {/* Top Bar Navigation */}
       <Header
-        isMenuOpen={isMenuOpen}
+        isMenuOpen={isMenuOpen !== 'hidden'}
         onToggleMenu={handleToggleMenu}
         currentUser={currentUser}
         onSwitchUser={handleSwitchUser}
@@ -417,9 +451,10 @@ export default function App() {
 
       {/* Main Workspace Layout with Collapsible Left Menu */}
       <div className="flex-1 flex w-full">
-        {/* Left Navigation Menu (Collapsible) */}
+        {/* Left Navigation Menu (Collapsible / Rail) */}
         <Sidebar
-          isOpen={isMenuOpen}
+          isOpen={isMenuOpen !== 'hidden'}
+          isRail={isMenuOpen === 'rail'}
           onClose={handleToggleMenu}
           currentTab={currentTab}
           onTabChange={handleTabChange}

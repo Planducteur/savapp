@@ -72,6 +72,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [infoMsg, setInfoMsg] = useState<string | null>(sessionNotice || null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [isCapsLockOn, setIsCapsLockOn] = useState(false);
 
   const hasPasskeyUser = api.getUsers().some((u) => u.hasPasskey);
 
@@ -395,14 +397,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                     <input
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.getModifierState && e.getModifierState('CapsLock')) {
+                          setIsCapsLockOn(true);
+                        } else {
+                          setIsCapsLockOn(false);
+                        }
+                      }}
+                      onKeyUp={(e) => {
+                        if (e.getModifierState && e.getModifierState('CapsLock')) {
+                          setIsCapsLockOn(true);
+                        } else {
+                          setIsCapsLockOn(false);
+                        }
+                      }}
                       placeholder="••••••••"
-                      className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full pl-9 pr-10 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 text-xs font-semibold"
+                      title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    >
+                      {showPassword ? '👁️' : '👁️‍🗨️'}
+                    </button>
                   </div>
+                  {isCapsLockOn && (
+                    <p className="text-[11px] text-amber-400 mt-1 flex items-center gap-1">
+                      ⚠️ Attention : la touche VERR MAJ (Caps Lock) est activée.
+                    </p>
+                  )}
                 </div>
 
                 <button

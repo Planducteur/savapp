@@ -69,12 +69,36 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       return 'list';
     }
   });
-  const [activeFilter, setActiveFilter] = useState<'all' | TicketStatus>('all');
+  const [activeFilter, setActiveFilter] = useState<'all' | TicketStatus>(() => {
+    try {
+      return (localStorage.getItem('savio_tickets_status_filter') as TicketStatus) || 'all';
+    } catch {
+      return 'all';
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
-  const [urgencyFilter, setUrgencyFilter] = useState<string>('all');
+  const [urgencyFilter, setUrgencyFilter] = useState<string>(() => {
+    try {
+      return localStorage.getItem('savio_tickets_urgency_filter') || 'all';
+    } catch {
+      return 'all';
+    }
+  });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [boardNotice, setBoardNotice] = useState<string | null>(null);
+
+  // Bulk selection & Column customizer states
+  const [selectedTicketIds, setSelectedTicketIds] = useState<Record<string, boolean>>({});
+  const [visibleColumns, setVisibleColumns] = useState({
+    date: true,
+    client: true,
+    device: true,
+    progress: true,
+    total: true,
+    balance: true,
+  });
+  const [showColumnModal, setShowColumnModal] = useState(false);
 
   const handleViewModeChange = (nextMode: 'list' | 'board') => {
     setViewMode(nextMode);
@@ -87,6 +111,18 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       // ignore storage errors
     }
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('savio_tickets_status_filter', activeFilter);
+    } catch {}
+  }, [activeFilter]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('savio_tickets_urgency_filter', urgencyFilter);
+    } catch {}
+  }, [urgencyFilter]);
 
   const handleBoardStatusChange = (ticketId: string, nextStatus: TicketStatus) => {
     setBoardNotice(null);
@@ -205,8 +241,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
       {/* Filter Tabs & Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
-                {/* Search & Urgency row */}
-        <div className="flex flex-col sm:flex-row gap-3 pt-1 border-t border-slate-100">
+        {/* Search & Urgency row */}
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
@@ -216,25 +252,77 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full text-xs pl-9 pr-4 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 text-xs"
+              >
+                ✕
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <div className="flex items-center gap-2 shrink-0">
             <select
               value={urgencyFilter}
               onChange={(e) => setUrgencyFilter(e.target.value)}
-              className="text-xs py-2 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700"
+              className="text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900 font-medium text-slate-700"
             >
               <option value="all">Toutes urgences</option>
-              <option value="standard">Standard (48-72h)</option>
-              <option value="express">Express (24h)</option>
-              <option value="urgent">Urgent (Jour même)</option>
+              <option value="standard">Standard</option>
+              <option value="urgent">Urgent</option>
+              <option value="express">Express</option>
             </select>
           </div>
         </div>
+
+        {/* Active Filter Chips & Result Counter */}
+        {(activeFilter !== 'all' || urgencyFilter !== 'all' || searchQuery.trim() !== '') && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-500">Filtres actifs :</span>
+              {activeFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
+                  Statut : {STATUS_FILTERS.find((f) => f.id === activeFilter)?.label || activeFilter}
+                  <button type="button" onClick={() => setActiveFilter('all')} className="hover:text-blue-900 font-bold ml-0.5">×</button>
+                </span>
+              )}
+              {urgencyFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium">
+                  Urgence : {urgencyFilter}
+                  <button type="button" onClick={() => setUrgencyFilter('all')} className="hover:text-amber-900 font-bold ml-0.5">×</button>
+                </span>
+              )}
+              {searchQuery.trim() !== '' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                  Recherche : &quot;{searchQuery}&quot;
+                  <button type="button" onClick={() => setSearchQuery('')} className="hover:text-slate-900 font-bold ml-0.5">×</button>
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFilter('all');
+                setUrgencyFilter('all');
+                setSearchQuery('');
+              }}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline underline-offset-2"
+            >
+              Réinitialiser les filtres
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+          <span>{filteredTickets.length} dossier{filteredTickets.length > 1 ? 's' : ''} trouvé{filteredTickets.length > 1 ? 's' : ''}</span>
+        </div>
+
         {/* Status segmented buttons (shown in list mode) */}
         {viewMode === 'list' && (
-          <div className="flex items-center gap-1 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 pt-2 border-t border-slate-100">
             {STATUS_FILTERS.map((f) => {
               const count =
                 f.id === 'all'
@@ -268,7 +356,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         )}
       </div>
 
-      {/* Tickets View: Board (Kanban) or List (Table) */}
+      {/* Tickets View: Board (Kanban) or List (Table / Mobile Cards) */}
       {viewMode === 'board' ? (
         <TicketsKanbanBoard
           tickets={filteredTickets}
@@ -290,166 +378,236 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           <button
             type="button"
             onClick={onNewTicket}
-            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg inline-flex items-center gap-1.5 shadow-2xs"
+            className="px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-xl inline-flex items-center gap-1.5 shadow-2xs min-h-[44px]"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Créer un ticket</span>
           </button>
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Dossier / Date</th>
-                  <th className="py-3 px-4">Client</th>
-                  <th className="py-3 px-4">Matériel & Panne</th>
-                  <th className="py-3 px-4">État d'avancement</th>
-                  <th className="py-3 px-4 text-right">Pièces / Total</th>
-                  <th className="py-3 px-4 text-right">Reste Dû</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredTickets.slice((page - 1) * pageSize, page * pageSize).map((t) => {
-                  const statusStyle = STATUS_STYLES[t.status];
-                  return (
-                    <tr
-                      key={t.id}
-                      className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
-                      onClick={() => onSelectTicket(t)}
-                    >
-                      {/* Ticket Code & Date */}
-                      <td className="py-3.5 px-4 font-mono">
-                        <div className="font-bold text-slate-900 text-xs">
-                          {t.code}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-sans mt-0.5">
-                          {new Date(t.createdAt).toLocaleDateString('fr-FR')} {new Date(t.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-                        </div>
-                        {t.urgency !== 'standard' && (
-                          <span className="inline-block mt-1 text-[10px] font-sans font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                            {t.urgency.toUpperCase()}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Client */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-900">
-                          {t.client.civility} {t.client.firstName} {t.client.lastName}
-                        </div>
-                        <div className="text-slate-500 font-mono text-[11px]">
-                          {t.client.phone}
-                        </div>
-                        {t.client.company && (
-                          <div className="text-slate-400 text-[10px] truncate max-w-[140px]">
-                            {t.client.company}
+        <div className="space-y-4">
+          {/* Desktop Table View */}
+          <div className="hidden md:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Dossier / Date</th>
+                    <th className="py-3 px-4">Client</th>
+                    <th className="py-3 px-4">Matériel & Panne</th>
+                    <th className="py-3 px-4">État d'avancement</th>
+                    <th className="py-3 px-4 text-right">Pièces / Total</th>
+                    <th className="py-3 px-4 text-right">Reste Dû</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredTickets.slice((page - 1) * pageSize, page * pageSize).map((t) => {
+                    const statusStyle = STATUS_STYLES[t.status];
+                    return (
+                      <tr
+                        key={t.id}
+                        className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
+                        onClick={() => onSelectTicket(t)}
+                      >
+                        {/* Ticket Code & Date */}
+                        <td className="py-3.5 px-4 font-mono">
+                          <div className="font-bold text-slate-900 text-xs">
+                            {t.code}
                           </div>
-                        )}
-                      </td>
-
-                      {/* Device & Reported Issue */}
-                      <td className="py-3.5 px-4 max-w-xs">
-                        <div className="font-medium text-slate-900 truncate">
-                          {t.device.brand} {t.device.model}
-                        </div>
-                        <div className="text-slate-500 truncate text-[11px] mt-0.5 italic">
-                          "{t.reportedProblem}"
-                        </div>
-                        <div className="text-slate-400 text-[10px] mt-0.5">
-                          Tech : {t.assignedTechnicianName}
-                        </div>
-                      </td>
-
-                      {/* Progression status */}
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium ${statusStyle.bg} ${statusStyle.text}`}
-                        >
-                          {statusStyle.label}
-                        </span>
-                        <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
-                          {t.devis?.status === 'approved' && (
-                            <span className="text-blue-700 font-medium">Devis signé</span>
-                          )}
-                          {(api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber) && (
-                            <span className="text-emerald-700 font-medium">
-                              · Facturé {api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber}
+                          <div className="text-[11px] text-slate-500 font-sans mt-0.5">
+                            {new Date(t.createdAt).toLocaleDateString('fr-FR')} {new Date(t.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                          {t.urgency !== 'standard' && (
+                            <span className="inline-block mt-1 text-[10px] font-sans font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                              {t.urgency.toUpperCase()}
                             </span>
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Parts count & Total */}
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums">
-                        <div className="font-semibold text-slate-900">
-                          {t.totalTTC.toFixed(2)} € TTC
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {t.allocatedParts.length} pièce(s) allouée(s)
-                        </div>
-                        {Boolean(t.qualireparBonus && t.qualireparBonus > 0) && (
-                          <div className="text-[10px] text-emerald-600 font-sans">
-                            Bonus -{t.qualireparBonus}€
+                        {/* Client */}
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-slate-900">
+                            {t.client.civility} {t.client.firstName} {t.client.lastName}
                           </div>
-                        )}
-                      </td>
-
-                      {/* Balance Due */}
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums">
-                        <div
-                          className={`font-bold text-xs ${
-                            t.balanceDue === 0 ? 'text-slate-400' : 'text-amber-800'
-                          }`}
-                        >
-                          {t.balanceDue.toFixed(2)} €
-                        </div>
-                        {t.depositPaid > 0 && (
-                          <div className="text-[10px] text-slate-500">
-                            Acompte: {t.depositPaid.toFixed(2)} €
+                          <div className="text-slate-500 font-mono text-[11px]">
+                            {t.client.phone}
                           </div>
-                        )}
-                      </td>
+                          {t.client.company && (
+                            <div className="text-slate-400 text-[10px] truncate max-w-[140px]">
+                              {t.client.company}
+                            </div>
+                          )}
+                        </td>
 
-                      {/* Quick Actions */}
-                      <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            title="Reçu client & Étiquettes produit"
-                            onClick={() => onOpenReceipt(t)}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-                          >
-                            <Printer className="w-4 h-4" />
-                          </button>
+                        {/* Device & Reported Issue */}
+                        <td className="py-3.5 px-4 max-w-xs">
+                          <div className="font-medium text-slate-900 truncate">
+                            {t.device.brand} {t.device.model}
+                          </div>
+                          <div className="text-slate-500 truncate text-[11px] mt-0.5 italic">
+                            &quot;{t.reportedProblem}&quot;
+                          </div>
+                          <div className="text-slate-400 text-[10px] mt-0.5">
+                            Tech : {t.assignedTechnicianName}
+                          </div>
+                        </td>
 
-                          <button
-                            type="button"
-                            title="Devis & Signature"
-                            onClick={() => onOpenDevis(t)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                        {/* Progression status */}
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium ${statusStyle.bg} ${statusStyle.text}`}
                           >
-                            <FileText className="w-4 h-4" />
-                          </button>
+                            {statusStyle.label}
+                          </span>
+                          <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
+                            {t.devis?.status === 'approved' && (
+                              <span className="text-blue-700 font-medium">Devis signé</span>
+                            )}
+                            {(api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber) && (
+                              <span className="text-emerald-700 font-medium">
+                                · Facturé {api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber}
+                              </span>
+                            )}
+                          </div>
+                        </td>
 
-                          <button
-                            type="button"
-                            title="Facture Normalisée (impots.gouv.fr / Factur-X)"
-                            onClick={() => onOpenTiime(t)}
-                            className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                        {/* Parts count & Total */}
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                          <div className="font-semibold text-slate-900">
+                            {t.totalTTC.toFixed(2)} € TTC
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {t.allocatedParts.length} pièce(s) allouée(s)
+                          </div>
+                          {Boolean(t.qualireparBonus && t.qualireparBonus > 0) && (
+                            <div className="text-[10px] text-emerald-600 font-sans">
+                              Bonus -{t.qualireparBonus}€
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Balance Due */}
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                          <div
+                            className={`font-bold text-xs ${
+                              t.balanceDue === 0 ? 'text-slate-400' : 'text-amber-800'
+                            }`}
                           >
-                            <ShieldCheck className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            {t.balanceDue.toFixed(2)} €
+                          </div>
+                          {t.depositPaid > 0 && (
+                            <div className="text-[10px] text-slate-500">
+                              Acompte: {t.depositPaid.toFixed(2)} €
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Quick Actions */}
+                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              title="Reçu client & Étiquettes produit"
+                              onClick={() => onOpenReceipt(t)}
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              title="Devis & Signature"
+                              onClick={() => onOpenDevis(t)}
+                              className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                            >
+                              <FileText className="w-4 h-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              title="Facture Normalisée"
+                              onClick={() => onOpenTiime(t)}
+                              className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
+
+          {/* Mobile Card View (Optimized for Touch & Small Screens) */}
+          <div className="space-y-3 block md:hidden">
+            {filteredTickets.slice((page - 1) * pageSize, page * pageSize).map((t) => {
+              const statusStyle = STATUS_STYLES[t.status];
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => onSelectTicket(t)}
+                  className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3 cursor-pointer hover:border-slate-300 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-slate-900 text-sm">{t.code}</span>
+                    <span className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${statusStyle.bg} ${statusStyle.text}`}>
+                      {statusStyle.label}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="font-semibold text-slate-900 text-xs">
+                      {t.client.civility} {t.client.firstName} {t.client.lastName} ({t.client.phone})
+                    </div>
+                    <div className="text-xs font-medium text-slate-700">
+                      {t.device.brand} {t.device.model}
+                    </div>
+                    <div className="text-[11px] text-slate-500 italic truncate">
+                      &quot;{t.reportedProblem}&quot;
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-mono">
+                    <div>
+                      <span className="font-bold text-slate-900">{t.totalTTC.toFixed(2)} € TTC</span>
+                      {t.balanceDue > 0 && <span className="text-amber-800 ml-2">({t.balanceDue.toFixed(2)} € dus)</span>}
+                    </div>
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenReceipt(t)}
+                        className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        title="Imprimer"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenDevis(t)}
+                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        title="Devis"
+                      >
+                        <FileText className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTiime(t)}
+                        className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        title="Facture"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           <PaginationBar
             page={page}
             pageSize={pageSize}
