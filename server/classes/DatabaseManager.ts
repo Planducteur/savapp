@@ -615,7 +615,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `CREATE TABLE IF NOT EXISTS \`${p}auth_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`purpose\` VARCHAR(32) NOT NULL, \`token_hash\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`used_at\` VARCHAR(64) DEFAULT NULL, \`created_ip\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_token_hash\` (\`token_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}api_keys\` (\`id_key\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`key_prefix\` VARCHAR(32) NOT NULL, \`key_hash\` VARCHAR(128) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`role\` VARCHAR(32) NOT NULL, \`scopes_json\` TEXT NOT NULL, \`last_used_at\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) DEFAULT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_key\`), UNIQUE KEY \`uniq_key_hash\` (\`key_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` VARCHAR(128) NOT NULL, \`lastname\` VARCHAR(128) NOT NULL, \`company\` VARCHAR(191) DEFAULT NULL, \`email\` VARCHAR(191) NOT NULL DEFAULT '', \`phone\` VARCHAR(64) NOT NULL DEFAULT '', \`address\` TEXT DEFAULT NULL, \`postal_code\` VARCHAR(32) DEFAULT NULL, \`city\` VARCHAR(128) DEFAULT NULL, \`siret\` VARCHAR(64) DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`), INDEX \`idx_tickets_status_created\` (\`status\`, \`created_at\`), INDEX \`idx_tickets_assigned\` (\`assigned_technician_id\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` ENUM('atelier','boutique') NOT NULL, \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}catalog_services\` (\`id_service\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_service\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}invoices\` (\`id_invoice\` VARCHAR(64) NOT NULL, \`invoice_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_invoice\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -866,14 +866,57 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
   const p = validatePrefix(prefix);
   const q = (tbl: string) => qId(db.engine, `${p}${tbl}`);
 
-  const configRows = await db.query(`SELECT name, value FROM ${q('configuration')}`);
+  const pullPayloadTable = async (table: string): Promise<any[]> => {
+    const rows = await db.query(`SELECT payload_json FROM ${q(table)}`);
+    return rows.map((r) => safeJsonParse<any>(r.payload_json, null)).filter(Boolean);
+  };
+
+  const [
+    configRows,
+    userRows,
+    clientRows,
+    invRows,
+    ticketRows,
+    catalogServices,
+    invoices,
+    devisList,
+    creditNotes,
+    vouchers,
+    agendaEvents,
+    interventions,
+    warranties,
+    policeRegister,
+    expenses,
+    stockMovements,
+    modules,
+    posRows,
+    auditRows,
+  ] = await Promise.all([
+    db.query(`SELECT name, value FROM ${q('configuration')}`),
+    db.query(`SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`),
+    db.query(`SELECT * FROM ${q('clients')}`),
+    db.query(`SELECT * FROM ${q('inventory')}`),
+    db.query(`SELECT * FROM ${q('tickets')}`),
+    pullPayloadTable('catalog_services'),
+    pullPayloadTable('invoices'),
+    pullPayloadTable('devis'),
+    pullPayloadTable('credit_notes'),
+    pullPayloadTable('vouchers'),
+    pullPayloadTable('agenda_events'),
+    pullPayloadTable('interventions'),
+    pullPayloadTable('warranties'),
+    pullPayloadTable('police_register'),
+    pullPayloadTable('expenses'),
+    pullPayloadTable('stock_movements'),
+    pullPayloadTable('modules'),
+    db.query(`SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`),
+    db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`),
+  ]);
+
   const configMap: Record<string, string> = {};
   for (const r of configRows) configMap[r.name] = r.value;
 
-  const userRows = await db.query(
-    `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`
-  );
-  const users = userRows.map((u) => ({
+  const users = userRows.map((u: any) => ({
     id: u.id_user,
     name: u.name,
     email: u.email,
@@ -885,23 +928,11 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     createdAt: u.created_at || undefined,
   }));
 
-  const clientRows = await db.query(`SELECT * FROM ${q('clients')}`);
   const clients = clientRows.map(mapClientRow);
-
-  const invRows = await db.query(`SELECT * FROM ${q('inventory')}`);
   const inventory = invRows.map(mapInventoryRow);
-
-  const ticketRows = await db.query(`SELECT * FROM ${q('tickets')}`);
   const clientsById = new Map(clients.map((c) => [c.id, c]));
-  const tickets = ticketRows.map((t) => mapTicketRow(t, clientsById));
+  const tickets = ticketRows.map((t: any) => mapTicketRow(t, clientsById));
 
-  const pullPayloadTable = async (table: string): Promise<any[]> => {
-    const rows = await db.query(`SELECT payload_json FROM ${q(table)}`);
-    return rows.map((r) => safeJsonParse<any>(r.payload_json, null)).filter(Boolean);
-  };
-
-  const catalogServices = await pullPayloadTable('catalog_services');
-  const invoices = await pullPayloadTable('invoices');
   for (const ticket of tickets) {
     if (!ticket.invoiceId || !ticket.invoiceNumber) {
       const matchedInv = invoices.find((inv: any) => inv && (inv.ticketId === ticket.id || inv.id === ticket.invoiceId));
@@ -911,19 +942,8 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
       }
     }
   }
-  const devisList = await pullPayloadTable('devis');
-  const creditNotes = await pullPayloadTable('credit_notes');
-  const vouchers = await pullPayloadTable('vouchers');
-  const agendaEvents = await pullPayloadTable('agenda_events');
-  const interventions = await pullPayloadTable('interventions');
-  const warranties = await pullPayloadTable('warranties');
-  const policeRegister = await pullPayloadTable('police_register');
-  const expenses = await pullPayloadTable('expenses');
-  const stockMovements = await pullPayloadTable('stock_movements');
-  const modules = await pullPayloadTable('modules');
 
-  const posRows = await db.query(`SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`);
-  const posSalesHistory = posRows.map((s) => {
+  const posSalesHistory = posRows.map((s: any) => {
     const parsed = safeJsonParse<any>(s.payload_json, null);
     if (parsed && parsed.id) return parsed;
     return {
@@ -939,8 +959,7 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     };
   });
 
-  const auditRows = await db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`);
-  const auditLogs = auditRows.map((a) => ({
+  const auditLogs = auditRows.map((a: any) => ({
     id: a.id_log,
     timestamp: a.timestamp,
     userId: a.user_id,

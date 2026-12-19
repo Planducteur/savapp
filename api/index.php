@@ -252,90 +252,120 @@ try {
                 $pdo = savio_get_pdo($cfg);
                 $isAdminActor = ($actor['role'] ?? '') === 'admin';
                 $actorId = (string)($actor['sub'] ?? '');
+                $mode = (string)($_GET['mode'] ?? 'full');
+                $sectionsParam = (string)($_GET['sections'] ?? '');
+                $sections = $sectionsParam !== '' ? array_flip(explode(',', $sectionsParam)) : null;
+
+                $shouldLoad = static fn(string $name) => $sections === null || isset($sections[$name]) || $mode === 'full';
+
                 $users = [];
-                foreach ($pdo->query("SELECT `id_user`, `name`, `email`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users`")->fetchAll() as $u) {
-                    $users[] = [
-                        'id' => $u['id_user'],
-                        'name' => $u['name'],
-                        'email' => $u['email'],
-                        'role' => $u['role'],
-                        'title' => $u['title'] ?? '',
-                        'phone' => ($isAdminActor || (string)$u['id_user'] === $actorId) ? ($u['phone'] ?? '') : '',
-                        'hasPasskey' => (bool)$u['has_passkey'],
-                        'has2FA' => (bool)$u['has_totp_2fa'],
-                        'createdAt' => $u['created_at'] ?? '',
-                    ];
+                if ($shouldLoad('users')) {
+                    foreach ($pdo->query("SELECT `id_user`, `name`, `email`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users` LIMIT 100")->fetchAll() as $u) {
+                        $users[] = [
+                            'id' => $u['id_user'],
+                            'name' => $u['name'],
+                            'email' => $u['email'],
+                            'role' => $u['role'],
+                            'title' => $u['title'] ?? '',
+                            'phone' => ($isAdminActor || (string)$u['id_user'] === $actorId) ? ($u['phone'] ?? '') : '',
+                            'hasPasskey' => (bool)$u['has_passkey'],
+                            'has2FA' => (bool)$u['has_totp_2fa'],
+                            'createdAt' => $u['created_at'] ?? '',
+                        ];
+                    }
                 }
+
                 $clients = [];
-                foreach ($pdo->query("SELECT `id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at` FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC")->fetchAll() as $c) {
-                    $clients[] = savio_redact_client_for_actor($actor, [
-                        'id' => $c['id_client'],
-                        'civility' => $c['civility'] ?? 'M.',
-                        'firstName' => $c['firstname'] ?? '',
-                        'lastName' => $c['lastname'] ?? '',
-                        'company' => $c['company'] ?? null,
-                        'email' => $c['email'] ?? '',
-                        'phone' => $c['phone'] ?? '',
-                        'address' => savio_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
-                        'postalCode' => $c['postal_code'] ?? null,
-                        'city' => $c['city'] ?? null,
-                        'siret' => $c['siret'] ?? null,
-                        'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
-                        'anonymized' => (bool)($c['is_anonymized'] ?? false),
-                        'archived' => (bool)($c['archived'] ?? false),
-                        'createdAt' => $c['created_at'] ?? '',
-                    ]);
+                if ($shouldLoad('clients')) {
+                    $clientLimit = $mode === 'light' ? 50 : 500;
+                    foreach ($pdo->query("SELECT `id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at` FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC LIMIT {$clientLimit}")->fetchAll() as $c) {
+                        $clients[] = savio_redact_client_for_actor($actor, [
+                            'id' => $c['id_client'],
+                            'civility' => $c['civility'] ?? 'M.',
+                            'firstName' => $c['firstname'] ?? '',
+                            'lastName' => $c['lastname'] ?? '',
+                            'company' => $c['company'] ?? null,
+                            'email' => $c['email'] ?? '',
+                            'phone' => $c['phone'] ?? '',
+                            'address' => savio_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
+                            'postalCode' => $c['postal_code'] ?? null,
+                            'city' => $c['city'] ?? null,
+                            'siret' => $c['siret'] ?? null,
+                            'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
+                            'anonymized' => (bool)($c['is_anonymized'] ?? false),
+                            'archived' => (bool)($c['archived'] ?? false),
+                            'createdAt' => $c['created_at'] ?? '',
+                        ]);
+                    }
                 }
+
                 $tickets = [];
                 $accessibleTicketIds = [];
-                $tSql = ($actor['role'] ?? '') === 'technician'
-                    ? "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` WHERE (`assigned_technician_id` IS NULL OR `assigned_technician_id` = ?) ORDER BY `created_at` DESC"
-                    : "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` ORDER BY `created_at` DESC";
-                $tStmt = $pdo->prepare($tSql);
-                $tStmt->execute(($actor['role'] ?? '') === 'technician' ? [$actorId] : []);
-                foreach ($tStmt->fetchAll() as $t) {
-                    $accessibleTicketIds[(string)$t['id_ticket']] = true;
-                    $tickets[] = savio_redact_ticket_for_actor($actor, [
-                        'id' => $t['id_ticket'],
-                        'code' => $t['code'],
-                        'clientId' => $t['id_client'],
-                        'client' => json_decode((string)($t['client_json'] ?? 'null'), true),
-                        'status' => $t['status'],
-                        'urgency' => $t['urgency'],
-                        'assignedTechnicianId' => $t['assigned_technician_id'],
-                        'assignedTechnicianName' => $t['assigned_technician_name'],
-                        'device' => json_decode((string)($t['device_json'] ?? 'null'), true),
-                        'reportedProblem' => $t['reported_problem'],
-                        'totalHT' => (float)$t['total_ht'],
-                        'totalTVA' => (float)$t['total_tva'],
-                        'totalTTC' => (float)$t['total_ttc'],
-                        'balanceDue' => (float)$t['balance_due'],
-                        'invoiceId' => $t['invoice_id'],
-                        'invoiceNumber' => $t['invoice_number'],
-                        'createdAt' => $t['created_at'],
-                        'updatedAt' => $t['updated_at'],
-                    ]);
-                }
-                $invoices = [];
-                foreach ($pdo->query("SELECT `id_invoice`, `invoice_number`, `payload_json` FROM `{$DB_PREFIX}invoices`")->fetchAll() as $inv) {
-                    $dec = json_decode((string)$inv['payload_json'], true);
-                    if (!is_array($dec)) continue;
-                    if (($actor['role'] ?? '') === 'technician') {
-                        $linkedTicket = (string)($dec['ticketId'] ?? '');
-                        if ($linkedTicket === '' || !isset($accessibleTicketIds[$linkedTicket])) continue;
+                if ($shouldLoad('tickets')) {
+                    $ticketLimit = $mode === 'light' ? 50 : 200;
+                    $tSql = ($actor['role'] ?? '') === 'technician'
+                        ? "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` WHERE (`assigned_technician_id` IS NULL OR `assigned_technician_id` = ?) ORDER BY `created_at` DESC LIMIT {$ticketLimit}"
+                        : "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` ORDER BY `created_at` DESC LIMIT {$ticketLimit}";
+                    $tStmt = $pdo->prepare($tSql);
+                    $tStmt->execute(($actor['role'] ?? '') === 'technician' ? [$actorId] : []);
+                    foreach ($tStmt->fetchAll() as $t) {
+                        $accessibleTicketIds[(string)$t['id_ticket']] = true;
+                        $tickets[] = savio_redact_ticket_for_actor($actor, [
+                            'id' => $t['id_ticket'],
+                            'code' => $t['code'],
+                            'clientId' => $t['id_client'],
+                            'client' => json_decode((string)($t['client_json'] ?? 'null'), true),
+                            'status' => $t['status'],
+                            'urgency' => $t['urgency'],
+                            'assignedTechnicianId' => $t['assigned_technician_id'],
+                            'assignedTechnicianName' => $t['assigned_technician_name'],
+                            'device' => json_decode((string)($t['device_json'] ?? 'null'), true),
+                            'reportedProblem' => $t['reported_problem'],
+                            'totalHT' => (float)$t['total_ht'],
+                            'totalTVA' => (float)$t['total_tva'],
+                            'totalTTC' => (float)$t['total_ttc'],
+                            'balanceDue' => (float)$t['balance_due'],
+                            'invoiceId' => $t['invoice_id'],
+                            'invoiceNumber' => $t['invoice_number'],
+                            'createdAt' => $t['created_at'],
+                            'updatedAt' => $t['updated_at'],
+                        ]);
                     }
-                    $invoices[] = $dec;
                 }
-                $inventory = $pdo->query("SELECT `id_item` as `id`, `sku`, `name`, `category`, `sub_category` as `subCategory`, `brand`, `model`, `stock_type` as `stockType`, `quantity`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ht` as `sellPriceHT`, `tva_rate` as `tvaRate`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory`")->fetchAll();
-                $modules = savio_redact_modules_list(savio_read_modules_from_disk($modulesDir), $isAdminActor);
-                $cfgRows = $pdo->query("SELECT `name`, `value` FROM `{$DB_PREFIX}configuration` WHERE `name` = 'SAV_SHOP_INFO_JSON'")->fetchAll();
+
+                $invoices = [];
+                if ($shouldLoad('invoices')) {
+                    $invLimit = $mode === 'light' ? 50 : 200;
+                    foreach ($pdo->query("SELECT `id_invoice`, `invoice_number`, `payload_json` FROM `{$DB_PREFIX}invoices` ORDER BY `id_invoice` DESC LIMIT {$invLimit}")->fetchAll() as $inv) {
+                        $dec = json_decode((string)$inv['payload_json'], true);
+                        if (!is_array($dec)) continue;
+                        if (($actor['role'] ?? '') === 'technician') {
+                            $linkedTicket = (string)($dec['ticketId'] ?? '');
+                            if ($linkedTicket === '' || !isset($accessibleTicketIds[$linkedTicket])) continue;
+                        }
+                        $invoices[] = $dec;
+                    }
+                }
+
+                $inventory = [];
+                if ($shouldLoad('inventory')) {
+                    $invCountLimit = $mode === 'light' ? 100 : 500;
+                    $inventory = $pdo->query("SELECT `id_item` as `id`, `sku`, `name`, `category`, `sub_category` as `subCategory`, `brand`, `model`, `stock_type` as `stockType`, `quantity`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ht` as `sellPriceHT`, `tva_rate` as `tvaRate`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory` ORDER BY `name` ASC LIMIT {$invCountLimit}")->fetchAll();
+                }
+
+                $modules = $shouldLoad('modules') ? savio_redact_modules_list(savio_read_modules_from_disk($modulesDir), $isAdminActor) : [];
                 $shopInfo = null;
-                foreach ($cfgRows as $cr) {
-                    $shopInfo = json_decode((string)$cr['value'], true);
+                if ($shouldLoad('shopInfo')) {
+                    $cfgRows = $pdo->query("SELECT `name`, `value` FROM `{$DB_PREFIX}configuration` WHERE `name` = 'SAV_SHOP_INFO_JSON'")->fetchAll();
+                    foreach ($cfgRows as $cr) {
+                        $shopInfo = json_decode((string)$cr['value'], true);
+                    }
                 }
+
                 header('Cache-Control: no-store');
                 echo json_encode([
                     'success' => true,
+                    'mode' => $mode,
                     'data' => savio_redact_full_state_for_actor($actor, [
                         'users' => $users,
                         'clients' => $clients,

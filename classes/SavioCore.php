@@ -806,10 +806,18 @@ function savio_rrmdir(string $dir): void {
 }
 
 function savio_read_modules_from_disk(string $modulesDir): array {
-    if (!is_dir($modulesDir)) return [];
+    static $cache = [];
+    if (array_key_exists($modulesDir, $cache)) return $cache[$modulesDir];
+    if (!is_dir($modulesDir)) {
+        $cache[$modulesDir] = [];
+        return [];
+    }
     $out = [];
     $dirs = scandir($modulesDir);
-    if ($dirs === false) return [];
+    if ($dirs === false) {
+        $cache[$modulesDir] = [];
+        return [];
+    }
     foreach ($dirs as $d) {
         if ($d === '.' || $d === '..' || !preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $d)) continue;
         $manifest = $modulesDir . DIRECTORY_SEPARATOR . $d . DIRECTORY_SEPARATOR . 'manifest.json';
@@ -821,5 +829,6 @@ function savio_read_modules_from_disk(string $modulesDir): array {
             $out[] = $decoded;
         }
     }
+    $cache[$modulesDir] = $out;
     return $out;
 }
