@@ -296,6 +296,7 @@ export function registerDatabaseRoutes(app: Express) {
         database: '',
         prefix: 'sav_',
         ssl: undefined,
+        sslRejectUnauthorized: undefined,
         connected: false,
       });
       setPendingInstallEnvCommit(false);
@@ -366,6 +367,7 @@ export function registerDatabaseRoutes(app: Express) {
         database: '',
         prefix: 'sav_',
         ssl: undefined,
+        sslRejectUnauthorized: undefined,
         connected: false,
       });
       cacheManager.invalidateNamespace('sql_status');
@@ -403,6 +405,7 @@ export function registerDatabaseRoutes(app: Express) {
           database: '',
           prefix: 'sav_',
           ssl: undefined,
+          sslRejectUnauthorized: undefined,
           connected: false,
         });
         deleteEnvDbFile();

@@ -85,7 +85,7 @@ export function parseConnectionString(rawUrl: string): Partial<ActiveDbConfig> {
   }
   const proto = parsed.protocol.replace(':', '').toLowerCase();
   const isPg = proto.startsWith('postgres') || proto.startsWith('supabase');
-  const sslMode = parsed.searchParams.get('sslmode');
+  const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase() || '';
   const host = parsed.hostname;
   const isSupabase = host.includes('supabase');
   const decodedPassword = decodeURIComponent(parsed.password || '');
@@ -93,6 +93,13 @@ export function parseConnectionString(rawUrl: string): Partial<ActiveDbConfig> {
   if (decodedPassword === '[YOUR-PASSWORD]' || decodedPassword === 'YOUR-PASSWORD') {
     throw new Error('Remplacez [YOUR-PASSWORD] dans votre URL par le mot de passe réel de votre base de données Supabase.');
   }
+
+  const sslRejectUnauthorized =
+    sslMode === 'no-verify'
+      ? false
+      : sslMode === 'verify-ca' || sslMode === 'verify-full'
+      ? true
+      : undefined;
 
   return {
     engine: isPg ? 'postgresql' : 'mysql',
@@ -102,6 +109,7 @@ export function parseConnectionString(rawUrl: string): Partial<ActiveDbConfig> {
     password: decodedPassword,
     database: parsed.pathname ? parsed.pathname.replace(/^\//, '') : isPg ? 'postgres' : '',
     ssl: isSupabase ? true : sslMode ? sslMode !== 'disable' : undefined,
+    sslRejectUnauthorized,
   };
 }
 
@@ -172,6 +180,19 @@ export function resolveDbParams(input: any, fallback?: ActiveDbConfig): ActiveDb
     ssl = fallback.ssl;
   }
 
+  const rawRejectUnauth =
+    fromUrl.sslRejectUnauthorized !== undefined
+      ? fromUrl.sslRejectUnauthorized
+      : input?.sslRejectUnauthorized !== undefined
+      ? input.sslRejectUnauthorized
+      : fallback?.sslRejectUnauthorized;
+  const sslRejectUnauthorized =
+    rawRejectUnauth === false || rawRejectUnauth === 'false'
+      ? false
+      : rawRejectUnauth === true || rawRejectUnauth === 'true'
+      ? true
+      : undefined;
+
   return {
     engine,
     host,
@@ -181,6 +202,7 @@ export function resolveDbParams(input: any, fallback?: ActiveDbConfig): ActiveDb
     database,
     prefix,
     ssl,
+    sslRejectUnauthorized,
     connected: false,
   };
 }
@@ -221,6 +243,8 @@ export function sanitizePublicDbStatus(cfg: ActiveDbConfig, extra: Record<string
     database: cfg.database,
     prefix: cfg.prefix,
     ssl: Boolean(cfg.ssl),
+    sslRejectUnauthorized:
+      cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false'),
     hasPassword: Boolean(cfg.password),
     version: cfg.version,
     lastConnectedAt: cfg.lastConnectedAt,
@@ -236,6 +260,25 @@ export function ph(engine: SqlDialect, index: number): string {
   return engine === 'postgresql' ? `$${index}` : '?';
 }
 
+function buildDbSslOptions(cfg: ActiveDbConfig): { rejectUnauthorized: boolean; ca?: string } {
+  const rejectUnauthorized =
+    cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false');
+  const rawCa = (process.env.DB_SSL_CA || '').trim();
+  let ca: string | undefined;
+  if (rawCa) {
+    if (rawCa.includes('-----BEGIN')) {
+      ca = rawCa.replace(/\\n/g, '\n');
+    } else if (fs.existsSync(rawCa)) {
+      try {
+        ca = fs.readFileSync(rawCa, 'utf8');
+      } catch {
+        ca = undefined;
+      }
+    }
+  }
+  return ca ? { rejectUnauthorized, ca } : { rejectUnauthorized };
+}
+
 async function openPgClient(cfg: ActiveDbConfig, useSsl: boolean, timeoutMs = 8000): Promise<pg.Client> {
   const client = new pg.Client({
     host: cfg.host.trim(),
@@ -244,9 +287,7 @@ async function openPgClient(cfg: ActiveDbConfig, useSsl: boolean, timeoutMs = 80
     password: cfg.password ?? '',
     database: cfg.database.trim() || 'postgres',
     connectionTimeoutMillis: timeoutMs,
-    ssl: useSsl
-      ? { rejectUnauthorized: cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false') }
-      : false,
+    ssl: useSsl ? buildDbSslOptions(cfg) : false,
   });
   await client.connect();
   return client;
@@ -362,9 +403,7 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
     password: cfg.password ?? '',
     database: cfg.database.trim(),
     connectTimeout: 7000,
-    ssl: cfg.ssl
-      ? { rejectUnauthorized: cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false') }
-      : undefined,
+    ssl: cfg.ssl ? buildDbSslOptions(cfg) : undefined,
   });
 
   return {
@@ -410,6 +449,17 @@ export function formatDbDiagnostic(
       return `Connexion refusée sur l'hôte direct IPv6 ${cfg.host}:${cfg.port}. Utilisez le Session Pooler IPv4 Supabase (ex: aws-0-eu-central-1.pooler.supabase.com, port 5432, utilisateur postgres.<id-projet>) ou collez votre DIRECT_URL.`;
     }
     return `Connexion refusée sur ${cfg.host}:${cfg.port}. Vérifiez le port (${cfg.engine === 'postgresql' ? '5432 ou 6543 pour Supabase' : '3306'}) et que le serveur est accessible.`;
+  }
+  if (
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' ||
+    msg.toLowerCase().includes('self-signed certificate') ||
+    msg.toLowerCase().includes('self signed certificate') ||
+    msg.toLowerCase().includes('unable to verify the first certificate')
+  ) {
+    return "Certificat SSL auto-signé ou autorité racine non reconnue (fréquent sur Supabase Pooler ou hébergement mutualisé). Cochez l'option « Accepter les certificats auto-signés » (ou utilisez ?sslmode=no-verify / DB_SSL_REJECT_UNAUTHORIZED=false), ou fournissez le certificat CA via DB_SSL_CA.";
   }
   if (code === 'ETIMEDOUT' || msg.toLowerCase().includes('timeout')) {
     return `Délai dépassé vers ${cfg.host}:${cfg.port}. Sur Supabase, utilisez le Session Pooler IPv4 (port 5432, aws-0-*.pooler.supabase.com) si l'hôte direct IPv6 n'est pas joignable.`;
@@ -2040,6 +2090,7 @@ const DB_ENV_KEYS = new Set([
   'DB_NAME',
   'DB_PREFIX',
   'DB_SSL',
+  'DB_SSL_REJECT_UNAUTHORIZED',
 ]);
 
 function formatEnvLineValue(val: string): string {
@@ -2073,6 +2124,11 @@ export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
       `DB_NAME=${formatEnvLineValue(cfg.database)}`,
       `DB_PREFIX=${formatEnvLineValue(validatePrefix(cfg.prefix))}`,
       `DB_SSL=${formatEnvLineValue(cfg.ssl ? 'true' : 'false')}`,
+      `DB_SSL_REJECT_UNAUTHORIZED=${formatEnvLineValue(
+        (cfg.sslRejectUnauthorized ?? (process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false'))
+          ? 'true'
+          : 'false'
+      )}`,
     ];
 
     const outputLines = preservedLines.length > 0 ? [...preservedLines, '', ...dbLines, ''] : [...dbLines, ''];
@@ -2131,6 +2187,12 @@ export async function autoConnectFromEnv() {
     ].filter((v): v is string => Boolean(v && v.trim()));
     const envUrl = candidates.find((u) => !u.includes('[YOUR-PASSWORD]')) || candidates[0] || '';
     const envSsl = parsed.DB_SSL === 'true' ? true : parsed.DB_SSL === 'false' ? false : undefined;
+    const envSslRejectUnauthorized =
+      parsed.DB_SSL_REJECT_UNAUTHORIZED === 'false'
+        ? false
+        : parsed.DB_SSL_REJECT_UNAUTHORIZED === 'true'
+        ? true
+        : undefined;
 
     const resolved = resolveDbParams({
       connectionString: envUrl || undefined,
@@ -2142,6 +2204,7 @@ export async function autoConnectFromEnv() {
       database: parsed.DB_NAME || '',
       prefix: parsed.DB_PREFIX || 'sav_',
       ssl: envSsl,
+      sslRejectUnauthorized: envSslRejectUnauthorized,
     });
 
     if (resolved.host && resolved.database && resolved.user) {

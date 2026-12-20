@@ -22,11 +22,18 @@ import { registerSyncRegistryRoutes } from './controllers/SyncRegistryController
 export async function startServer() {
   const app = express();
   const rawTrustProxy = (process.env.TRUST_PROXY || '').trim();
+  const isHostedHttpsProxy =
+    Boolean(process.env.K_SERVICE) ||
+    (process.env.APP_URL || '').trim().toLowerCase().startsWith('https://');
   const trustProxySetting: boolean | number | string =
     rawTrustProxy === 'true'
       ? true
-      : rawTrustProxy === 'false' || rawTrustProxy === ''
+      : rawTrustProxy === 'false'
       ? false
+      : rawTrustProxy === ''
+      ? isHostedHttpsProxy
+        ? 1
+        : false
       : /^\d+$/.test(rawTrustProxy)
       ? Number(rawTrustProxy)
       : rawTrustProxy;

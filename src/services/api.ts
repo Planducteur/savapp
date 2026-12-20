@@ -5150,6 +5150,23 @@ ${taxSummaryXml}
     this.saveRaw(STORAGE_KEYS.DB_CONFIG, { ...cfg, password: '', connectionString: '' });
   }
 
+  async getDatabaseStatus(): Promise<{ connected: boolean; engine?: string; error?: string }> {
+    try {
+      const resp = await httpClient.request('/api/v1/database/status');
+      if (!resp.ok) {
+        return { connected: false, engine: this.dbConfig.engine };
+      }
+      const status = await httpClient.safeParseJson(resp);
+      return {
+        connected: Boolean(status?.connected),
+        engine: status?.engine || this.dbConfig.engine,
+        error: status?.error,
+      };
+    } catch {
+      return { connected: false, engine: this.dbConfig.engine };
+    }
+  }
+
   async refreshServerDatabaseStatus(): Promise<{
     connected: boolean;
     hasUsers?: boolean;
@@ -5194,6 +5211,10 @@ ${taxSummaryXml}
         username: hasAdminDetails ? (status.user || this.dbConfig.username) : this.dbConfig.username,
         prefix: status.prefix || this.dbConfig.prefix || 'sav_',
         ssl: Boolean(status.ssl),
+        sslRejectUnauthorized:
+          typeof status.sslRejectUnauthorized === 'boolean'
+            ? status.sslRejectUnauthorized
+            : this.dbConfig.sslRejectUnauthorized,
         isConnected: Boolean(status.connected),
         version: status.version || this.dbConfig.version,
         syncStatus: status.connected ? 'synced' : 'offline',
@@ -5255,6 +5276,7 @@ ${taxSummaryXml}
           database: cfg.database,
           prefix: cfg.prefix,
           ssl: cfg.ssl,
+          sslRejectUnauthorized: cfg.sslRejectUnauthorized,
         }),
       });
 
@@ -5303,6 +5325,7 @@ ${taxSummaryXml}
           database: cfg.database,
           prefix: cfg.prefix,
           ssl: cfg.ssl,
+          sslRejectUnauthorized: cfg.sslRejectUnauthorized,
           initIfMissing: options?.initIfMissing ?? true,
           deferEnvPersist: options?.deferEnvPersist ?? false,
         }),
@@ -5420,6 +5443,7 @@ ${taxSummaryXml}
           database: cfg.database,
           prefix: cfg.prefix,
           ssl: cfg.ssl,
+          sslRejectUnauthorized: cfg.sslRejectUnauthorized,
         }),
       });
 

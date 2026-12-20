@@ -1403,26 +1403,62 @@ export const DatabaseManagerView: React.FC = () => {
 
             {/* SSL Option */}
             {dbConfig.engine === 'postgresql' ? (
-              <div className="flex items-center justify-between gap-3 p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs text-emerald-900">
+              <div className="space-y-2 p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs text-emerald-900">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
                     <strong>Chiffrement SSL / TLS géré automatiquement :</strong> sur Supabase & PostgreSQL, aucun paramètre <code className="font-mono">DB_SSL</code> n'est nécessaire.
                   </span>
                 </div>
+                <label htmlFor="ssl-allow-self-signed-pg" className="flex items-center gap-2 cursor-pointer text-slate-700 pt-1">
+                  <input
+                    type="checkbox"
+                    id="ssl-allow-self-signed-pg"
+                    checked={dbConfig.sslRejectUnauthorized === false}
+                    onChange={(e) =>
+                      setDbConfig({
+                        ...dbConfig,
+                        sslRejectUnauthorized: e.target.checked ? false : true,
+                      })
+                    }
+                    className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                  />
+                  <span>
+                    Accepter les certificats SSL auto-signés (utile si erreur <em>self-signed certificate in certificate chain</em> avec Supabase Pooler ou un hébergeur mutualisé)
+                  </span>
+                </label>
               </div>
             ) : (
-              <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <input
-                  type="checkbox"
-                  id="ssl-toggle"
-                  checked={!!dbConfig.ssl}
-                  onChange={(e) => setDbConfig({ ...dbConfig, ssl: e.target.checked })}
-                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                />
-                <label htmlFor="ssl-toggle" className="text-xs text-slate-700 cursor-pointer">
-                  <strong>Activer la connexion chiffrée SSL / TLS</strong> (Recommandé pour les connexions MySQL distantes hors réseau local)
-                </label>
+              <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="ssl-toggle"
+                    checked={!!dbConfig.ssl}
+                    onChange={(e) => setDbConfig({ ...dbConfig, ssl: e.target.checked })}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                  />
+                  <label htmlFor="ssl-toggle" className="text-xs text-slate-700 cursor-pointer">
+                    <strong>Activer la connexion chiffrée SSL / TLS</strong> (Recommandé pour les connexions MySQL distantes hors réseau local)
+                  </label>
+                </div>
+                {Boolean(dbConfig.ssl) && (
+                  <label htmlFor="ssl-allow-self-signed-mysql" className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 pl-7">
+                    <input
+                      type="checkbox"
+                      id="ssl-allow-self-signed-mysql"
+                      checked={dbConfig.sslRejectUnauthorized === false}
+                      onChange={(e) =>
+                        setDbConfig({
+                          ...dbConfig,
+                          sslRejectUnauthorized: e.target.checked ? false : true,
+                        })
+                      }
+                      className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                    />
+                    <span>Accepter les certificats SSL auto-signés</span>
+                  </label>
+                )}
               </div>
             )}
 

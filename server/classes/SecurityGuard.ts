@@ -382,7 +382,7 @@ export function setAuthCookies(
   const accessTtlMs = (opts.accessTtlSec ?? getAccessTokenTtlSeconds()) * 1000;
   const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
 
-  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES === 'true' && isHttps;
+  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES !== 'false' && isHttps;
   res.cookie('savio_access', opts.accessToken, {
     httpOnly: true,
     secure: isHttps,
@@ -406,7 +406,7 @@ export function setAuthCookies(
 
 export function clearAuthCookies(req: Request, res: Response): void {
   const isHttps = isRequestHttps(req);
-  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES === 'true' && isHttps;
+  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES !== 'false' && isHttps;
   const baseOpts = {
     httpOnly: true,
     secure: isHttps,
@@ -1482,7 +1482,7 @@ export function publicErrorMessage(err: any, fallback = 'Erreur interne du serve
 }
 
 export function shouldExposeJsonAccessToken(): boolean {
-  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true';
+  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN !== 'false';
 }
 
 export function apiCompressionMiddleware(req: Request, res: Response, next: NextFunction) {

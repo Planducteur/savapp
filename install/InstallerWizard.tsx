@@ -923,6 +923,23 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         </label>
                       )}
 
+                      {(dbConfig.engine === 'postgresql' || Boolean(dbConfig.ssl)) && (
+                        <label className="flex items-center gap-2 cursor-pointer text-amber-300">
+                          <input
+                            type="checkbox"
+                            checked={dbConfig.sslRejectUnauthorized === false}
+                            onChange={(e) =>
+                              setDbConfig({
+                                ...dbConfig,
+                                sslRejectUnauthorized: e.target.checked ? false : true,
+                              })
+                            }
+                            className="rounded bg-slate-800 border-slate-700 text-amber-500"
+                          />
+                          <span>Accepter les certificats auto-signés</span>
+                        </label>
+                      )}
+
                       <label className="flex items-center gap-2 cursor-pointer text-slate-300">
                         <input
                           type="checkbox"

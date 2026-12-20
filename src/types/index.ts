@@ -786,6 +786,7 @@ export interface DatabaseConfig {
   installedAt?: string;
   version?: string;
   ssl?: boolean;
+  sslRejectUnauthorized?: boolean;
   hostingPreset?: 'supabase' | 'ovh' | 'hostinger' | 'o2switch' | 'custom' | 'localhost';
   phpBridgeUrl?: string;
   syncStatus?: 'synced' | 'syncing' | 'pending' | 'offline' | 'error';
