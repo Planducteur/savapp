@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -783,13 +783,6 @@ export function registerAuthRoutes(app: Express) {
             `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_session = ${ph(db.engine, 2)}`,
             [new Date().toISOString(), sid]
           );
-          // Also persist the revocation in revoked_tokens for cross-instance/JTI tracking
-          if (jti) {
-            await db.query(
-              `INSERT INTO ${qId(db.engine, `${p}revoked_tokens`)} (id_token, id_user, sid, jti, revoked_at, created_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (jti) DO UPDATE SET revoked_at = NOW(), sid = ${ph(db.engine, 3)}}`,
-              [sid, session?.sub || null, sid, jti, new Date().toISOString()]
-            );
-          }
         } catch {
           // ignore
         } finally {

@@ -36,11 +36,6 @@ import {
   MIN_ACCESS_TTL_MIN,
 } from '../config/securityPolicy';
 import { logger } from './Logger';
-import {
-  currentDbConfig,
-  openConnection,
-} from './DatabaseManager';
-import { validatePrefix } from '../config/constants';
 
 export interface SessionPayload {
   sub: string;
@@ -384,24 +379,6 @@ export async function verifyAuthToken(token: string): Promise<SessionPayload | n
         // Check in-memory session revocation (fast path)
         if (sid && isSessionIdRevokedInMemory(sid)) return null;
 
-        // Check database revocation for persistent JWT invalidation (across restarts/instances)
-        if (jti && currentDbConfig.connected) {
-          const db = await openConnection(currentDbConfig);
-          try {
-            const p = validatePrefix(currentDbConfig.prefix);
-            const rows = (await db.query(
-              `SELECT revoked_at FROM "${p}revoked_tokens" WHERE jti = $1`,
-              [jti]
-            )) as any[];
-            const revokedAt = rows[0]?.revoked_at;
-            if (revokedAt !== 'NULL' && revokedAt !== '') {
-              return null;
-            }
-          } finally {
-            await db.end();
-          }
-        }
-
         return {
           sub: String(payload.sub),
           email: String(payload.email),
@@ -482,13 +459,17 @@ function isAiStudioPreviewHost(): boolean {
   return /^https:\/\/ais-(dev|pre)-/.test(appUrl);
 }
 
-export function isCrossSiteCookiesAllowed(isHttps: boolean): boolean {
+export function isCrossSiteCookiesAllowed(isHttps: boolean, req?: Request): boolean {
   if (!isHttps) return false;
   if (process.env.SAVIO_STRICT_FRAME_SELF === 'true') return false;
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') return true;
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'false') return false;
-  // Default strict (SameSite=Lax) outside explicit allowlist or AI Studio preview iframe
-  return isAiStudioPreviewHost();
+  if (isAiStudioPreviewHost()) return true;
+  if (req) {
+    const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+    if (/^ais-(dev|pre)-/.test(fwdHost) || fwdHost.includes('.run.app')) return true;
+  }
+  return false;
 }
 
 export function getFrameAncestorsPolicy(): { strictSelf: boolean; directive: string } {
@@ -526,13 +507,13 @@ export function setAuthCookies(
   const accessTtlMs = (opts.accessTtlSec ?? getAccessTokenTtlSeconds()) * 1000;
   const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
 
-  const crossSite = isCrossSiteCookiesAllowed(isHttps);
+  const crossSite = isCrossSiteCookiesAllowed(isHttps, req);
   res.cookie('savio_access', opts.accessToken, {
     httpOnly: true,
     secure: isHttps,
     sameSite: crossSite ? 'none' : 'lax',
     ...(crossSite ? { partitioned: true } : {}),
-    path: '/api',
+    path: '/',
     maxAge: accessTtlMs,
   } as any);
 
@@ -542,7 +523,7 @@ export function setAuthCookies(
       secure: isHttps,
       sameSite: crossSite ? 'none' : 'lax',
       ...(crossSite ? { partitioned: true } : {}),
-      path: '/api/v1/auth',
+      path: '/',
       maxAge: refreshTtlMs,
     } as any);
   }
@@ -550,14 +531,16 @@ export function setAuthCookies(
 
 export function clearAuthCookies(req: Request, res: Response): void {
   const isHttps = isRequestHttps(req);
-  const crossSite = isCrossSiteCookiesAllowed(isHttps);
+  const crossSite = isCrossSiteCookiesAllowed(isHttps, req);
   const baseOpts = {
     httpOnly: true,
     secure: isHttps,
     sameSite: crossSite ? 'none' : 'lax',
     ...(crossSite ? { partitioned: true } : {}),
   } as any;
+  res.clearCookie('savio_access', { ...baseOpts, path: '/' });
   res.clearCookie('savio_access', { ...baseOpts, path: '/api' });
+  res.clearCookie('savio_refresh', { ...baseOpts, path: '/' });
   res.clearCookie('savio_refresh', { ...baseOpts, path: '/api/v1/auth' });
   res.clearCookie('savio_csrf_sid', { ...baseOpts, path: '/' });
 }
@@ -1232,7 +1215,7 @@ export async function resolveCsrfSubject(req: Request, res?: Response): Promise<
   const newSid = crypto.randomBytes(16).toString('hex');
   if (res) {
     const isHttps = isRequestHttps(req);
-    const crossSite = isCrossSiteCookiesAllowed(isHttps);
+    const crossSite = isCrossSiteCookiesAllowed(isHttps, req);
     res.cookie('savio_csrf_sid', newSid, {
       httpOnly: true,
       sameSite: crossSite ? 'none' : 'lax',

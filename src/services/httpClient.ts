@@ -82,7 +82,7 @@ class HttpClientService {
       try {
         const res = await fetch('/api/v1/auth/refresh', {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: '{}',
         });
@@ -137,7 +137,7 @@ class HttpClientService {
 
         const res = await fetch('/api/v1/auth/csrf', {
           method: 'GET',
-          credentials: 'same-origin',
+          credentials: 'include',
           headers,
         });
         if (!res.ok) return null;
@@ -206,7 +206,7 @@ class HttpClientService {
     }
 
     const res = await fetch(url, {
-      credentials: options.credentials || 'same-origin',
+      credentials: options.credentials || 'include',
       ...options,
       method,
       headers,
@@ -222,7 +222,7 @@ class HttpClientService {
           if (freshCsrf) {
             headers.set('X-CSRF-Token', freshCsrf);
             return fetch(url, {
-              credentials: options.credentials || 'same-origin',
+              credentials: options.credentials || 'include',
               ...options,
               method,
               headers,
