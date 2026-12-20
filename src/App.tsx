@@ -326,6 +326,10 @@ export default function App() {
           return;
         }
         await api.pullFromDatabase({ mergePending: false });
+        if (api.getCurrentUser()?.role === 'admin') {
+          await api.syncModulesWithServer();
+          setModulesRevision((v) => v + 1);
+        }
         setIsInstalled(api.isInstalled());
         setIsAuthenticated(api.isAuthenticated());
         reloadData();
@@ -335,10 +339,6 @@ export default function App() {
         setIsInstalled(false);
         setIsAuthenticated(false);
       });
-
-    api.syncModulesWithServer().then(() => {
-      setModulesRevision((v) => v + 1);
-    });
 
     return () => {
       window.removeEventListener('savio-db-synced', handleSyncState);
@@ -424,6 +424,9 @@ export default function App() {
           setPendingAuthTokens({});
           setCurrentUser(user);
           setIsAuthenticated(true);
+          if (user.role === 'admin') {
+            api.syncModulesWithServer().then(() => setModulesRevision((v) => v + 1));
+          }
           reloadData();
         }}
       />

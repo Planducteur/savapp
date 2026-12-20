@@ -15,4 +15,5 @@ config/secrets-keyring.json
 config/oidc-sso.json
 config/savapp-sync.json
 config/core-checksums.json
+config/install-unlock.token
 install/install.lock

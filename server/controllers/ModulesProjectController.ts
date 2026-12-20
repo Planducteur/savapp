@@ -27,6 +27,7 @@ import {
   ph,
   qId,
   requireAuthIfDbUsersExistOptional,
+  requireDbAuthIfUsersExist,
   requireRole,
 } from '../classes/DatabaseManager';
 import {
@@ -116,23 +117,17 @@ function redactModuleConfigSecrets(config: any, preserveAdminValues: boolean): R
 }
 
 export function registerModulesAndProjectRoutes(app: Express) {
-  app.get('/api/v1/modules', async (req: Request, res: Response) => {
-    const token = extractAccessTokenFromRequest(req);
-    const caller = token ? await verifyAuthToken(token) : null;
-    const isAdminCaller = Boolean(caller && caller.role === 'admin');
-
+  app.get('/api/v1/modules', requireDbAuthIfUsersExist, requireRole(['admin']), async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const cached = cacheManager.get<any[]>('modules', 'all_modules');
     if (cached) {
-      const modulesOut = isAdminCaller
-        ? cached.payload
-        : cached.payload.map((m) => ({ ...m, config: redactModuleConfigSecrets(m.config, false) }));
-      res.setHeader('ETag', isAdminCaller ? cached.etag : `${cached.etag}-r`);
+      res.setHeader('ETag', cached.etag);
       res.setHeader('X-SAVIO-Cache', 'HIT');
-      if (req.headers['if-none-match'] === (isAdminCaller ? cached.etag : `${cached.etag}-r`)) {
+      if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
       }
-      res.json({ success: true, modules: modulesOut });
+      res.json({ success: true, modules: cached.payload });
       return;
     }
 
@@ -185,12 +180,9 @@ export function registerModulesAndProjectRoutes(app: Express) {
       }
       const list = Array.from(byId.values());
       const env = cacheManager.set('modules', 'all_modules', list, 120);
-      const modulesOut = isAdminCaller
-        ? list
-        : list.map((m) => ({ ...m, config: redactModuleConfigSecrets(m.config, false) }));
-      res.setHeader('ETag', isAdminCaller ? env.etag : `${env.etag}-r`);
+      res.setHeader('ETag', env.etag);
       res.setHeader('X-SAVIO-Cache', 'MISS');
-      res.json({ success: true, modules: modulesOut });
+      res.json({ success: true, modules: list });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err, 'Impossible de lister les modules.') });
     }
@@ -425,7 +417,8 @@ export function registerModulesAndProjectRoutes(app: Express) {
     }
   );
 
-  app.get('/api/v1/hooks/:hookName', (req: Request, res: Response) => {
+  app.get('/api/v1/hooks/:hookName', requireDbAuthIfUsersExist, requireRole(['admin']), (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const hookName = String(req.params.hookName || '').trim();
       const activeIdsParam = String(req.query.activeIds || '').trim();
@@ -729,7 +722,8 @@ export function registerModulesAndProjectRoutes(app: Express) {
     }
   );
 
-  app.get('/api/v1/project/info', (_req: Request, res: Response) => {
+  app.get('/api/v1/project/info', requireDbAuthIfUsersExist, requireRole(['admin']), (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const manifestPath = safeResolveUnder(INSTALL_DIR, 'savio-manifest.json');
       const manifest = fs.existsSync(manifestPath)

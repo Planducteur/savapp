@@ -3898,8 +3898,11 @@ ${taxSummaryXml}
   }
 
   async syncModulesWithServer(): Promise<SAVModule[]> {
+    if (!this.authenticated || this.currentUser?.role !== 'admin') {
+      return this.modules;
+    }
     try {
-      const resp = await fetch('/api/v1/modules');
+      const resp = await httpClient.request('/api/v1/modules');
       const data = await resp.json();
       if (resp.ok && data.success && Array.isArray(data.modules)) {
         const localById = new Map<string, SAVModule>(this.modules.map((m) => [m.id, m]));
@@ -3959,9 +3962,13 @@ ${taxSummaryXml}
     );
     if (activeModules.length === 0) return [];
 
+    if (!this.authenticated || this.currentUser?.role !== 'admin') {
+      return [];
+    }
+
     try {
       const activeIds = activeModules.map((m) => m.id).join(',');
-      const resp = await fetch(`/api/v1/hooks/${encodeURIComponent(hookName)}?activeIds=${encodeURIComponent(activeIds)}`);
+      const resp = await httpClient.request(`/api/v1/hooks/${encodeURIComponent(hookName)}?activeIds=${encodeURIComponent(activeIds)}`);
       const data = await resp.json();
       if (resp.ok && data.success && Array.isArray(data.widgets)) {
         const widgetById = new Map<string, any>(data.widgets.map((w: any) => [w.moduleId, w]));
@@ -5152,13 +5159,14 @@ ${taxSummaryXml}
 
   async getDatabaseStatus(): Promise<{ connected: boolean; engine?: string; error?: string }> {
     try {
-      const resp = await httpClient.request('/api/v1/database/status');
+      const isAdmin = Boolean(this.authenticated && this.currentUser?.role === 'admin');
+      const resp = await httpClient.request(isAdmin ? '/api/v1/database/status' : '/api/v1/auth/session');
       if (!resp.ok) {
         return { connected: false, engine: this.dbConfig.engine };
       }
       const status = await httpClient.safeParseJson(resp);
       return {
-        connected: Boolean(status?.connected),
+        connected: Boolean(isAdmin ? status?.connected : status?.dbConnected),
         engine: status?.engine || this.dbConfig.engine,
         error: status?.error,
       };
@@ -5185,6 +5193,49 @@ ${taxSummaryXml}
     error?: string;
   }> {
     try {
+      const isAdmin = Boolean(this.authenticated && this.currentUser?.role === 'admin');
+      if (!isAdmin) {
+        const resp = await httpClient.request('/api/v1/auth/session');
+        if (!resp.ok) {
+          this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
+          this.installed = false;
+          this.setAuthenticated(false);
+          this.clearInMemoryBusinessState();
+          return { connected: false, hasUsers: false, installLocked: false, installLockInfo: null };
+        }
+        const session = await httpClient.safeParseJson(resp);
+        if (!session) {
+          this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
+          this.installed = false;
+          this.setAuthenticated(false);
+          this.clearInMemoryBusinessState();
+          return { connected: false, hasUsers: false, installLocked: false, installLockInfo: null };
+        }
+        if (session.csrfToken) {
+          httpClient.setCsrfToken(String(session.csrfToken));
+        }
+        const connected = Boolean(session.dbConnected);
+        const hasUsers = Boolean(session.hasUsers);
+        this.dbConfig = {
+          ...this.dbConfig,
+          isConnected: connected,
+          syncStatus: connected ? 'synced' : 'offline',
+        };
+        if (connected && hasUsers) {
+          this.installed = true;
+        } else {
+          this.installed = false;
+          this.setAuthenticated(false);
+          this.clearInMemoryBusinessState();
+        }
+        return {
+          connected,
+          hasUsers,
+          installLocked: false,
+          installLockInfo: null,
+        };
+      }
+
       const resp = await httpClient.request('/api/v1/database/status');
       if (!resp.ok) {
         this.dbConfig = { ...this.dbConfig, isConnected: false, syncStatus: 'offline' };
@@ -5241,11 +5292,17 @@ ${taxSummaryXml}
     }
   }
 
-  async unlockInstallLock(): Promise<boolean> {
+  private pendingInstallToken: string | null = null;
+
+  async unlockInstallLock(unlockToken?: string): Promise<boolean> {
     try {
+      const headers: Record<string, string> = {};
+      if (unlockToken && unlockToken.trim()) {
+        headers['X-Install-Token'] = unlockToken.trim();
+      }
       const resp = await httpClient.request('/api/v1/database/unlock-install', {
         method: 'POST',
-        skipAuth: true,
+        headers,
         body: JSON.stringify({}),
       });
       const data = await httpClient.safeParseJson(resp);
@@ -5337,6 +5394,10 @@ ${taxSummaryXml}
           code: data?.code || (resp.status === 401 ? 'AUTH_REQUIRED' : undefined),
           message: data.message || 'Connexion refusée par la base de données.',
         };
+      }
+
+      if (data.installToken) {
+        this.pendingInstallToken = String(data.installToken);
       }
 
       this.dbConfig = {
@@ -5802,13 +5863,20 @@ ${taxSummaryXml}
 
       const abortUncommittedInstall = async () => {
         try {
+          const headers: Record<string, string> = {};
+          if (this.pendingInstallToken) {
+            headers['X-Install-Token'] = this.pendingInstallToken;
+          }
           await httpClient.request('/api/v1/database/abort-install', {
             method: 'POST',
             skipAuth: true,
+            headers,
             body: JSON.stringify({}),
           });
         } catch {
           // non-fatal
+        } finally {
+          this.pendingInstallToken = null;
         }
       };
 

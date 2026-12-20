@@ -26,6 +26,15 @@ import {
   ED25519_KEY_SOURCE,
   writeProtectedFile,
 } from '../config/constants';
+import {
+  buildCspHeader,
+  COMMON_SECURITY_HEADERS,
+  CORS_ALLOW_HEADERS,
+  CORS_ALLOW_METHODS,
+  DEFAULT_ACCESS_TTL_MIN,
+  MAX_ACCESS_TTL_MIN,
+  MIN_ACCESS_TTL_MIN,
+} from '../config/securityPolicy';
 import { logger } from './Logger';
 
 export interface SessionPayload {
@@ -53,8 +62,10 @@ function getMaxPreviousVersions(): number {
 }
 
 export function getAccessTokenTtlSeconds(): number {
-  const mins = Number(process.env.SAVIO_ACCESS_TTL_MIN || 15);
-  const clamped = Number.isFinite(mins) ? Math.min(Math.max(mins, 5), 1440) : 15;
+  const mins = Number(process.env.SAVIO_ACCESS_TTL_MIN || DEFAULT_ACCESS_TTL_MIN);
+  const clamped = Number.isFinite(mins)
+    ? Math.min(Math.max(mins, MIN_ACCESS_TTL_MIN), MAX_ACCESS_TTL_MIN)
+    : DEFAULT_ACCESS_TTL_MIN;
   return clamped * 60;
 }
 
@@ -342,6 +353,14 @@ export function hashSecretToken(token: string): string {
   return crypto.createHash('sha256').update(String(token), 'utf8').digest('hex');
 }
 
+export function generateTrackingToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+export function hashTrackingToken(token: string): string {
+  return hashSecretToken(`savio-track-v1:${String(token).trim()}`);
+}
+
 export function isTrustProxyEnabled(req: Request): boolean {
   return Boolean(req.app?.get?.('trust proxy'));
 }
@@ -373,6 +392,46 @@ export function parseCookies(req: Request): Record<string, string> {
   return out;
 }
 
+function isAiStudioPreviewHost(): boolean {
+  const appUrl = (process.env.APP_URL || '').trim().toLowerCase();
+  return /^https:\/\/ais-(dev|pre)-/.test(appUrl);
+}
+
+export function isCrossSiteCookiesAllowed(isHttps: boolean): boolean {
+  if (!isHttps) return false;
+  if (process.env.SAVIO_STRICT_FRAME_SELF === 'true') return false;
+  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') return true;
+  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'false') return false;
+  // Default strict (SameSite=Lax) outside explicit allowlist or AI Studio preview iframe
+  return isAiStudioPreviewHost();
+}
+
+export function getFrameAncestorsPolicy(): { strictSelf: boolean; directive: string } {
+  if (process.env.SAVIO_STRICT_FRAME_SELF === 'true') {
+    return { strictSelf: true, directive: "frame-ancestors 'self'" };
+  }
+  const rawAllowlist = (process.env.SAVIO_FRAME_ANCESTORS || '').trim();
+  if (rawAllowlist) {
+    const origins = rawAllowlist
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter((s) => s === "'self'" || /^https:\/\/[a-z0-9.*-]+(?::\d+)?$/i.test(s));
+    if (origins.length > 0) {
+      const normalized = origins.includes("'self'") ? origins : ["'self'", ...origins];
+      const strictSelf = normalized.length === 1 && normalized[0] === "'self'";
+      return { strictSelf, directive: `frame-ancestors ${normalized.join(' ')}` };
+    }
+  }
+  if (isAiStudioPreviewHost()) {
+    return {
+      strictSelf: false,
+      directive:
+        "frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com",
+    };
+  }
+  return { strictSelf: true, directive: "frame-ancestors 'self'" };
+}
+
 export function setAuthCookies(
   req: Request,
   res: Response,
@@ -382,7 +441,7 @@ export function setAuthCookies(
   const accessTtlMs = (opts.accessTtlSec ?? getAccessTokenTtlSeconds()) * 1000;
   const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
 
-  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES !== 'false' && isHttps;
+  const crossSite = isCrossSiteCookiesAllowed(isHttps);
   res.cookie('savio_access', opts.accessToken, {
     httpOnly: true,
     secure: isHttps,
@@ -406,7 +465,7 @@ export function setAuthCookies(
 
 export function clearAuthCookies(req: Request, res: Response): void {
   const isHttps = isRequestHttps(req);
-  const crossSite = process.env.SAVIO_CROSS_SITE_COOKIES !== 'false' && isHttps;
+  const crossSite = isCrossSiteCookiesAllowed(isHttps);
   const baseOpts = {
     httpOnly: true,
     secure: isHttps,
@@ -1088,11 +1147,12 @@ export async function resolveCsrfSubject(req: Request, res?: Response): Promise<
   const newSid = crypto.randomBytes(16).toString('hex');
   if (res) {
     const isHttps = isRequestHttps(req);
+    const crossSite = isCrossSiteCookiesAllowed(isHttps);
     res.cookie('savio_csrf_sid', newSid, {
       httpOnly: true,
-      sameSite: isHttps ? 'none' : 'lax',
+      sameSite: crossSite ? 'none' : 'lax',
       secure: isHttps,
-      partitioned: isHttps,
+      ...(crossSite ? { partitioned: true } : {}),
       path: '/',
       maxAge: 24 * 60 * 60 * 1000,
     } as any);
@@ -1442,28 +1502,16 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       return;
     }
 
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-    res.setHeader('X-XSS-Protection', '0');
-    res.setHeader('X-SAVIO-NF525-Compliance', 'STRICT-ENFORCED');
+    for (const [k, v] of Object.entries(COMMON_SECURITY_HEADERS)) {
+      res.setHeader(k, v);
+    }
 
-    const strictFrameSelf = process.env.SAVIO_STRICT_FRAME_SELF === 'true';
-    const frameAncestors = strictFrameSelf
-      ? "frame-ancestors 'self'"
-      : "frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com https://*.googleusercontent.com";
-    if (strictFrameSelf) {
+    const { strictSelf, directive: frameAncestors } = getFrameAncestorsPolicy();
+    if (strictSelf) {
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     }
 
-    const csp = isProduction
-      ? `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`
-      : `default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' ws: wss: https://recherche-entreprises.api.gouv.fr; ${frameAncestors};`;
-
-    res.setHeader('Content-Security-Policy', csp);
+    res.setHeader('Content-Security-Policy', buildCspHeader({ isProduction, frameAncestors }));
 
     if (isHttps) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
@@ -1473,8 +1521,63 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
   };
 }
 
+export function strictCorsMiddleware() {
+  const allowedOrigins = new Set(
+    (process.env.SAVIO_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return (req: Request, res: Response, next: NextFunction) => {
+    const rawOrigin = String(req.headers.origin || '').trim();
+    if (!rawOrigin) {
+      next();
+      return;
+    }
+
+    let originHost = '';
+    try {
+      originHost = new URL(rawOrigin).host.toLowerCase();
+    } catch {
+      res.status(403).json({ success: false, code: 'CORS_FORBIDDEN', message: 'Origine invalide.' });
+      return;
+    }
+
+    const reqHost = getRequestHost(req);
+    const isSameOrigin = Boolean(reqHost && originHost === reqHost);
+    const isExplicitlyAllowed = allowedOrigins.has(rawOrigin.toLowerCase());
+
+    if (isSameOrigin || isExplicitlyAllowed) {
+      res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', CORS_ALLOW_METHODS);
+      res.setHeader('Access-Control-Allow-Headers', CORS_ALLOW_HEADERS);
+      if (req.method.toUpperCase() === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+      return;
+    }
+
+    // Deny cross-origin by default
+    if (req.method.toUpperCase() === 'OPTIONS' || req.path.startsWith('/api')) {
+      logger.security('WARN', 'CORS_ORIGIN_DENIED', `Origine cross-origin refusée : ${rawOrigin} sur ${req.method} ${req.path}`, {
+        ip: extractClientIp(req),
+        status: 'blocked',
+      });
+    }
+    if (req.method.toUpperCase() === 'OPTIONS') {
+      res.status(403).json({ success: false, code: 'CORS_FORBIDDEN', message: 'Origine cross-origin non autorisée.' });
+      return;
+    }
+    next();
+  };
+}
+
 export function publicErrorMessage(err: any, fallback = 'Erreur interne du serveur.'): string {
-  const debug = process.env.SAVIO_DEBUG === 'true' || process.env.NODE_ENV !== 'production';
+  const debug = process.env.SAVIO_DEBUG === 'true';
   if (debug && typeof err?.message === 'string' && err.message.trim()) {
     return err.message;
   }
@@ -1482,7 +1585,7 @@ export function publicErrorMessage(err: any, fallback = 'Erreur interne du serve
 }
 
 export function shouldExposeJsonAccessToken(): boolean {
-  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN !== 'false';
+  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true';
 }
 
 export function apiCompressionMiddleware(req: Request, res: Response, next: NextFunction) {

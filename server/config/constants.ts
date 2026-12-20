@@ -47,6 +47,7 @@ export const SECRET_FILENAMES = new Set([
   'secrets-keyring.json',
   'oidc-sso.json',
   'savapp-sync.json',
+  'install-unlock.token',
 ]);
 
 export const ALLOWED_MODULE_CATEGORIES = new Set([

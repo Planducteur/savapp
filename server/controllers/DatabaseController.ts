@@ -5,8 +5,9 @@
 
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { Express, Request, Response } from 'express';
-import { ENV_FILE_PATH, ROOT_DIR, validatePrefix } from '../config/constants';
+import { CONFIG_DIR, ENV_FILE_PATH, ROOT_DIR, validatePrefix } from '../config/constants';
 import {
   AuthenticatedActor,
   canActorAccessTicket,
@@ -48,6 +49,7 @@ import {
 import { cacheManager } from '../classes/CacheManager';
 import { logger } from '../classes/Logger';
 import {
+  createRateLimiter,
   extractAccessTokenFromRequest,
   extractClientIp,
   hasInstallLockFile,
@@ -59,6 +61,82 @@ import {
   verifyAuthToken,
   writeInstallLock,
 } from '../classes/SecurityGuard';
+
+const installActionRateLimiter = createRateLimiter({
+  name: 'install_actions',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 10,
+  blockDurationMs: 15 * 60 * 1000,
+});
+
+const INSTALL_UNLOCK_TOKEN_PATH = path.resolve(CONFIG_DIR, 'install-unlock.token');
+let pendingBootstrapTokenHash: string | null = null;
+let pendingBootstrapTokenExpiresAt = 0;
+
+function sha256Hex(val: string): string {
+  return crypto.createHash('sha256').update(val, 'utf8').digest('hex');
+}
+
+function timingSafeHexEqual(aHex: string, bHex: string): boolean {
+  const a = Buffer.from(aHex, 'hex');
+  const b = Buffer.from(bHex, 'hex');
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function issueBootstrapInstallToken(): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  pendingBootstrapTokenHash = sha256Hex(token);
+  pendingBootstrapTokenExpiresAt = Date.now() + 30 * 60 * 1000;
+  return token;
+}
+
+function clearBootstrapInstallToken(): void {
+  pendingBootstrapTokenHash = null;
+  pendingBootstrapTokenExpiresAt = 0;
+}
+
+function extractInstallToken(req: Request): string {
+  const hdr = req.headers['x-install-token'];
+  if (typeof hdr === 'string' && hdr.trim()) return hdr.trim();
+  if (typeof req.body?.installToken === 'string' && req.body.installToken.trim()) {
+    return req.body.installToken.trim();
+  }
+  return '';
+}
+
+function consumeBootstrapInstallToken(provided: string): boolean {
+  if (!provided || !pendingBootstrapTokenHash || Date.now() > pendingBootstrapTokenExpiresAt) {
+    return false;
+  }
+  if (timingSafeHexEqual(sha256Hex(provided), pendingBootstrapTokenHash)) {
+    clearBootstrapInstallToken();
+    return true;
+  }
+  return false;
+}
+
+function consumeOneShotUnlockToken(provided: string): boolean {
+  if (!provided) return false;
+  const providedHash = sha256Hex(provided);
+  // Check server-side one-shot file in /config/install-unlock.token (0600, deleted after use)
+  try {
+    if (fs.existsSync(INSTALL_UNLOCK_TOKEN_PATH)) {
+      const fileToken = fs.readFileSync(INSTALL_UNLOCK_TOKEN_PATH, 'utf8').trim();
+      if (fileToken && fileToken.length >= 24 && timingSafeHexEqual(providedHash, sha256Hex(fileToken))) {
+        fs.unlinkSync(INSTALL_UNLOCK_TOKEN_PATH);
+        return true;
+      }
+    }
+  } catch {
+    // ignore read error
+  }
+  // Optional env-provided break-glass token (for initial recovery)
+  const envToken = (process.env.SAVIO_INSTALL_UNLOCK_TOKEN || '').trim();
+  if (envToken && envToken.length >= 24 && timingSafeHexEqual(providedHash, sha256Hex(envToken))) {
+    return true;
+  }
+  return false;
+}
 
 function blockIfInstallLocked(req: Request, res: Response): boolean {
   const sessionUser = (req as any).sessionUser;
@@ -78,101 +156,101 @@ function blockIfInstallLocked(req: Request, res: Response): boolean {
 }
 
 export function registerDatabaseRoutes(app: Express) {
-  app.get('/api/v1/database/status', async (req: Request, res: Response) => {
-    const token = extractAccessTokenFromRequest(req);
-    const caller = token ? await verifyAuthToken(token) : null;
-    const isAdminCaller = Boolean(caller && caller.role === 'admin');
+  app.get(
+    '/api/v1/database/status',
+    requireAuthIfDbUsersExistOptional,
+    requireRole(['admin']),
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+      const isAdminCaller = Boolean(actor && actor.role === 'admin');
 
-    if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
-      const lockPresent = hasInstallLockFile();
-      const lockInfo = lockPresent ? readInstallLockInfo() : null;
-      if (!isAdminCaller) {
-        res.json({
-          connected: false,
-          configured: Boolean(currentDbConfig.host && currentDbConfig.database && currentDbConfig.user),
-          hasUsers: false,
-          installLocked: lockPresent,
-          installLockInfo: lockInfo
-            ? {
-                lockedAt: lockInfo.lockedAt,
-                dbEngine: lockInfo.dbEngine,
-                dbHost: lockInfo.dbHost,
-                dbPort: lockInfo.dbPort,
-                dbName: lockInfo.dbName,
-                dbPrefix: lockInfo.dbPrefix,
-              }
-            : null,
-        });
+      if (!ensureEnvFileStillExists() || !currentDbConfig.connected) {
+        if (!isAdminCaller) {
+          res.json({
+            connected: false,
+            configured: false,
+            hasUsers: false,
+            installLocked: false,
+            installLockInfo: null,
+          });
+          return;
+        }
+        const lockPresent = hasInstallLockFile();
+        const lockInfo = lockPresent ? readInstallLockInfo() : null;
+        res.json(
+          sanitizePublicDbStatus(currentDbConfig, {
+            installLocked: lockPresent,
+            installLockInfo: lockInfo,
+          })
+        );
         return;
       }
-      res.json(
-        sanitizePublicDbStatus(currentDbConfig, {
-          installLocked: lockPresent,
-          installLockInfo: lockInfo,
-        })
-      );
-      return;
-    }
 
-    let db: DbAdapter | null = null;
-    try {
-      const start = Date.now();
-      db = await openConnection(currentDbConfig);
-      await db.query('SELECT 1');
-      const latencyMs = Date.now() - start;
-      const tableCounts = await getDbTableCounts(db, currentDbConfig.prefix);
-      const hasUsers = (tableCounts.users || 0) > 0;
-      if (hasUsers && !hasInstallLockFile()) {
-        writeInstallLock({
-          dbEngine: currentDbConfig.engine,
-          dbHost: currentDbConfig.host,
-          dbPort: currentDbConfig.port,
-          dbName: currentDbConfig.database,
-          dbPrefix: currentDbConfig.prefix,
-          lockedBy: 'status-verify',
-        });
-      }
-      const statusPayload: Record<string, any> = sanitizePublicDbStatus(currentDbConfig, {
-        latencyMs,
-        tableCounts,
-        hasUsers,
-        installLocked: hasInstallLockFile(),
-      });
-      if (!isAdminCaller) {
-        res.json({
-          connected: Boolean(statusPayload.connected),
-          configured: Boolean(statusPayload.configured),
-          hasUsers: Boolean(statusPayload.hasUsers),
-          installLocked: Boolean(statusPayload.installLocked),
-        });
-        return;
-      }
-      res.json(statusPayload);
-    } catch (err: any) {
-      currentDbConfig.connected = false;
-      if (!isAdminCaller) {
-        res.json({
-          connected: false,
-          configured: Boolean(currentDbConfig.host && currentDbConfig.database && currentDbConfig.user),
-          hasUsers: false,
-        });
-        return;
-      }
-      res.json(
-        sanitizePublicDbStatus(currentDbConfig, {
-          error: formatDbDiagnostic(err, currentDbConfig),
-        })
-      );
-    } finally {
-      if (db) {
-        try {
-          await db.end();
-        } catch {
-          // ignore
+      let db: DbAdapter | null = null;
+      try {
+        const start = Date.now();
+        db = await openConnection(currentDbConfig);
+        await db.query('SELECT 1');
+        const latencyMs = Date.now() - start;
+        const tableCounts = await getDbTableCounts(db, currentDbConfig.prefix);
+        const hasUsers = (tableCounts.users || 0) > 0;
+        if (hasUsers && !hasInstallLockFile()) {
+          writeInstallLock({
+            dbEngine: currentDbConfig.engine,
+            dbHost: currentDbConfig.host,
+            dbPort: currentDbConfig.port,
+            dbName: currentDbConfig.database,
+            dbPrefix: currentDbConfig.prefix,
+            lockedBy: 'status-verify',
+          });
+        }
+        if (!isAdminCaller) {
+          res.json({
+            connected: true,
+            configured: false,
+            hasUsers,
+            installLocked: false,
+            installLockInfo: null,
+          });
+          return;
+        }
+        res.json(
+          sanitizePublicDbStatus(currentDbConfig, {
+            latencyMs,
+            tableCounts,
+            hasUsers,
+            installLocked: hasInstallLockFile(),
+          })
+        );
+      } catch (err: any) {
+        currentDbConfig.connected = false;
+        if (!isAdminCaller) {
+          res.json({
+            connected: false,
+            configured: false,
+            hasUsers: false,
+            installLocked: false,
+            installLockInfo: null,
+          });
+          return;
+        }
+        res.json(
+          sanitizePublicDbStatus(currentDbConfig, {
+            error: formatDbDiagnostic(err, currentDbConfig),
+          })
+        );
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
         }
       }
     }
-  });
+  );
 
   app.post(
     '/api/v1/database/test-connection',
@@ -232,9 +310,12 @@ export function registerDatabaseRoutes(app: Express) {
       });
       const shouldDeferEnv =
         Boolean(req.body?.deferEnvPersist) && !fs.existsSync(ENV_FILE_PATH) && !isInstallLocked();
+      let installToken: string | undefined;
       if (shouldDeferEnv) {
         setPendingInstallEnvCommit(true);
+        installToken = issueBootstrapInstallToken();
       } else {
+        clearBootstrapInstallToken();
         persistDbConfigToEnvFile(currentDbConfig);
       }
 
@@ -257,6 +338,7 @@ export function registerDatabaseRoutes(app: Express) {
         tableCounts,
         hasUsers: (tableCounts.users || 0) > 0,
         initializedTables,
+        ...(installToken ? { installToken } : {}),
         status: sanitizePublicDbStatus(currentDbConfig, { latencyMs, tableCounts }),
         message: `Connecté à la base réelle '${currentDbConfig.database}' (${db.engine === 'postgresql' ? 'Supabase / PostgreSQL' : 'MySQL'})`,
       });
@@ -317,6 +399,7 @@ export function registerDatabaseRoutes(app: Express) {
         res.status(400).json({ success: false, message: 'Aucune connexion SQL active à enregistrer.' });
         return;
       }
+      clearBootstrapInstallToken();
       persistDbConfigToEnvFile(currentDbConfig);
       writeInstallLock({
         dbEngine: currentDbConfig.engine,
@@ -331,25 +414,85 @@ export function registerDatabaseRoutes(app: Express) {
     }
   );
 
-  app.post('/api/v1/database/unlock-install', requireCsrfToken, (_req: Request, res: Response) => {
-    if (fs.existsSync(ENV_FILE_PATH) && currentDbConfig.connected) {
-      res.status(403).json({
-        success: false,
-        message: 'Déverrouillage refusé : une base connectée existe déjà. Utilisez la console Système.',
+  app.post(
+    '/api/v1/database/unlock-install',
+    installActionRateLimiter,
+    (req: Request, res: Response, next) => {
+      if (currentDbConfig.connected) {
+        return requireAuthIfDbUsersExistOptional(req, res, next);
+      }
+      next();
+    },
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      const ip = extractClientIp(req);
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+      const isAdmin = Boolean(actor && actor.role === 'admin');
+      const instanceConfigured = fs.existsSync(ENV_FILE_PATH) || currentDbConfig.connected || isInstallLocked();
+
+      if (!isAdmin) {
+        const providedToken = extractInstallToken(req);
+        const tokenValid =
+          consumeOneShotUnlockToken(providedToken) ||
+          (!instanceConfigured && consumeBootstrapInstallToken(providedToken));
+        if (!tokenValid) {
+          logger.security('SECURITY', 'INSTALL_UNLOCK_DENIED', 'Tentative non autorisée de déverrouillage d’installation refusée.', {
+            actorId: actor?.sub,
+            actorRole: actor?.role,
+            ip,
+            status: 'blocked',
+          });
+          res.status(actor ? 403 : 401).json({
+            success: false,
+            code: 'INSTALL_UNLOCK_UNAUTHORIZED',
+            message: 'Authentification administrateur ou jeton one-shot de déverrouillage requis.',
+          });
+          return;
+        }
+        if (fs.existsSync(ENV_FILE_PATH) && currentDbConfig.connected) {
+          logger.security('SECURITY', 'INSTALL_UNLOCK_DENIED', 'Déverrouillage refusé : base active connectée sans session admin.', {
+            ip,
+            status: 'blocked',
+          });
+          res.status(403).json({
+            success: false,
+            message: 'Déverrouillage refusé : une base connectée existe déjà. Utilisez la console Système.',
+          });
+          return;
+        }
+      }
+
+      removeInstallLock();
+      clearBootstrapInstallToken();
+      cacheManager.invalidateNamespace('architecture');
+      logger.security('WARN', 'INSTALL_UNLOCKED', 'Verrou /install/install.lock supprimé.', {
+        actorId: actor?.sub,
+        actorRole: actor?.role || (instanceConfigured ? 'unlock_token' : 'bootstrap'),
+        ip,
+        status: 'ok',
       });
-      return;
+      res.json({ success: true, message: 'Verrou /install/install.lock supprimé pour nouvelle installation.' });
     }
-    removeInstallLock();
-    cacheManager.invalidateNamespace('architecture');
-    res.json({ success: true, message: 'Verrou /install/install.lock supprimé pour nouvelle installation.' });
-  });
+  );
 
   app.post(
     '/api/v1/database/abort-install',
+    installActionRateLimiter,
+    requireAuthIfDbUsersExistOptional,
     requireCsrfToken,
-    (_req: Request, res: Response) => {
-      // Only allowed before .env is persisted and before install.lock exists
-      if (fs.existsSync(ENV_FILE_PATH) || isInstallLocked()) {
+    (req: Request, res: Response) => {
+      const ip = extractClientIp(req);
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+      const isAdmin = Boolean(actor && actor.role === 'admin');
+
+      // Only allowed before .env is persisted and before install.lock exists (unless authenticated admin)
+      if ((fs.existsSync(ENV_FILE_PATH) || isInstallLocked()) && !isAdmin) {
+        logger.security('SECURITY', 'INSTALL_ABORT_DENIED', 'Réinitialisation d’installation refusée : configuration déjà active.', {
+          actorId: actor?.sub,
+          actorRole: actor?.role,
+          ip,
+          status: 'blocked',
+        });
         res.status(403).json({
           success: false,
           code: 'INSTALL_ALREADY_COMMITTED',
@@ -357,7 +500,26 @@ export function registerDatabaseRoutes(app: Express) {
         });
         return;
       }
+
+      const providedToken = extractInstallToken(req);
+      const validOneShot = consumeBootstrapInstallToken(providedToken) || consumeOneShotUnlockToken(providedToken);
+      if (!isAdmin && !validOneShot) {
+        logger.security('SECURITY', 'INSTALL_ABORT_DENIED', 'Tentative d’abandon d’installation sans jeton one-shot valide.', {
+          actorId: actor?.sub,
+          actorRole: actor?.role,
+          ip,
+          status: 'blocked',
+        });
+        res.status(403).json({
+          success: false,
+          code: 'INSTALL_TOKEN_REQUIRED',
+          message: 'Jeton d’installation one-shot ou droits administrateur requis.',
+        });
+        return;
+      }
+
       setPendingInstallEnvCommit(false);
+      clearBootstrapInstallToken();
       setCurrentDbConfig({
         engine: 'postgresql',
         host: '',
@@ -371,6 +533,12 @@ export function registerDatabaseRoutes(app: Express) {
         connected: false,
       });
       cacheManager.invalidateNamespace('sql_status');
+      logger.security('WARN', 'INSTALL_ABORTED', 'Session d’installation non validée annulée.', {
+        actorId: actor?.sub,
+        actorRole: actor?.role || 'bootstrap_token',
+        ip,
+        status: 'ok',
+      });
       res.json({ success: true });
     }
   );

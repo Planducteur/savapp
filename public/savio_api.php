@@ -16,9 +16,17 @@ if (file_exists($apiCore)) {
     exit;
 }
 
-// Mode autonome si savio_api.php est déposé seul dans www/ ou public_html/
+// Mode autonome désactivé par défaut en production (opt-in explicite requis)
+if (getenv('SAVIO_ENABLE_STANDALONE_BRIDGE') !== 'true') {
+    http_response_code(403);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['success' => false, 'error' => 'Passerelle autonome désactivée.']);
+    exit;
+}
+
 header('Content-Type: application/json; charset=UTF-8');
 header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
 header("Content-Security-Policy: frame-ancestors 'self'");
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
@@ -167,15 +175,7 @@ try {
     switch ($action) {
         case 'health':
             standaloneRateLimit($rootDir, 'standalone_health', 60, 60);
-            echo json_encode([
-                'status' => 'ok',
-                'service' => 'SAV.IO PHP API Bridge Standalone',
-                'php_version' => PHP_VERSION,
-                'zip_archive_enabled' => class_exists('ZipArchive'),
-                'unpack_dir' => is_dir($unpackModulesDir),
-                'modules_dir' => is_dir($modulesDir),
-                'time' => date('c'),
-            ]);
+            echo json_encode(['status' => 'ok']);
             break;
 
         case 'test':

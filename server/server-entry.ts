@@ -9,7 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import { ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
 import { autoConnectFromEnv } from './classes/DatabaseManager';
-import { apiCompressionMiddleware, publicErrorMessage, securityHeadersAndPathGuard } from './classes/SecurityGuard';
+import { apiCompressionMiddleware, publicErrorMessage, securityHeadersAndPathGuard, strictCorsMiddleware } from './classes/SecurityGuard';
 import { logger } from './classes/Logger';
 import { registerPublicRoutes } from './controllers/PublicController';
 import { registerDatabaseRoutes } from './controllers/DatabaseController';
@@ -57,6 +57,15 @@ export async function startServer() {
     })
   );
   app.use(securityHeadersAndPathGuard(isProduction));
+  app.use(strictCorsMiddleware());
+  app.use('/api/v1/public/track', (req: Request, res: Response, next) => {
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (contentLength > 512 * 1024) {
+      res.status(413).json({ success: false, message: 'Payload trop volumineux.' });
+      return;
+    }
+    next();
+  });
   app.use('/api', apiCompressionMiddleware);
 
   // Register modular PrestaShop-style controllers

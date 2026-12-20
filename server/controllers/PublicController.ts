@@ -3,14 +3,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import crypto from 'crypto';
 import { Express, Request, Response } from 'express';
 import { validatePrefix } from '../config/constants';
-import { currentDbConfig, DbAdapter, decryptTicketClientJson, formatDbDiagnostic, openConnection, qId } from '../classes/DatabaseManager';
+import {
+  currentDbConfig,
+  DbAdapter,
+  decryptTicketClientJson,
+  formatDbDiagnostic,
+  openConnection,
+  qId,
+  requireDbAuthIfUsersExist,
+  requireRole,
+} from '../classes/DatabaseManager';
 import { safeJsonParse } from '../classes/ZipUtils';
 import { cacheManager } from '../classes/CacheManager';
 import {
   createRateLimiter,
   extractClientIp,
+  generateTrackingToken,
+  hashTrackingToken,
+  requireCsrfToken,
   safeFetchOutbound,
   sanitizeInlineSvgDataUrl,
   verifyWebhookHmacSha512AntiReplay,
@@ -23,6 +36,81 @@ const publicLimiter = createRateLimiter({
   maxRequests: 60,
   blockDurationMs: 2 * 60 * 1000,
 });
+
+const trackingLimiter = createRateLimiter({
+  name: 'public_track',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 15,
+  blockDurationMs: 15 * 60 * 1000,
+});
+
+const signDevisLimiter = createRateLimiter({
+  name: 'public_sign_devis',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 5,
+  blockDurationMs: 30 * 60 * 1000,
+});
+
+const trackMissBuckets = new Map<string, { misses: number; resetAt: number }>();
+
+async function applyProgressiveTrackMissDelay(ip: string): Promise<void> {
+  const now = Date.now();
+  const entry = trackMissBuckets.get(ip);
+  const misses = entry && entry.resetAt > now ? entry.misses + 1 : 1;
+  trackMissBuckets.set(ip, { misses, resetAt: now + 10 * 60 * 1000 });
+  if (trackMissBuckets.size > 2000) {
+    for (const [k, v] of trackMissBuckets.entries()) {
+      if (v.resetAt <= now) trackMissBuckets.delete(k);
+    }
+  }
+  if (misses >= 3) {
+    const delayMs = Math.min(2500, (misses - 2) * 350);
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+}
+
+function timingSafeTextEqual(aStr: string, bStr: string): boolean {
+  const a = Buffer.from(aStr, 'utf8');
+  const b = Buffer.from(bStr, 'utf8');
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function extractTrackingTokenFromRequest(req: Request): string {
+  const hdr = req.headers['x-tracking-token'];
+  if (typeof hdr === 'string' && hdr.trim()) return hdr.trim();
+  const q = req.query?.t;
+  if (typeof q === 'string' && q.trim()) return q.trim();
+  if (typeof req.body?.trackingToken === 'string' && req.body.trackingToken.trim()) {
+    return req.body.trackingToken.trim();
+  }
+  return '';
+}
+
+function isTrackingTokenValid(req: Request, ticketRow: any, devisData: any): boolean {
+  const storedHash = String(ticketRow?.tracking_token_hash || devisData?.trackingTokenHash || '').trim();
+  const providedToken = extractTrackingTokenFromRequest(req);
+  const requireToken = process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'true' || Boolean(storedHash);
+  if (!requireToken) return true;
+  if (!providedToken || providedToken.length < 22) return false;
+  if (storedHash) {
+    return timingSafeTextEqual(hashTrackingToken(providedToken), storedHash);
+  }
+  // When SAVIO_TRACK_REQUIRE_TOKEN=true and no per-ticket token hash exists yet, deny access.
+  // Never derive a secret from the business ticket code alone.
+  return false;
+}
+
+function sanitizePublicDevis(devisData: any, ticketCode: string, createdAt: string) {
+  if (!devisData) return null;
+  return {
+    devisNumber: devisData.devisNumber || `DEV-${String(ticketCode).replace('SAV-', '')}`,
+    issuedAt: devisData.issuedAt || createdAt || new Date().toISOString(),
+    validUntil: devisData.validUntil || '',
+    status: devisData.status || 'pending_signature',
+    signedAt: devisData.signedAt || null,
+    clientSignatureSvg: devisData.clientSignatureSvg || null,
+  };
+}
 
 const LEGAL_FORM_MAP: Record<string, string> = {
   '1000': 'Entrepreneur individuel / Auto-entrepreneur',
@@ -74,23 +162,13 @@ const computeFrTvaIntracom = (siren: string): string => {
 
 export function registerPublicRoutes(app: Express) {
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'healthy',
-      service: 'SAV.IO Core API (PrestaShop Modular Architecture)',
-      version: '2.7.0',
-      engine: currentDbConfig.engine,
-      dbConnected: currentDbConfig.connected,
-      timestamp: new Date().toISOString(),
-    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'ok' });
   });
 
   app.get('/api/v1/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'ok',
-      engine: currentDbConfig.engine,
-      dbConnected: currentDbConfig.connected,
-      serverTime: new Date().toISOString(),
-    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'ok' });
   });
 
   const companySearchInFlight = new Map<
@@ -439,10 +517,12 @@ export function registerPublicRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/public/track/:code', publicLimiter, async (req: Request, res: Response) => {
+  app.get('/api/v1/public/track/:code', trackingLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ip = extractClientIp(req);
     const rawCode = String(req.params.code || '').trim();
-    if (!rawCode) {
-      res.status(400).json({ success: false, message: 'Numéro de dossier requis.' });
+    if (!rawCode || rawCode.length < 4 || rawCode.length > 96) {
+      res.status(400).json({ success: false, message: 'Référence de dossier invalide.' });
       return;
     }
     if (!currentDbConfig.connected) {
@@ -451,19 +531,6 @@ export function registerPublicRoutes(app: Express) {
         code: 'NO_DB',
         message: 'Base de données non connectée sur le serveur.',
       });
-      return;
-    }
-
-    const cacheKey = `track:${rawCode.toLowerCase()}`;
-    const cached = cacheManager.get<any>('tracking', cacheKey);
-    if (cached) {
-      res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
-      if (req.headers['if-none-match'] === cached.etag) {
-        res.status(304).end();
-        return;
-      }
-      res.json(cached.payload);
       return;
     }
 
@@ -479,16 +546,32 @@ export function registerPublicRoutes(app: Express) {
       const rows = await db.query(ticketSql, [rawCode]);
       const t = rows[0];
       if (!t) {
+        await applyProgressiveTrackMissDelay(ip);
+        logger.security('WARN', 'PUBLIC_TRACK_MISS', 'Recherche publique de dossier infructueuse.', { ip, status: 'blocked' });
         res.status(404).json({
           success: false,
-          message: `Aucun dossier trouvé pour la référence « ${rawCode} ».`,
+          message: 'Dossier introuvable.',
+        });
+        return;
+      }
+
+      const devisData = safeJsonParse<any>(t.devis_json, null);
+      if (!isTrackingTokenValid(req, t, devisData)) {
+        await applyProgressiveTrackMissDelay(ip);
+        logger.security('WARN', 'PUBLIC_TRACK_TOKEN_DENIED', 'Accès au suivi public refusé (jeton de suivi manquant ou invalide).', {
+          ip,
+          status: 'blocked',
+        });
+        res.status(403).json({
+          success: false,
+          code: 'TRACKING_TOKEN_REQUIRED',
+          message: 'Jeton de suivi valide requis.',
         });
         return;
       }
 
       const clientData = decryptTicketClientJson(t.client_json, {});
       const deviceData = safeJsonParse<any>(t.device_json, {});
-      const devisData = safeJsonParse<any>(t.devis_json, null);
       const notes = safeJsonParse<any[]>(t.diagnostic_notes_json, []);
       const history = safeJsonParse<any[]>(t.history_json, []);
 
@@ -511,10 +594,9 @@ export function registerPublicRoutes(app: Express) {
       };
 
       const clientDisplay = clientData.company
-        ? String(clientData.company)
+        ? maskName(String(clientData.company))
         : [
-            clientData.civility || '',
-            clientData.firstName ? String(clientData.firstName).trim() : '',
+            clientData.firstName ? maskName(String(clientData.firstName)) : '',
             clientData.lastName ? maskName(String(clientData.lastName)) : '',
           ]
             .filter(Boolean)
@@ -538,10 +620,9 @@ export function registerPublicRoutes(app: Express) {
       const publicNotes = notes
         .filter((n) => !n?.internalOnly && !String(n?.note || '').startsWith('[NOTE TECHNIQUE INTERNE]'))
         .map((n) => ({
-          id: n.id,
           timestamp: n.timestamp,
-          author: n.author,
-          note: n.note,
+          author: 'Atelier',
+          note: String(n.note || '').slice(0, 600),
         }));
 
       const payload = {
@@ -558,8 +639,7 @@ export function registerPublicRoutes(app: Express) {
             brand: deviceData.brand || '',
             model: deviceData.model || '',
           },
-          reportedProblem: t.reported_problem || '',
-          intakeFee: Number(t.intake_fee || 0),
+          reportedProblem: String(t.reported_problem || '').slice(0, 400),
           totalHT: Number(t.total_ht || 0),
           totalTVA: Number(t.total_tva || 0),
           totalTTC: Number(t.total_ttc || 0),
@@ -568,29 +648,17 @@ export function registerPublicRoutes(app: Express) {
           allocatedParts,
           laborItems,
           devisStatus: devisData?.status || null,
-          devis: devisData
-            ? {
-                devisNumber: devisData.devisNumber || `DEV-${String(t.code).replace('SAV-', '')}`,
-                issuedAt: devisData.issuedAt || t.created_at || new Date().toISOString(),
-                validUntil: devisData.validUntil || '',
-                status: devisData.status || 'pending_signature',
-                signedAt: devisData.signedAt || null,
-                clientSignatureSvg: devisData.clientSignatureSvg || null,
-              }
-            : null,
+          devis: sanitizePublicDevis(devisData, t.code, t.created_at),
           publicNotes,
           history: history.map((h) => ({
             timestamp: h.timestamp,
             action: h.action,
-            details: h.details || '',
           })),
         },
         shop: shopData
           ? {
               name: shopData.name || 'Atelier SAV',
               phone: shopData.phone || '',
-              email: shopData.email || '',
-              address: shopData.address || '',
               postalCode: shopData.postalCode || '',
               city: shopData.city || '',
               logoUrl: shopData.logoUrl || '',
@@ -599,9 +667,6 @@ export function registerPublicRoutes(app: Express) {
           : null,
       };
 
-      const env = cacheManager.set('tracking', cacheKey, payload, 30);
-      res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
       logger.sql('ERROR', 'PUBLIC_TRACK_ERROR', formatDbDiagnostic(err, currentDbConfig));
@@ -620,12 +685,14 @@ export function registerPublicRoutes(app: Express) {
     }
   });
 
-  app.post('/api/v1/public/track/:code/sign-devis', publicLimiter, async (req: Request, res: Response) => {
+  app.post('/api/v1/public/track/:code/sign-devis', signDevisLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ip = extractClientIp(req);
     const rawCode = String(req.params.code || '').trim();
     const signatureSvg = typeof req.body?.signatureSvg === 'string' ? req.body.signatureSvg.trim() : '';
 
-    if (!rawCode) {
-      res.status(400).json({ success: false, message: 'Numéro de dossier requis.' });
+    if (!rawCode || rawCode.length < 4 || rawCode.length > 96) {
+      res.status(400).json({ success: false, message: 'Référence de dossier invalide.' });
       return;
     }
 
@@ -641,8 +708,8 @@ export function registerPublicRoutes(app: Express) {
 
     const svgSecurity = sanitizeInlineSvgDataUrl(signatureSvg);
     if (!svgSecurity.safe) {
-      logger.security('SECURITY', 'SVG_XSS_BLOCKED', `Signature SVG suspecte bloquée sur ${rawCode}`, {
-        ip: extractClientIp(req),
+      logger.security('SECURITY', 'SVG_XSS_BLOCKED', 'Signature SVG suspecte bloquée.', {
+        ip,
         status: 'blocked',
       });
       res.status(400).json({ success: false, message: svgSecurity.reason || 'Contenu de signature non autorisé.' });
@@ -670,7 +737,9 @@ export function registerPublicRoutes(app: Express) {
       const rows = await db.query(selectSql, [rawCode]);
       const t = rows[0];
       if (!t) {
-        res.status(404).json({ success: false, message: `Dossier « ${rawCode} » introuvable.` });
+        await applyProgressiveTrackMissDelay(ip);
+        logger.security('WARN', 'PUBLIC_SIGN_MISS', 'Tentative de signature devis sur dossier inexistant.', { ip, status: 'blocked' });
+        res.status(404).json({ success: false, message: 'Dossier introuvable.' });
         return;
       }
 
@@ -680,6 +749,20 @@ export function registerPublicRoutes(app: Express) {
       }
 
       const currentDevis = safeJsonParse<any>(t.devis_json, null);
+      if (!isTrackingTokenValid(req, t, currentDevis)) {
+        await applyProgressiveTrackMissDelay(ip);
+        logger.security('WARN', 'PUBLIC_SIGN_TOKEN_DENIED', 'Signature devis publique refusée (jeton de suivi manquant ou invalide).', {
+          ip,
+          status: 'blocked',
+        });
+        res.status(403).json({
+          success: false,
+          code: 'TRACKING_TOKEN_REQUIRED',
+          message: 'Jeton de suivi valide requis.',
+        });
+        return;
+      }
+
       if (currentDevis?.status === 'approved') {
         res.status(400).json({ success: false, message: 'Ce devis est déjà signé et approuvé.' });
         return;
@@ -727,7 +810,7 @@ export function registerPublicRoutes(app: Express) {
       res.json({
         success: true,
         status: nextStatus,
-        devis: updatedDevis,
+        devis: sanitizePublicDevis(updatedDevis, t.code, t.created_at),
       });
     } catch (err: any) {
       logger.sql('ERROR', 'PUBLIC_SIGN_DEVIS_ERROR', formatDbDiagnostic(err, currentDbConfig));
@@ -745,6 +828,128 @@ export function registerPublicRoutes(app: Express) {
       }
     }
   });
+
+  // Staff-only tracking token generation / rotation (stores SHA-256 hash only; returns plaintext token once)
+  app.post(
+    '/api/v1/tickets/:code/tracking-token',
+    requireCsrfToken,
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawCode = String(req.params.code || '').trim();
+      if (!rawCode || rawCode.length < 4 || rawCode.length > 96) {
+        res.status(400).json({ success: false, message: 'Référence de dossier invalide.' });
+        return;
+      }
+      if (!currentDbConfig.connected) {
+        res.status(503).json({ success: false, code: 'NO_DB', message: 'Base de données non connectée.' });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        const selectSql =
+          db.engine === 'postgresql'
+            ? `SELECT "id_ticket", "code" FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER("code") = LOWER($1) LIMIT 1`
+            : `SELECT \`id_ticket\`, \`code\` FROM ${qId(db.engine, `${p}tickets`)} WHERE LOWER(\`code\`) = LOWER(?) LIMIT 1`;
+        const rows = await db.query(selectSql, [rawCode]);
+        const t = rows[0];
+        if (!t) {
+          res.status(404).json({ success: false, message: 'Dossier introuvable.' });
+          return;
+        }
+
+        const rawToken = generateTrackingToken();
+        const tokenHash = hashTrackingToken(rawToken);
+        const createdAt = new Date().toISOString();
+        const updateSql =
+          db.engine === 'postgresql'
+            ? `UPDATE ${qId(db.engine, `${p}tickets`)} SET "tracking_token_hash" = $1, "tracking_token_created_at" = $2 WHERE "id_ticket" = $3`
+            : `UPDATE ${qId(db.engine, `${p}tickets`)} SET \`tracking_token_hash\` = ?, \`tracking_token_created_at\` = ? WHERE \`id_ticket\` = ?`;
+        await db.query(updateSql, [tokenHash, createdAt, t.id_ticket]);
+
+        logger.security('SECURITY', 'TRACKING_TOKEN_ISSUED', `Jeton de suivi public (256 bits, hashé) généré/renouvelé pour ${t.code}.`, {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
+
+        res.json({
+          success: true,
+          code: t.code,
+          trackingToken: rawToken,
+          createdAt,
+          trackingPath: `/?track=${encodeURIComponent(t.code)}&t=${encodeURIComponent(rawToken)}`,
+        });
+      } catch (err: any) {
+        logger.sql('ERROR', 'TRACKING_TOKEN_ISSUE_ERROR', formatDbDiagnostic(err, currentDbConfig));
+        res.status(500).json({ success: false, message: 'Impossible de générer le jeton de suivi.' });
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  );
+
+  // Staff-only tracking token revocation
+  app.delete(
+    '/api/v1/tickets/:code/tracking-token',
+    requireCsrfToken,
+    requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawCode = String(req.params.code || '').trim();
+      if (!rawCode || rawCode.length < 4 || rawCode.length > 96) {
+        res.status(400).json({ success: false, message: 'Référence de dossier invalide.' });
+        return;
+      }
+      if (!currentDbConfig.connected) {
+        res.status(503).json({ success: false, code: 'NO_DB', message: 'Base de données non connectée.' });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        const updateSql =
+          db.engine === 'postgresql'
+            ? `UPDATE ${qId(db.engine, `${p}tickets`)} SET "tracking_token_hash" = NULL, "tracking_token_created_at" = NULL WHERE LOWER("code") = LOWER($1)`
+            : `UPDATE ${qId(db.engine, `${p}tickets`)} SET \`tracking_token_hash\` = NULL, \`tracking_token_created_at\` = NULL WHERE LOWER(\`code\`) = LOWER(?)`;
+        await db.query(updateSql, [rawCode]);
+
+        logger.security('WARN', 'TRACKING_TOKEN_REVOKED', `Jeton de suivi public révoqué pour ${rawCode}.`, {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
+
+        res.json({ success: true, message: 'Jeton de suivi révoqué.' });
+      } catch (err: any) {
+        logger.sql('ERROR', 'TRACKING_TOKEN_REVOKE_ERROR', formatDbDiagnostic(err, currentDbConfig));
+        res.status(500).json({ success: false, message: 'Impossible de révoquer le jeton de suivi.' });
+      } finally {
+        if (db) {
+          try {
+            await db.end();
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  );
 
   // Payment & external webhooks protected by HMAC-SHA512 + 5-min anti-replay (timestamp + nonce)
   app.post('/api/v1/webhooks/payment', publicLimiter, (req: Request, res: Response) => {

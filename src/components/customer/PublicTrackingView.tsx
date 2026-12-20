@@ -206,6 +206,10 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
 }) => {
   const [searchInput, setSearchInput] = useState(initialCode);
   const [activeCode, setActiveCode] = useState(initialCode);
+  const [trackingToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('t')?.trim() || '';
+  });
   const [ticket, setTicket] = useState<PublicTrackingData | null>(null);
   const [shop, setShop] = useState<PublicShopData | null>(() => {
     const info = api.getShopInfo();
@@ -238,7 +242,9 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch(`/api/v1/public/track/${encodeURIComponent(clean)}`);
+      const headers: Record<string, string> = {};
+      if (trackingToken) headers['X-Tracking-Token'] = trackingToken;
+      const resp = await fetch(`/api/v1/public/track/${encodeURIComponent(clean)}`, { headers });
       const data = await resp.json().catch(() => null);
 
       if (resp.ok && data?.success && data.ticket) {
@@ -257,7 +263,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [trackingToken]);
 
   useEffect(() => {
     fetchTracking(activeCode);
@@ -349,9 +355,11 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
 
     let signedRemotely = false;
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (trackingToken) headers['X-Tracking-Token'] = trackingToken;
       const resp = await fetch(`/api/v1/public/track/${encodeURIComponent(ticket.code)}/sign-devis`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ signatureSvg: signatureData }),
       });
       const data = await resp.json().catch(() => null);

@@ -26,7 +26,7 @@ import { logger, LogChannel, LogLevel } from '../classes/Logger';
 import { buildAndSaveIntegrityBaseline, runIntegrityCheck } from '../classes/IntegrityChecker';
 import { isPathWritable, readFilesystemModules } from '../classes/ZipUtils';
 import { validatePrefix } from '../config/constants';
-import { currentDbConfig, DbAdapter, openConnection, qId, requireAuthIfDbUsersExistOptional, requireRole } from '../classes/DatabaseManager';
+import { currentDbConfig, DbAdapter, openConnection, qId, requireAuthIfDbUsersExistOptional, requireDbAuthIfUsersExist, requireRole } from '../classes/DatabaseManager';
 import {
   extractClientIp,
   getSecurityPostureSummary,
@@ -45,7 +45,8 @@ import {
 } from '../classes/SecurityGuard';
 
 export function registerSystemRoutes(app: Express) {
-  app.get('/api/v1/system/architecture', (_req: Request, res: Response) => {
+  app.get('/api/v1/system/architecture', requireDbAuthIfUsersExist, requireRole(['admin']), (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const cached = cacheManager.get<any>('architecture', 'system_arch');
     if (cached) {
       res.setHeader('X-SAVIO-Cache', 'HIT');
@@ -119,7 +120,7 @@ export function registerSystemRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/system/prerequisites', (req: Request, res: Response) => {
+  app.get('/api/v1/system/prerequisites', requireAuthIfDbUsersExistOptional, requireRole(['admin']), (req: Request, res: Response) => {
     try {
       const nodeVersion = process.version;
       const nodeMajor = Number((process.versions?.node || '0').split('.')[0] || 0);
@@ -146,12 +147,13 @@ export function registerSystemRoutes(app: Express) {
       const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
       const secureTransport = Boolean(req.secure || forwardedProto === 'https' || isLocalhost);
 
+      const isAdmin = Boolean((req as any).sessionUser && (req as any).sessionUser.role === 'admin');
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         success: true,
         checkedAt: new Date().toISOString(),
         checks: {
-          node: { ok: nodeOk, version: nodeVersion },
+          node: isAdmin ? { ok: nodeOk, version: nodeVersion } : { ok: nodeOk },
           sqlDrivers: { ok: pgReady && mysqlReady, postgresql: pgReady, mysql: mysqlReady },
           crypto: { ok: cryptoReady },
           storage: { ok: cacheWritable && logsWritable, cacheWritable, logsWritable },
