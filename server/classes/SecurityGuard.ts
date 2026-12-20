@@ -1525,8 +1525,19 @@ export function strictCorsMiddleware() {
   const allowedOrigins = new Set(
     (process.env.SAVIO_ALLOWED_ORIGINS || '')
       .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean)
+      .map((s) => s.trim())
+      .filter((raw) => {
+        try {
+          const u = new URL(raw);
+          if (u.pathname !== '/' || u.search || u.hash) return false;
+          if (u.protocol === 'https:') return true;
+          if (u.protocol === 'http:' && isLoopbackHost(u.host)) return true;
+          return false;
+        } catch {
+          return false;
+        }
+      })
+      .map((raw) => new URL(raw).origin.toLowerCase())
   );
   return (req: Request, res: Response, next: NextFunction) => {
     const rawOrigin = String(req.headers.origin || '').trim();
@@ -1535,20 +1546,22 @@ export function strictCorsMiddleware() {
       return;
     }
 
-    let originHost = '';
+    let originUrl: URL;
     try {
-      originHost = new URL(rawOrigin).host.toLowerCase();
+      originUrl = new URL(rawOrigin);
     } catch {
       res.status(403).json({ success: false, code: 'CORS_FORBIDDEN', message: 'Origine invalide.' });
       return;
     }
 
+    const originHost = originUrl.host.toLowerCase();
+    const normalizedOrigin = originUrl.origin.toLowerCase();
     const reqHost = getRequestHost(req);
     const isSameOrigin = Boolean(reqHost && originHost === reqHost);
-    const isExplicitlyAllowed = allowedOrigins.has(rawOrigin.toLowerCase());
+    const isExplicitlyAllowed = allowedOrigins.has(normalizedOrigin);
 
     if (isSameOrigin || isExplicitlyAllowed) {
-      res.setHeader('Access-Control-Allow-Origin', rawOrigin);
+      res.setHeader('Access-Control-Allow-Origin', originUrl.origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', CORS_ALLOW_METHODS);
@@ -1561,14 +1574,13 @@ export function strictCorsMiddleware() {
       return;
     }
 
-    // Deny cross-origin by default
-    if (req.method.toUpperCase() === 'OPTIONS' || req.path.startsWith('/api')) {
+    // Deny cross-origin by default for OPTIONS preflight and ALL /api requests
+    const isApi = (req.originalUrl || req.path || '').startsWith('/api');
+    if (req.method.toUpperCase() === 'OPTIONS' || isApi) {
       logger.security('WARN', 'CORS_ORIGIN_DENIED', `Origine cross-origin refusée : ${rawOrigin} sur ${req.method} ${req.path}`, {
         ip: extractClientIp(req),
         status: 'blocked',
       });
-    }
-    if (req.method.toUpperCase() === 'OPTIONS') {
       res.status(403).json({ success: false, code: 'CORS_FORBIDDEN', message: 'Origine cross-origin non autorisée.' });
       return;
     }
@@ -1586,6 +1598,32 @@ export function publicErrorMessage(err: any, fallback = 'Erreur interne du serve
 
 export function shouldExposeJsonAccessToken(): boolean {
   return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true';
+}
+
+export function assertSafeProductionConfig(isProduction: boolean): void {
+  if (!isProduction) return;
+  const dangerousFlags: string[] = [];
+  if (process.env.SAVIO_DEBUG === 'true') dangerousFlags.push('SAVIO_DEBUG=true');
+  if (process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true') dangerousFlags.push('SAVIO_ALLOW_JSON_BEARER_TOKEN=true');
+  if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true');
+  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('SAVIO_CROSS_SITE_COOKIES=true');
+  if (process.env.SAVIO_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('SAVIO_ENABLE_PHP_LOGIN=true');
+
+  if (dangerousFlags.length > 0) {
+    const msg = `Configuration production dangereuse détectée (${dangerousFlags.join(', ')}).`;
+    logger.security('SECURITY', 'UNSAFE_PROD_CONFIG', msg, { status: 'blocked' });
+    if (process.env.SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
+      throw new Error(`${msg} Désactivez ces options ou définissez SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE=true en fenêtre de maintenance.`);
+    }
+    console.warn(`[SAV.IO SECURITY WARNING] ${msg} (override explicite actif)`);
+  }
+
+  if (process.env.FORCE_HTTPS !== 'true') {
+    logger.security('WARN', 'PROD_HTTPS_NOT_FORCED', 'FORCE_HTTPS n’est pas activé en production.', { status: 'ok' });
+  }
+  if (process.env.SAVIO_STRICT_FRAME_SELF !== 'true') {
+    logger.security('WARN', 'PROD_FRAME_NOT_STRICT', 'SAVIO_STRICT_FRAME_SELF n’est pas activé en production.', { status: 'ok' });
+  }
 }
 
 export function apiCompressionMiddleware(req: Request, res: Response, next: NextFunction) {

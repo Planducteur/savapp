@@ -254,6 +254,29 @@ async function run() {
     assert.equal(r.headers.get('access-control-allow-origin'), null);
   });
 
+  await test('Strict CORS denies unknown cross-origin GET /api request with 403', async () => {
+    const r = await req('/api/v1/auth/csrf', {
+      method: 'GET',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(r.status, 403);
+    assert.equal(r.json?.code, 'CORS_FORBIDDEN');
+    assert.equal(r.headers.get('access-control-allow-origin'), null);
+  });
+
+  await test('Strict CORS denies unknown cross-origin POST /api request with 403', async () => {
+    const r = await req('/api/v1/auth/login', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    assert.equal(r.status, 403);
+    assert.equal(r.json?.code, 'CORS_FORBIDDEN');
+  });
+
   // 6. Tracking token authz & non-reflection
   await test('POST /api/v1/tickets/:code/tracking-token denies unauthenticated caller or fails closed (NO_DB)', async () => {
     const r = await req('/api/v1/tickets/SAV-TEST1/tracking-token', {
@@ -288,8 +311,8 @@ async function run() {
     assert.equal(r.text.includes(marker), false, 'Error response must not reflect raw ticket code');
   });
 
-  // 7. Policy drift check (.htaccess vs server/config/securityPolicy.ts)
-  await test('.htaccess production CSP directives stay aligned with server/config/securityPolicy.ts', async () => {
+  // 7. Policy drift & .htaccess hardening check
+  await test('.htaccess production CSP and blocking rules stay aligned', async () => {
     const htaccess = fs.readFileSync(path.join(ROOT, '.htaccess'), 'utf8');
     const policyTs = fs.readFileSync(path.join(ROOT, 'server', 'config', 'securityPolicy.ts'), 'utf8');
     const expectedDirectives = [
@@ -309,6 +332,46 @@ async function run() {
     }
     assert.ok(htaccess.includes("frame-ancestors 'self'"), '.htaccess must enforce frame-ancestors self');
     assert.ok(htaccess.includes('X-Frame-Options "SAMEORIGIN"'), '.htaccess must enforce SAMEORIGIN');
+    for (const token of ['git', 'github', 'agents', 'claude', 'codex', 'opencode', 'impeccable', 'scripts', 'graphify-out', 'secrets-keyring', 'Dockerfile']) {
+      assert.ok(htaccess.includes(token), `.htaccess must block ${token}`);
+    }
+  });
+
+  await test('Legacy standalone bridge auth removed and PHP login gated with lockout/MFA parity', async () => {
+    const bridgePhp = fs.readFileSync(path.join(ROOT, 'public', 'savio_api.php'), 'utf8');
+    assert.equal(bridgePhp.includes('standaloneRequireAdminBearer'), false, 'Legacy custom HMAC auth must be removed');
+    assert.equal(bridgePhp.includes('getStandalonePDO'), false, 'Legacy standalone SQL probe must be removed');
+
+    const apiPhp = fs.readFileSync(path.join(ROOT, 'api', 'index.php'), 'utf8');
+    assert.ok(apiPhp.includes("getenv('SAVIO_ENABLE_PHP_LOGIN') !== 'true'"), 'PHP login must be opt-in only');
+    assert.ok(apiPhp.includes('ACCOUNT_LOCKED'), 'PHP login must enforce account lockout');
+    assert.ok(apiPhp.includes('MFA_REQUIRED'), 'PHP login must block password-only bypass when 2FA is active');
+  });
+
+  await test('Sensitive API endpoints return Cache-Control: no-store and cap auth body size', async () => {
+    for (const p of ['/api/v1/auth/csrf', '/api/v1/auth/session', '/api/v1/database/status']) {
+      const r = await req(p);
+      assert.equal(r.headers.get('cache-control'), 'no-store', `${p} must send Cache-Control: no-store`);
+    }
+    const bigBody = JSON.stringify({ email: 'a@b.local', password: 'x'.repeat(40000) });
+    const bigResp = await req('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bigBody,
+    });
+    assert.equal(bigResp.status, 413, `Expected 413 for oversized auth payload, got ${bigResp.status}`);
+  });
+
+  await test('Logger redacts tokens/keys/URL fragments with retention and prod config guard is wired', async () => {
+    const loggerSrc = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'Logger.ts'), 'utf8');
+    assert.ok(loggerSrc.includes('MAX_LOG_BACKUPS'), 'Logger must rotate multiple backups');
+    assert.ok(loggerSrc.includes('MAX_LOG_AGE_MS'), 'Logger must enforce age-based retention');
+    assert.ok(loggerSrc.includes('reset_token'), 'Logger must mask reset_token fragments');
+    assert.ok(loggerSrc.includes('Bearer'), 'Logger must mask Bearer headers');
+
+    const entrySrc = fs.readFileSync(path.join(ROOT, 'server', 'server-entry.ts'), 'utf8');
+    assert.ok(entrySrc.includes('assertSafeProductionConfig'), 'server-entry must call assertSafeProductionConfig');
+    assert.ok(entrySrc.includes('globalApiLimiter'), 'server-entry must mount global /api rate limiter');
   });
 
   // 8. Git hygiene check (if inside a git repo)

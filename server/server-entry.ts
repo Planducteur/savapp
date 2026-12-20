@@ -9,7 +9,14 @@ import path from 'path';
 import fs from 'fs';
 import { ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
 import { autoConnectFromEnv } from './classes/DatabaseManager';
-import { apiCompressionMiddleware, publicErrorMessage, securityHeadersAndPathGuard, strictCorsMiddleware } from './classes/SecurityGuard';
+import {
+  apiCompressionMiddleware,
+  assertSafeProductionConfig,
+  createRateLimiter,
+  publicErrorMessage,
+  securityHeadersAndPathGuard,
+  strictCorsMiddleware,
+} from './classes/SecurityGuard';
 import { logger } from './classes/Logger';
 import { registerPublicRoutes } from './controllers/PublicController';
 import { registerDatabaseRoutes } from './controllers/DatabaseController';
@@ -18,6 +25,13 @@ import { registerModulesAndProjectRoutes } from './controllers/ModulesProjectCon
 import { registerSystemRoutes } from './controllers/SystemController';
 import { registerEmailRoutes } from './controllers/EmailController';
 import { registerSyncRegistryRoutes } from './controllers/SyncRegistryController';
+
+const globalApiLimiter = createRateLimiter({
+  name: 'global_api',
+  windowMs: 60 * 1000,
+  maxRequests: 300,
+  blockDurationMs: 2 * 60 * 1000,
+});
 
 export async function startServer() {
   const app = express();
@@ -45,6 +59,9 @@ export async function startServer() {
   fs.mkdirSync(path.join(VAR_CACHE_DIR, isProduction ? 'prod' : 'dev'), { recursive: true });
   fs.mkdirSync(VAR_LOGS_DIR, { recursive: true });
 
+  // Refuse boot on dangerous production security flags unless explicitly overridden
+  assertSafeProductionConfig(isProduction);
+
   await autoConnectFromEnv();
 
   app.disable('x-powered-by');
@@ -58,6 +75,20 @@ export async function startServer() {
   );
   app.use(securityHeadersAndPathGuard(isProduction));
   app.use(strictCorsMiddleware());
+  app.use('/api', globalApiLimiter);
+  app.use(['/api/v1/auth', '/api/v1/database', '/api/v1/system'], (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+  app.use('/api/v1/auth', (req: Request, res: Response, next) => {
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (contentLength > 32 * 1024) {
+      res.status(413).json({ success: false, message: 'Payload d’authentification trop volumineux.' });
+      return;
+    }
+    next();
+  });
   app.use('/api/v1/public/track', (req: Request, res: Response, next) => {
     const contentLength = Number(req.headers['content-length'] || 0);
     if (contentLength > 512 * 1024) {

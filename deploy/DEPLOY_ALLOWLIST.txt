@@ -1,0 +1,51 @@
+# ============================================================================
+# SAV.IO — Liste blanche de déploiement sécurisé (FTP / rsync / ZIP / VPS)
+# ============================================================================
+# Règle d'or : ne publier QUE les éléments explicitement autorisés ci-dessous.
+# Les secrets (.env, trousseau, clés privées) doivent être injectés côté serveur
+# via variables d'environnement ou un gestionnaire de secrets (Vault, Secret Manager).
+
+[ALLOW — À déployer]
+dist/
+api/index.php
+classes/SavioCore.php
+public/assets/
+.htaccess
+index.php
+favicon.ico
+config/.htaccess
+config/.gitkeep
+modules/            # uniquement les modules validés
+
+[DENY — NE JAMAIS déployer / archiver / sauvegarder en public]
+.git/
+.github/
+.agents/
+.claude/
+.codex/
+.opencode/
+.impeccable/
+.env
+.env.*
+config/secrets-keyring.json
+config/install-unlock.token
+config/oidc-sso.json
+config/*.key
+config/*.pem
+node_modules/
+scripts/
+graphify-out/
+server/
+src/
+*.md
+*.ts
+*.tsx
+*.map
+*.sql
+Dockerfile
+docker-compose*
+package.json
+package-lock.json
+bun.lock
+tsconfig.json
+vite.config.ts

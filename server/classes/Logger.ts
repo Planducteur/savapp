@@ -24,6 +24,8 @@ export interface SystemLogEntry {
 }
 
 const MAX_LOG_FILE_BYTES = 2 * 1024 * 1024; // 2 MB rotation threshold
+const MAX_LOG_BACKUPS = 3;
+const MAX_LOG_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30-day retention
 
 function ensureLogsDir() {
   if (!fs.existsSync(VAR_LOGS_DIR)) {
@@ -36,14 +38,35 @@ function getLogFilePath(channel: LogChannel): string {
   return path.join(VAR_LOGS_DIR, `${channel}.log`);
 }
 
+function pruneExpiredBackups(filePath: string) {
+  const now = Date.now();
+  for (let i = 1; i <= MAX_LOG_BACKUPS; i++) {
+    const candidate = `${filePath}.${i}`;
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      const mtime = fs.statSync(candidate).mtimeMs;
+      if (now - mtime > MAX_LOG_AGE_MS) {
+        fs.unlinkSync(candidate);
+      }
+    } catch {
+      // Non-fatal prune skip
+    }
+  }
+}
+
 function rotateIfNeeded(filePath: string) {
   try {
+    pruneExpiredBackups(filePath);
     if (!fs.existsSync(filePath)) return;
     const stats = fs.statSync(filePath);
     if (stats.size < MAX_LOG_FILE_BYTES) return;
-    const backup = `${filePath}.1`;
-    if (fs.existsSync(backup)) fs.unlinkSync(backup);
-    fs.renameSync(filePath, backup);
+    const oldest = `${filePath}.${MAX_LOG_BACKUPS}`;
+    if (fs.existsSync(oldest)) fs.unlinkSync(oldest);
+    for (let i = MAX_LOG_BACKUPS - 1; i >= 1; i--) {
+      const src = `${filePath}.${i}`;
+      if (fs.existsSync(src)) fs.renameSync(src, `${filePath}.${i + 1}`);
+    }
+    fs.renameSync(filePath, `${filePath}.1`);
   } catch {
     // Non-fatal rotation skip
   }
@@ -51,7 +74,10 @@ function rotateIfNeeded(filePath: string) {
 
 function maskSensitive(text: string): string {
   return String(text || '')
-    .replace(/(password|passwd|secret|token|authorization)["']?\s*[:=]\s*["']?[^"'\s,}]+/gi, '$1=[MASQUÉ]')
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi, '[CLÉ PRIVÉE MASQUÉE]')
+    .replace(/\b(Bearer)\s+[A-Za-z0-9\-._~+/]+=*/gi, '$1 [MASQUÉ]')
+    .replace(/(password|passwd|secret|token|authorization|api[-_]?key|set-cookie|cookie|x-csrf-token|x-install-token|x-tracking-token)["']?\s*[:=]\s*["']?[^"'\s,;&}]+/gi, '$1=[MASQUÉ]')
+    .replace(/([#?&](?:reset_token|magic_token|token|t)=)[^&\s"'#]+/gi, '$1[MASQUÉ]')
     .slice(0, 800);
 }
 

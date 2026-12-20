@@ -24,7 +24,8 @@ DirectoryIndex index.php index.html
 # 2. Protection stricte des répertoires sensibles et routage API PHP (/api/v1/* -> /api/index.php)
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(config|var|server|classes|src|node_modules)/ - [F,L]
+    RewriteRule ^\.(git|github|agents|claude|codex|opencode|impeccable)(/|$) - [F,L]
+    RewriteRule ^(config|var|server|classes|src|node_modules|scripts|graphify-out)(/|$) - [F,L]
     RewriteRule ^install/(sql|install\.lock|savio-manifest\.json) - [F,L]
 
     # Route compilée des appels SPA /api/v1/* vers /api/index.php sur hébergement mutualisé
@@ -33,7 +34,7 @@ DirectoryIndex index.php index.html
     RewriteRule ^api/v1/(.*)$ api/index.php?route=$1 [QSA,L]
 </IfModule>
 
-<FilesMatch "(\.sql$|^(\.env.*|package\.json|package-lock\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|install\.lock|settings\.inc\.php|core-checksums\.json)$)">
+<FilesMatch "(\.(sql|md|ts|tsx|map|key|pem)$|^(Dockerfile|docker-compose.*|\.env.*|secrets-keyring\.json|install-unlock\.token|package\.json|package-lock\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|install\.lock|settings\.inc\.php|core-checksums\.json)$)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

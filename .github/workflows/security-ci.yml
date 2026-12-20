@@ -9,8 +9,10 @@ jobs:
   security-checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (full history for secret scan)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -18,9 +20,14 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Scan git history and working tree with gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Block tracked secrets and build artifacts
         run: |
-          FORBIDDEN=$(git ls-files | grep -E '^(\.env($|\.(?!example$))|config/secrets-keyring\.json$|config/install-unlock\.token$|dist/)' -P || true)
+          FORBIDDEN=$(git ls-files | grep -E '^(\.env($|\.(?!example$))|config/secrets-keyring\.json$|config/install-unlock\.token$|config/.*\.(key|pem)$|dist/)' -P || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "ERROR: Forbidden files tracked in Git:"
             echo "$FORBIDDEN"
@@ -35,10 +42,19 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
 
-      - name: Dependency audit (high/critical)
-        run: npm audit --audit-level=high || true
+      - name: Dependency audit (runtime, high/critical)
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm i --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+          npm audit --omit=dev --audit-level=high || true
 
       - name: Type check & build
         run: |

@@ -1330,6 +1330,8 @@ export function registerAuthRoutes(app: Express) {
           actorId: actor.sub,
           ip: extractClientIp(req),
         });
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Pragma', 'no-cache');
         res.json({ success: true, resetUrl, expiresAt });
       } catch (err: any) {
         res.status(500).json({ success: false, message: publicErrorMessage(err) });
