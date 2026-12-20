@@ -67,7 +67,6 @@ jobs:
           PORT: '3000'
           FORCE_HTTPS: 'false'
           SAVIO_STRICT_FRAME_SELF: 'true'
-          SAVIO_ALLOW_JSON_BEARER_TOKEN: 'false'
           SAVIO_DEBUG: 'false'
         run: |
           node dist/server.mjs > /tmp/savio-ci.log 2>&1 &

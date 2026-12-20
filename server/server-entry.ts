@@ -7,12 +7,13 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
-import { ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
+import { enforceConfigSecretPermissions, ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
 import { autoConnectFromEnv } from './classes/DatabaseManager';
 import {
   apiCompressionMiddleware,
   assertSafeProductionConfig,
   createRateLimiter,
+  ensureKeyringAutoRotation,
   publicErrorMessage,
   securityHeadersAndPathGuard,
   strictCorsMiddleware,
@@ -59,6 +60,10 @@ export async function startServer() {
   fs.mkdirSync(path.join(VAR_CACHE_DIR, isProduction ? 'prod' : 'dev'), { recursive: true });
   fs.mkdirSync(VAR_LOGS_DIR, { recursive: true });
 
+  // Enforce 0600 permissions on config/ secrets & auto-rotate keys >= 90 days old
+  enforceConfigSecretPermissions();
+  ensureKeyringAutoRotation();
+
   // Refuse boot on dangerous production security flags unless explicitly overridden
   assertSafeProductionConfig(isProduction);
 
@@ -76,7 +81,7 @@ export async function startServer() {
   app.use(securityHeadersAndPathGuard(isProduction));
   app.use(strictCorsMiddleware());
   app.use('/api', globalApiLimiter);
-  app.use(['/api/v1/auth', '/api/v1/database', '/api/v1/system'], (_req: Request, res: Response, next) => {
+  app.use(['/api/v1/auth', '/api/v1/database', '/api/v1/system', '/api/v1/public/track', '/api/v1/email'], (_req: Request, res: Response, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
     next();

@@ -10,13 +10,19 @@ import nodemailer from 'nodemailer';
 import {
   currentDbConfig,
   openConnection,
+  qId,
   readConfigEntry,
   requireAuthIfDbUsersExistOptional,
+  requireDbAuthIfUsersExist,
   requireRole,
+  requireScope,
   upsertConfigEntry,
 } from '../classes/DatabaseManager';
+import { validatePrefix } from '../config/constants';
 import { logger } from '../classes/Logger';
 import {
+  createRateLimiter,
+  decryptDbField,
   decryptSecret,
   encryptSecret,
   extractClientIp,
@@ -334,20 +340,148 @@ const sanitizeFilename = (raw: unknown): string => {
   return (base || 'document.pdf').slice(0, 120);
 };
 
-const formatFriendlyMailError = (err: unknown): string => {
-  const raw = String((err as any)?.message || err || 'Erreur inconnue');
-  const lower = raw.toLowerCase();
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_MIME = new Set(['application/pdf', 'application/xml', 'text/xml']);
+const BASE64_STRICT_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
-  if (lower.includes('wrong version number') || lower.includes('eproto') || lower.includes('ssl routines')) {
-    return 'Incompatibilité SSL/TLS : utilisez le port 465 avec SSL activé, ou le port 587 avec SSL désactivé (STARTTLS).';
+const emailSendRateLimiter = createRateLimiter({
+  name: 'email_send',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 10,
+  blockDurationMs: 10 * 60 * 1000,
+  keyFn: (req) => String((req as any).sessionUser?.sub || extractClientIp(req)),
+});
+
+function detectRealAttachmentMime(buf: Buffer): 'application/pdf' | 'application/xml' | null {
+  if (buf.length < 5) return null;
+  // PDF magic bytes: %PDF-
+  if (buf.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return 'application/pdf';
   }
-  if (lower.includes('535') || lower.includes('badcredentials') || lower.includes('invalid login') || lower.includes('authentication failed')) {
-    return "Identifiant ou mot de passe refusé (535). Gmail, Yahoo et Outlook exigent un « Mot de passe d'application » à 16 caractères (et non votre mot de passe habituel). Sinon, utilisez Brevo/Resend ou l'e-mail de votre hébergeur (OVH/Hostinger).";
+  // Check leading text for genuine XML (reject HTML/PHP/script/executable payloads)
+  const sample = buf
+    .subarray(0, Math.min(buf.length, 512))
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .trimStart();
+  const sampleLower = sample.toLowerCase();
+  if (
+    sampleLower.startsWith('<?php') ||
+    sampleLower.startsWith('<%') ||
+    sampleLower.startsWith('<!doctype html') ||
+    sampleLower.startsWith('<html') ||
+    sampleLower.startsWith('<script') ||
+    sampleLower.includes('<script')
+  ) {
+    return null;
   }
-  if (lower.includes('econnrefused') || lower.includes('etimedout') || lower.includes('enotfound') || lower.includes('ehostunreach')) {
-    return `Impossible de joindre le serveur mail (${raw}). Vérifiez le nom du serveur et le port, ou utilisez un relais API HTTPS (Brevo / Resend) si votre hébergeur bloque les ports SMTP.`;
+  if (sampleLower.startsWith('<?xml') || /^<[a-zA-Z_][a-zA-Z0-9_:.-]*(\s|>|\/)/.test(sample)) {
+    return 'application/xml';
   }
-  return raw;
+  return null;
+}
+
+function getAllowedEmailDomains(): Set<string> {
+  return new Set(
+    String(process.env.SAVIO_EMAIL_ALLOWED_DOMAINS || '')
+      .split(/[\s,]+/)
+      .map((d) => d.trim().toLowerCase().replace(/^@+/, ''))
+      .filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(d))
+  );
+}
+
+async function isAllowedEmailRecipient(
+  to: string,
+  fromEmail: string
+): Promise<{ allowed: boolean; status?: number; code?: string; message?: string }> {
+  const normalized = to.trim().toLowerCase();
+  const atIdx = normalized.lastIndexOf('@');
+  if (atIdx <= 0 || atIdx === normalized.length - 1) {
+    return { allowed: false, status: 400, code: 'INVALID_RECIPIENT', message: 'Adresse e-mail du destinataire invalide.' };
+  }
+  const domain = normalized.slice(atIdx + 1);
+
+  if (fromEmail && normalized === fromEmail.trim().toLowerCase()) {
+    return { allowed: true };
+  }
+
+  const allowedDomains = getAllowedEmailDomains();
+  if (allowedDomains.has(domain)) {
+    return { allowed: true };
+  }
+
+  if (!currentDbConfig.connected) {
+    return {
+      allowed: false,
+      status: 503,
+      code: 'NO_DB',
+      message: 'Destinataire non vérifiable (base de données déconnectée).',
+    };
+  }
+
+  let db = null;
+  try {
+    db = await openConnection(currentDbConfig);
+    const p = validatePrefix(currentDbConfig.prefix);
+
+    const userSql =
+      db.engine === 'postgresql'
+        ? `SELECT 1 FROM ${qId(db.engine, `${p}users`)} WHERE LOWER("email") = LOWER($1) LIMIT 1`
+        : `SELECT 1 FROM ${qId(db.engine, `${p}users`)} WHERE LOWER(\`email\`) = LOWER(?) LIMIT 1`;
+    const userRows = await db.query(userSql, [normalized]);
+    if (userRows.length > 0) return { allowed: true };
+
+    const clientSql =
+      db.engine === 'postgresql'
+        ? `SELECT "email" FROM ${qId(db.engine, `${p}clients`)}`
+        : `SELECT \`email\` FROM ${qId(db.engine, `${p}clients`)}`;
+    const clientRows = await db.query(clientSql);
+    for (const row of clientRows) {
+      const dec = decryptDbField(String(row?.email || '')).trim().toLowerCase();
+      if (dec && dec === normalized) {
+        return { allowed: true };
+      }
+    }
+
+    return {
+      allowed: false,
+      status: 403,
+      code: 'EMAIL_RECIPIENT_NOT_ALLOWED',
+      message: "Destinataire non autorisé. Utilisez un client/utilisateur enregistré ou un domaine autorisé.",
+    };
+  } catch (err: any) {
+    logger.security('WARN', 'EMAIL_RECIPIENT_CHECK_FAILED', `Échec vérification destinataire : ${String(err?.message || err)}`);
+    return {
+      allowed: false,
+      status: 503,
+      code: 'DB_CONNECTION_FAILED',
+      message: 'Impossible de vérifier le destinataire pour le moment.',
+    };
+  } finally {
+    if (db) {
+      try {
+        await db.end();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+const classifyMailErrorCode = (err: unknown): 'UPSTREAM_TIMEOUT' | 'MAIL_PROVIDER_ERROR' => {
+  const lower = String((err as any)?.message || err || '').toLowerCase();
+  if (lower.includes('etimedout') || lower.includes('timeout') || lower.includes('aborterror')) {
+    return 'UPSTREAM_TIMEOUT';
+  }
+  return 'MAIL_PROVIDER_ERROR';
+};
+
+const formatFriendlyMailError = (err: unknown): string => {
+  const code = classifyMailErrorCode(err);
+  if (code === 'UPSTREAM_TIMEOUT') {
+    return 'UPSTREAM_TIMEOUT : Délai dépassé lors de la communication avec le service de messagerie.';
+  }
+  return 'MAIL_PROVIDER_ERROR : Le service de messagerie a refusé ou interrompu la requête.';
 };
 
 const createSmtpTransporter = (cfg: RuntimeEmailConfig) =>
@@ -376,8 +510,8 @@ async function verifyBrevoKey(apiKey: string): Promise<void> {
     headers: { 'api-key': apiKey, accept: 'application/json' },
   });
   if (!resp.ok) {
-    const errBody = await resp.text().catch(() => '');
-    throw new Error(`Clé API Brevo refusée (HTTP ${resp.status}) ${errBody.slice(0, 120)}`);
+    logger.security('WARN', 'BREVO_VERIFY_FAILED', `Clé API Brevo refusée (HTTP ${resp.status}).`);
+    throw new Error('MAIL_PROVIDER_ERROR');
   }
 }
 
@@ -386,8 +520,8 @@ async function verifyResendKey(apiKey: string): Promise<void> {
     headers: { Authorization: `Bearer ${apiKey}`, accept: 'application/json' },
   });
   if (!resp.ok) {
-    const errBody = await resp.text().catch(() => '');
-    throw new Error(`Clé API Resend refusée (HTTP ${resp.status}) ${errBody.slice(0, 120)}`);
+    logger.security('WARN', 'RESEND_VERIFY_FAILED', `Clé API Resend refusée (HTTP ${resp.status}).`);
+    throw new Error('MAIL_PROVIDER_ERROR');
   }
 }
 
@@ -432,7 +566,8 @@ async function sendViaEmailConfig(
     });
     const data: any = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data?.message || `Erreur API Brevo (HTTP ${resp.status})`);
+      logger.security('WARN', 'BREVO_SEND_ERROR', `Erreur API Brevo (HTTP ${resp.status}) : ${String(data?.message || '').slice(0, 200)}`);
+      throw new Error(`MAIL_PROVIDER_ERROR (HTTP ${resp.status})`);
     }
     return { messageId: data?.messageId };
   }
@@ -465,7 +600,8 @@ async function sendViaEmailConfig(
     });
     const data: any = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data?.message || `Erreur API Resend (HTTP ${resp.status})`);
+      logger.security('WARN', 'RESEND_SEND_ERROR', `Erreur API Resend (HTTP ${resp.status}) : ${String(data?.message || '').slice(0, 200)}`);
+      throw new Error(`MAIL_PROVIDER_ERROR (HTTP ${resp.status})`);
     }
     return { messageId: data?.id };
   }
@@ -694,9 +830,14 @@ export function registerEmailRoutes(app: Express) {
             if (mode === 'brevo') await verifyBrevoKey(apiKey);
             else await verifyResendKey(apiKey);
           } catch (err: any) {
+            logger.security('WARN', 'EMAIL_API_KEY_INVALID', `Échec vérification clé ${mode} : ${String(err?.message || err)}`, {
+              actorId: (req as any).sessionUser?.sub,
+              ip: extractClientIp(req),
+            });
             res.status(400).json({
               success: false,
-              message: err?.message || `Clé API ${mode} invalide.`,
+              code: classifyMailErrorCode(err),
+              message: `MAIL_PROVIDER_ERROR : Clé API ${mode === 'brevo' ? 'Brevo' : 'Resend'} invalide ou refusée.`,
             });
             return;
           }
@@ -752,9 +893,14 @@ export function registerEmailRoutes(app: Express) {
       try {
         await assertSafeSmtpHost(host);
       } catch (hostErr: any) {
+        logger.security('WARN', 'SMTP_HOST_BLOCKED', `Hôte SMTP bloqué : ${String(hostErr?.message || hostErr)}`, {
+          actorId: (req as any).sessionUser?.sub,
+          ip: extractClientIp(req),
+          status: 'blocked',
+        });
         res.status(400).json({
           success: false,
-          message: hostErr?.message || "Nom d'hôte SMTP invalide ou non autorisé.",
+          message: "Nom d'hôte SMTP invalide ou non autorisé.",
         });
         return;
       }
@@ -790,9 +936,14 @@ export function registerEmailRoutes(app: Express) {
           const transporter = createSmtpTransporter(candidate);
           await transporter.verify();
         } catch (err: any) {
+          logger.security('WARN', 'SMTP_VERIFY_FAILED', `Échec vérification SMTP (${host}:${port}) : ${String(err?.message || err)}`, {
+            actorId: (req as any).sessionUser?.sub,
+            ip: extractClientIp(req),
+          });
           res.status(400).json({
             success: false,
-            message: `Connexion SMTP refusée : ${formatFriendlyMailError(err)}`,
+            code: classifyMailErrorCode(err),
+            message: formatFriendlyMailError(err),
           });
           return;
         }
@@ -874,9 +1025,14 @@ export function registerEmailRoutes(app: Express) {
             : 'Connexion au service de messagerie réussie.',
         });
       } catch (err: any) {
+        logger.security('WARN', 'EMAIL_TEST_FAILED', `Échec test messagerie (${config.mode}) : ${String(err?.message || err)}`, {
+          actorId: (req as any).sessionUser?.sub,
+          ip: extractClientIp(req),
+        });
         res.status(400).json({
           success: false,
-          message: `Échec du test messagerie : ${formatFriendlyMailError(err)}`,
+          code: classifyMailErrorCode(err),
+          message: formatFriendlyMailError(err),
         });
       }
     }
@@ -884,8 +1040,11 @@ export function registerEmailRoutes(app: Express) {
 
   app.post(
     '/api/v1/email/send',
-    requireAuthIfDbUsersExistOptional,
     requireCsrfToken,
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    requireScope('email:send'),
+    emailSendRateLimiter,
     async (req: Request, res: Response) => {
       await hydrateEmailConfigFromDbIfConnected();
       const { config } = getEffectiveEmailConfig();
@@ -919,29 +1078,70 @@ export function registerEmailRoutes(app: Express) {
         return;
       }
 
+      const recipientCheck = await isAllowedEmailRecipient(to, config.fromEmail);
+      if (!recipientCheck.allowed) {
+        logger.security('WARN', 'EMAIL_RECIPIENT_BLOCKED', `Envoi e-mail bloqué vers destinataire non autorisé (${to}).`, {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'blocked',
+        });
+        res.status(recipientCheck.status || 403).json({
+          success: false,
+          code: recipientCheck.code || 'EMAIL_RECIPIENT_NOT_ALLOWED',
+          message: recipientCheck.message || 'Destinataire non autorisé.',
+        });
+        return;
+      }
+
       const rawAttachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 3) : [];
-      const ALLOWED_MIME = new Set(['application/pdf', 'application/xml', 'text/xml']);
       const attachments: Array<{ filename: string; contentBase64: string; contentType: string }> = [];
       let totalAttachmentBytes = 0;
 
       for (const att of rawAttachments) {
-        const contentType = String(att?.contentType || 'application/pdf').trim().toLowerCase();
-        if (!ALLOWED_MIME.has(contentType)) {
+        const declaredMime = String(att?.contentType || 'application/pdf').trim().toLowerCase();
+        if (!ALLOWED_ATTACHMENT_MIME.has(declaredMime)) {
           res.status(400).json({ success: false, message: 'Type de pièce jointe non autorisé.' });
           return;
         }
-        const b64 = String(att?.contentBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
-        if (!b64) continue;
-        const buf = Buffer.from(b64, 'base64');
+        const safeFilename = sanitizeFilename(att?.filename);
+        const lowerName = safeFilename.toLowerCase();
+        if (declaredMime === 'application/pdf' && !lowerName.endsWith('.pdf')) {
+          res.status(400).json({ success: false, message: 'Extension PDF attendue pour cette pièce jointe.' });
+          return;
+        }
+        if ((declaredMime === 'application/xml' || declaredMime === 'text/xml') && !lowerName.endsWith('.xml')) {
+          res.status(400).json({ success: false, message: 'Extension XML attendue pour cette pièce jointe.' });
+          return;
+        }
+
+        const rawB64 = String(att?.contentBase64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+        if (!rawB64) continue;
+        if (!BASE64_STRICT_RE.test(rawB64)) {
+          res.status(400).json({ success: false, message: 'Encodage de pièce jointe invalide.' });
+          return;
+        }
+        const buf = Buffer.from(rawB64, 'base64');
         totalAttachmentBytes += buf.length;
-        if (buf.length > 6 * 1024 * 1024 || totalAttachmentBytes > 8 * 1024 * 1024) {
-          res.status(400).json({ success: false, message: 'Pièce jointe trop volumineuse (max 6 Mo).' });
+        if (buf.length > MAX_ATTACHMENT_BYTES || totalAttachmentBytes > MAX_ATTACHMENT_BYTES) {
+          res.status(400).json({ success: false, message: 'Pièce jointe trop volumineuse (max 5 Mo).' });
+          return;
+        }
+        const detectedMime = detectRealAttachmentMime(buf);
+        const expectedCanonical = declaredMime === 'application/pdf' ? 'application/pdf' : 'application/xml';
+        if (!detectedMime || detectedMime !== expectedCanonical) {
+          logger.security('WARN', 'EMAIL_MIME_MISMATCH', `Pièce jointe refusée : contenu réel incompatible avec ${declaredMime} (${safeFilename}).`, {
+            actorId: (req as any).sessionUser?.sub,
+            ip: extractClientIp(req),
+            status: 'blocked',
+          });
+          res.status(400).json({ success: false, message: 'Le contenu réel de la pièce jointe ne correspond pas au type autorisé.' });
           return;
         }
         attachments.push({
-          filename: sanitizeFilename(att?.filename),
+          filename: safeFilename,
           contentBase64: buf.toString('base64'),
-          contentType,
+          contentType: detectedMime,
         });
       }
 
@@ -974,14 +1174,15 @@ export function registerEmailRoutes(app: Express) {
           message: `E-mail envoyé avec succès à ${to}.`,
         });
       } catch (err: any) {
-        const friendly = formatFriendlyMailError(err);
-        logger.write('app', 'WARN', 'EMAIL_SEND_FAILED', `Échec envoi e-mail (${config.mode}) vers ${to} : ${friendly}`, {
+        const errCode = classifyMailErrorCode(err);
+        logger.security('WARN', 'EMAIL_SEND_FAILED', `Échec envoi e-mail (${config.mode}) vers ${to} : ${String(err?.message || err)}`, {
           actorId: (req as any).sessionUser?.sub,
           ip: extractClientIp(req),
         });
         res.status(502).json({
           success: false,
-          message: `Échec de l'envoi : ${friendly}`,
+          code: errCode,
+          message: formatFriendlyMailError(err),
         });
       }
     }

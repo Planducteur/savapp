@@ -769,7 +769,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         }
       }
 
-      for (const dirName of ['classes', 'public', 'modules', 'install', 'api', 'var', 'config']) {
+      for (const dirName of ['classes', 'public', 'modules', 'install', 'api', 'var']) {
         const absDir = path.resolve(ROOT_DIR, dirName);
         if (fs.existsSync(absDir)) {
           addDirectoryToZip(zip, absDir, dirName);
@@ -958,225 +958,26 @@ Exporté : ${projectMeta.exportedAt}
   app.post(
     '/api/v1/project/install-zip',
     zipRateLimiter,
+    requireCsrfToken,
     requireAuthIfDbUsersExistOptional,
     requireRole(['admin']),
-    requireCsrfToken,
-    uploadProjectZip.single('file'),
-    async (req: Request, res: Response) => {
-      let db: DbAdapter | null = null;
-      let stagingJobDir: string | null = null;
-      const backups: Array<{ dest: string; existed: boolean; data?: Buffer }> = [];
-      try {
-        if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY !== 'true') {
-          res.status(403).json({
-            success: false,
-            code: 'PROJECT_DEPLOY_DISABLED',
-            message: 'Déploiement ZIP projet désactivé par sécurité (SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true requis).',
-          });
-          return;
-        }
-        const sigSecret = String(process.env.SAVIO_PROJECT_ZIP_HMAC_SECRET || '').trim();
-        if (!sigSecret) {
-          res.status(403).json({
-            success: false,
-            code: 'SIGNATURE_CONFIG_REQUIRED',
-            message: "SAVIO_PROJECT_ZIP_HMAC_SECRET requis pour vérifier l'intégrité du package.",
-          });
-          return;
-        }
-        const zipBuffer = getZipBufferFromRequest(req, 50 * 1024 * 1024);
-        if (!zipBuffer) {
-          res.status(400).json({ success: false, message: 'Veuillez sélectionner une archive .zip de projet.' });
-          return;
-        }
-        const rawSig = String(req.headers['x-savio-zip-signature'] || '').trim().toLowerCase();
-        const providedSig = rawSig.startsWith('sha256=') ? rawSig.slice(7) : rawSig;
-        const expectedSig = crypto.createHmac('sha256', sigSecret).update(zipBuffer).digest('hex');
-        const sigMatches =
-          /^[a-f0-9]{64}$/.test(providedSig) &&
-          crypto.timingSafeEqual(Buffer.from(expectedSig, 'hex'), Buffer.from(providedSig, 'hex'));
-        if (!sigMatches) {
-          logger.security('SECURITY', 'PROJECT_ZIP_BAD_SIGNATURE', 'Signature HMAC-SHA256 invalide sur /api/v1/project/install-zip', {
-            actorId: (req as any).sessionUser?.sub,
-            ip: extractClientIp(req),
-            status: 'blocked',
-          });
-          res.status(403).json({
-            success: false,
-            code: 'INVALID_SIGNATURE',
-            message: "Signature d'intégrité ZIP invalide.",
-          });
-          return;
-        }
-
-        const installModules = String(req.body?.installModules ?? 'true') !== 'false';
-        const applyCoreFiles = String(req.body?.applyCoreFiles ?? 'false') === 'true';
-
-        const backupAndCopy = (src: string, dest: string) => {
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          const existed = fs.existsSync(dest);
-          backups.push({ dest, existed, data: existed ? fs.readFileSync(dest) : undefined });
-          fs.copyFileSync(src, dest);
-        };
-
-        verifyZipMagicBytes(zipBuffer);
-        const zip = new AdmZip(zipBuffer);
-        const entries = validateZipSafety(zip, { maxEntries: 2500, maxUncompressedBytes: 100 * 1024 * 1024 });
-        const fileEntries = entries.filter((e) => !e.isDirectory);
-        const relPaths = fileEntries.map((e) => sanitizeZipRelPath(e.entryName));
-
-        let wrapperPrefix = '';
-        if (!relPaths.includes('package.json') && !relPaths.includes('savio-project.json') && !relPaths.includes('index.php')) {
-          const wrappedPkg = relPaths.find(
-            (p) => p.split('/').length === 2 && (p.endsWith('/package.json') || p.endsWith('/savio-project.json') || p.endsWith('/index.php'))
-          );
-          if (wrappedPkg) wrapperPrefix = `${wrappedPkg.split('/')[0]}/`;
-        }
-        const stripWrap = (p: string) => (wrapperPrefix && p.startsWith(wrapperPrefix) ? p.slice(wrapperPrefix.length) : p);
-
-        fs.mkdirSync(UNPACK_PROJECT_DIR, { recursive: true });
-        const jobId = `prj_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-        stagingJobDir = safeResolveUnder(UNPACK_PROJECT_DIR, jobId);
-        fs.mkdirSync(stagingJobDir, { recursive: true });
-
-        const safeCorePrefixes = ['install/', 'public/', 'api/', 'classes/'];
-        if (applyCoreFiles) safeCorePrefixes.push('src/');
-
-        let extractedCount = 0;
-        const installedModules: any[] = [];
-        let projectMeta: any = null;
-        let dataSnapshot: any = null;
-
-        for (const entry of fileEntries) {
-          const rel = stripWrap(sanitizeZipRelPath(entry.entryName));
-          if (!rel) continue;
-          if (
-            rel === 'install/install.lock' ||
-            rel === 'config/settings.inc.php' ||
-            rel === 'config/core-checksums.json' ||
-            rel === 'config/secrets-keyring.json' ||
-            rel === 'config/oidc-sso.json' ||
-            rel.startsWith('.env') ||
-            rel.endsWith('.key') ||
-            rel.endsWith('.pem') ||
-            rel.startsWith('var/unpack/')
-          ) {
-            continue;
-          }
-
-          const stagedFile = safeResolveUnder(stagingJobDir, rel);
-          fs.mkdirSync(path.dirname(stagedFile), { recursive: true });
-          fs.writeFileSync(stagedFile, entry.getData());
-
-          if (rel === 'savio-project.json' || rel === 'install/savio-manifest.json') {
-            projectMeta = safeJsonParse<any>(fs.readFileSync(stagedFile, 'utf8'), projectMeta);
-          }
-          if (rel === 'savio-state.json' || rel === 'backup/savio-backup.json') {
-            dataSnapshot = safeJsonParse<any>(fs.readFileSync(stagedFile, 'utf8'), null);
-          }
-
-          if (installModules && rel.startsWith('modules/')) {
-            const sub = rel.slice('modules/'.length);
-            const segs = sub.split('/').filter(Boolean);
-            if (segs.length >= 1) {
-              const ext = path.extname(rel).toLowerCase();
-              if (!isAllowedModuleExtension(ext)) {
-                throw new Error(`Extension de fichier non autorisée dans un module (${rel}).`);
-              }
-              if (segs.length === 1 && segs[0] === 'README.md') {
-                const dest = safeResolveUnder(MODULES_DIR, 'README.md');
-                backupAndCopy(stagedFile, dest);
-                extractedCount++;
-              } else if (SAFE_TECH_NAME_REGEX.test(segs[0])) {
-                const dest = safeResolveUnder(MODULES_DIR, sub);
-                backupAndCopy(stagedFile, dest);
-                extractedCount++;
-                if (segs.length === 2 && segs[1] === 'manifest.json') {
-                  const modJson = safeJsonParse<any>(fs.readFileSync(stagedFile, 'utf8'), null);
-                  if (modJson && modJson.id && modJson.name) {
-                    installedModules.push({
-                      ...modJson,
-                      technicalName: modJson.technicalName || segs[0],
-                      installPath: `/modules/${segs[0]}`,
-                    });
-                  }
-                }
-              }
-            }
-            continue;
-          }
-
-          if (safeCorePrefixes.some((pref) => rel.startsWith(pref)) || rel === 'index.php') {
-            const dest = safeResolveUnder(ROOT_DIR, rel);
-            backupAndCopy(stagedFile, dest);
-            extractedCount++;
-          }
-        }
-
-        if (currentDbConfig.connected) {
-          db = await openConnection(currentDbConfig);
-          const p = validatePrefix(currentDbConfig.prefix);
-          await ensureAllTables(db, p);
-          for (const mod of installedModules) {
-            if (db.engine === 'postgresql') {
-              await db.query(
-                `INSERT INTO "${p}modules" ("id_module", "payload_json") VALUES ($1, $2) ON CONFLICT ("id_module") DO UPDATE SET "payload_json" = EXCLUDED."payload_json"`,
-                [mod.id, JSON.stringify(mod)]
-              );
-            } else {
-              await db.query(
-                `INSERT INTO \`${p}modules\` (\`id_module\`, \`payload_json\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`payload_json\` = VALUES(\`payload_json\`)`,
-                [mod.id, JSON.stringify(mod)]
-              );
-            }
-          }
-        }
-
-        cacheManager.clearAll();
-        logger.info('PROJECT_ZIP_INSTALLED', `Package projet déployé (${extractedCount} fichiers)`, {
+    (req: Request, res: Response) => {
+      logger.security(
+        'SECURITY',
+        'PROJECT_ZIP_DEPLOY_REMOVED',
+        'Tentative d’appel à /api/v1/project/install-zip (fonctionnalité retirée pour prévention RCE).',
+        {
           actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
           ip: extractClientIp(req),
-        });
-
-        const unpackDirRel = `/var/unpack/project/${jobId}`;
-        res.json({
-          success: true,
-          unpackDir: unpackDirRel,
-          extractedCount,
-          installedModules,
-          projectMeta,
-          dataSnapshot,
-          message: `Package projet décompressé via ${unpackDirRel}/ et déployé (${extractedCount} fichiers extraits, ${installedModules.length} modules synchronisés).`,
-        });
-      } catch (err: any) {
-        for (const b of backups.reverse()) {
-          try {
-            if (b.existed && b.data) fs.writeFileSync(b.dest, b.data);
-            else if (!b.existed && fs.existsSync(b.dest)) fs.unlinkSync(b.dest);
-          } catch {
-            // best-effort rollback
-          }
+          status: 'blocked',
         }
-        res.status(400).json({
-          success: false,
-          message: publicErrorMessage(err, 'Échec du déploiement du package projet .zip (rollback effectué).'),
-        });
-      } finally {
-        if (stagingJobDir && fs.existsSync(stagingJobDir)) {
-          try {
-            fs.rmSync(stagingJobDir, { recursive: true, force: true });
-          } catch {
-            // ignore
-          }
-        }
-        if (db) {
-          try {
-            await db.end();
-          } catch {
-            // ignore
-          }
-        }
-      }
+      );
+      res.status(410).json({
+        success: false,
+        code: 'PROJECT_DEPLOY_REMOVED',
+        message: 'Déploiement ZIP projet désactivé et retiré par sécurité. Déployez les mises à jour via votre pipeline CI/CD.',
+      });
     }
   );
 }

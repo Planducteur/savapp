@@ -252,9 +252,6 @@ try {
                 ]);
                 savio_log($rootDir, 'security', 'SECURITY', 'PHP_LOGIN_SUCCESS', "Connexion PHP réussie pour {$email}");
                 $resp = ['success' => true, 'user' => $user, 'csrfToken' => $csrf];
-                if (getenv('SAVIO_ALLOW_JSON_BEARER_TOKEN') === 'true') {
-                    $resp['token'] = $token;
-                }
                 echo json_encode($resp);
                 exit;
 
@@ -451,6 +448,8 @@ try {
                 exit;
 
             case 'system/architecture':
+                savio_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
                 echo json_encode([
                     'architecture' => 'prestashop-php-compiled',
                     'runtime' => 'PHP ' . PHP_VERSION,
@@ -467,27 +466,18 @@ try {
 
     switch ($action) {
         case 'health':
-            echo json_encode([
-                'status' => 'ok',
-                'service' => 'SAV.IO PHP API Webservice (PrestaShop Architecture)',
-                'php_version' => PHP_VERSION,
-                'zip_archive_enabled' => class_exists('ZipArchive'),
-                'pdo_mysql_enabled' => extension_loaded('pdo_mysql'),
-                'directories' => [
-                    'install' => is_dir($installDir),
-                    'unpack_modules' => is_dir($unpackModulesDir),
-                    'unpack_project' => is_dir($unpackProjectDir),
-                    'cache' => is_dir($rootDir . '/var/cache'),
-                    'logs' => is_dir($rootDir . '/var/logs'),
-                    'modules' => is_dir($modulesDir),
-                    'classes' => is_dir($rootDir . '/classes'),
-                    'config_present' => file_exists($configFile),
-                ],
-                'time' => date('c'),
-            ]);
+            echo json_encode(['status' => 'ok']);
             break;
 
         case 'unpack_status':
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'error' => 'Méthode POST requise.']);
+                exit;
+            }
+            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
+            savio_php_require_csrf($rootDir, $actor);
+            header('Cache-Control: no-store');
             echo json_encode([
                 'success' => true,
                 'directories' => [
@@ -712,62 +702,14 @@ try {
             break;
 
         case 'project_install_zip':
-            savio_rate_limit_check($rootDir, 'php_zip_upload', 15, 300);
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
-            if (getenv('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY') !== 'true') {
-                http_response_code(403);
-                echo json_encode(['success' => false, 'code' => 'PROJECT_DEPLOY_DISABLED', 'error' => 'Déploiement ZIP projet désactivé par sécurité (SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true requis).']);
-                exit;
-            }
-            $zipInput = savio_obtain_uploaded_zip($body, 50 * 1024 * 1024);
-            $zipPath = $zipInput['path'];
-            $sigSecret = trim((string)getenv('SAVIO_PROJECT_ZIP_HMAC_SECRET'));
-            if ($sigSecret === '') {
-                if ($zipInput['isTemp']) @unlink($zipPath);
-                http_response_code(403);
-                echo json_encode(['success' => false, 'code' => 'SIGNATURE_CONFIG_REQUIRED', 'error' => 'SAVIO_PROJECT_ZIP_HMAC_SECRET requis pour vérifier l’intégrité du package.']);
-                exit;
-            }
-            $providedSig = strtolower(trim((string)($_SERVER['HTTP_X_SAVIO_ZIP_SIGNATURE'] ?? '')));
-            if (str_starts_with($providedSig, 'sha256=')) {
-                $providedSig = substr($providedSig, 7);
-            }
-            $expectedSig = hash_hmac_file('sha256', $zipPath, $sigSecret);
-            if (!preg_match('/^[a-f0-9]{64}$/', $providedSig) || !hash_equals($expectedSig, $providedSig)) {
-                if ($zipInput['isTemp']) @unlink($zipPath);
-                savio_log($rootDir, 'security', 'SECURITY', 'PHP_PROJECT_ZIP_BAD_SIG', 'Signature HMAC-SHA256 invalide sur project_install_zip', ['actorId' => (string)($actor['sub'] ?? '')]);
-                http_response_code(403);
-                echo json_encode(['success' => false, 'code' => 'INVALID_SIGNATURE', 'error' => 'Signature d’intégrité ZIP invalide.']);
-                exit;
-            }
-            $jobId = 'prj_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3));
-            $stagingDir = $unpackProjectDir . DIRECTORY_SEPARATOR . $jobId;
-            try {
-                $extracted = savio_extract_to_unpack($zipPath, $stagingDir, 2500, 100 * 1024 * 1024);
-                $deployed = 0;
-                foreach ($extracted as $rel) {
-                    if ((str_starts_with($rel, 'modules/') || str_starts_with($rel, 'install/') || str_starts_with($rel, 'public/') || str_starts_with($rel, 'api/') || str_starts_with($rel, 'classes/'))
-                        && $rel !== 'install/install.lock' && $rel !== 'config/settings.inc.php' && $rel !== 'config/core-checksums.json') {
-                        $src = savio_safe_resolve($stagingDir, $rel);
-                        $dst = savio_safe_resolve($rootDir, $rel);
-                        if (!is_dir(dirname($dst))) mkdir(dirname($dst), 0775, true);
-                        copy($src, $dst);
-                        $deployed++;
-                    }
-                }
-                savio_cache_clear($rootDir);
-                echo json_encode([
-                    'success' => true,
-                    'unpackDir' => "/var/unpack/project/{$jobId}",
-                    'extractedCount' => $deployed,
-                    'message' => "Package projet décompressé dans /var/unpack/project/{$jobId} et déployé ({$deployed} fichiers).",
-                ]);
-            } finally {
-                savio_rrmdir($stagingDir);
-                if ($zipInput['isTemp']) @unlink($zipPath);
-            }
-            break;
+            savio_log($rootDir, 'security', 'SECURITY', 'PHP_PROJECT_ZIP_REMOVED', 'Tentative d’appel à project_install_zip (action retirée pour prévention RCE).');
+            http_response_code(410);
+            echo json_encode([
+                'success' => false,
+                'code' => 'PROJECT_DEPLOY_REMOVED',
+                'error' => 'Déploiement ZIP projet désactivé et retiré par sécurité. Déployez les mises à jour via votre pipeline CI/CD.',
+            ]);
+            exit;
 
         case 'clients':
             $actor = savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
@@ -807,8 +749,9 @@ try {
                 try {
                     $c = savio_sanitize_client_dto(is_array($body['client'] ?? null) ? $body['client'] : $body);
                 } catch (InvalidArgumentException $ve) {
+                    savio_log($rootDir, 'security', 'WARN', 'PHP_CLIENT_DTO_INVALID', $ve->getMessage());
                     http_response_code(400);
-                    echo json_encode(['success' => false, 'error' => $ve->getMessage()]);
+                    echo json_encode(['success' => false, 'code' => 'INVALID_INPUT', 'error' => 'Données client invalides.']);
                     exit;
                 }
                 $encAddr = savio_encrypt_db_field($rootDir, $c['address']);
@@ -939,7 +882,7 @@ try {
             break;
     }
 } catch (Throwable $e) {
-    savio_log($rootDir, 'app', 'ERROR', 'PHP_API_EXCEPTION', $e->getMessage());
+    savio_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION', $e->getMessage());
     http_response_code(500);
-    echo json_encode(['success' => false, 'error' => savio_public_error($e, 'Erreur interne API.')]);
+    echo json_encode(['success' => false, 'code' => 'INTERNAL_ERROR', 'error' => savio_public_error($e, 'INTERNAL_ERROR : Erreur interne API.')]);
 }

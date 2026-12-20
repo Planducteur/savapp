@@ -75,7 +75,13 @@ export function sanitizeZipRelPath(rawName: string): string {
     if ((seg.startsWith('.env') && seg !== '.env.example') || SECRET_FILENAMES.has(seg)) {
       throw new Error(`Fichier sensible interdit dans le ZIP : ${rawName}`);
     }
-    if (lowerSeg.endsWith('.key') || lowerSeg.endsWith('.pem') || lowerSeg === 'secrets-keyring.json' || lowerSeg === 'oidc-sso.json') {
+    if (
+      lowerSeg.endsWith('.key') ||
+      lowerSeg.endsWith('.pem') ||
+      lowerSeg === 'secrets-keyring.json' ||
+      lowerSeg === 'oidc-sso.json' ||
+      lowerSeg === 'savapp-sync.json'
+    ) {
       throw new Error(`Fichier de secret ou clé interdit dans le ZIP : ${rawName}`);
     }
     if (FORBIDDEN_TOP_SEGMENTS.has(seg)) {
@@ -309,11 +315,15 @@ export function parseModuleZipBuffer(buffer: Buffer) {
 
 export function addDirectoryToZip(zip: AdmZip, absDir: string, zipBase: string) {
   if (!fs.existsSync(absDir)) return;
-  const normBase = zipBase.replace(/\\/g, '/');
+  const normBase = zipBase.replace(/\\/g, '/').toLowerCase();
+  if (normBase === 'config' || normBase.startsWith('config/')) return;
   const isUnpackJobRoot = normBase === 'var/unpack/modules' || normBase === 'var/unpack/project';
   const isCacheJobRoot = normBase === 'var/cache' || normBase === 'var/logs';
   const entries = fs.readdirSync(absDir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.isDirectory() && entry.name.toLowerCase() === 'config') {
+      continue;
+    }
     if (
       FORBIDDEN_TOP_SEGMENTS.has(entry.name) ||
       SECRET_FILENAMES.has(entry.name) ||

@@ -15,9 +15,11 @@ import {
   encryptDbField,
   extractAccessTokenFromRequest,
   extractClientIp,
+  generateTrackingToken,
   hasInstallLockFile,
   hashPassword,
   hashSecretToken,
+  hashTrackingToken,
   isSessionIdRevokedInMemory,
   pickAllowedFields,
   publicErrorMessage,
@@ -427,44 +429,43 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
   };
 }
 
+export type DbErrorCode = 'DB_CONNECTION_FAILED' | 'DB_AUTH_FAILED' | 'UPSTREAM_TIMEOUT';
+
+export function classifyDbErrorCode(err: any): DbErrorCode {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === 'ER_ACCESS_DENIED_ERROR' || code === '28P01' || code === '28000') {
+    return 'DB_AUTH_FAILED';
+  }
+  if (code === 'ETIMEDOUT' || msg.includes('timeout')) {
+    return 'UPSTREAM_TIMEOUT';
+  }
+  return 'DB_CONNECTION_FAILED';
+}
+
 export function formatDbDiagnostic(
   err: any,
   cfg: { host: string; port: number; user: string; database: string; engine?: SqlDialect }
 ): string {
-  const code = err?.code || '';
-  const msg = String(err?.message || '');
+  const rawCode = String(err?.code || 'UNKNOWN');
+  const rawMsg = String(err?.message || 'Erreur inconnue de connexion à la base de données.');
+  const publicCode = classifyDbErrorCode(err);
 
-  if (code === 'ER_ACCESS_DENIED_ERROR' || code === '28P01' || code === '28000') {
-    const activeUser = err?.poolerUser || cfg.user;
-    return `Accès refusé pour l'utilisateur '${activeUser}'. Vérifiez l'identifiant et le mot de passe de votre base de données.`;
+  // Write full redacted diagnostic only server-side in var/logs/security.log
+  logger.security(
+    'ERROR',
+    publicCode,
+    `Diagnostic SQL interne (${cfg.engine || 'sql'} ${cfg.host}:${cfg.port}/${cfg.database} code=${rawCode}) : ${rawMsg}`,
+    { status: 'blocked' }
+  );
+
+  if (publicCode === 'DB_AUTH_FAILED') {
+    return 'DB_AUTH_FAILED : Authentification base de données refusée.';
   }
-  if (code === 'ER_BAD_DB_ERROR' || code === '3D000') {
-    return `La base de données '${cfg.database}' n'existe pas sur ce serveur (sur Supabase, le nom par défaut est 'postgres').`;
+  if (publicCode === 'UPSTREAM_TIMEOUT') {
+    return 'UPSTREAM_TIMEOUT : Délai de connexion à la base de données dépassé.';
   }
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
-    return `Hôte '${cfg.host}' introuvable. Vérifiez l'adresse du serveur SQL (ex: aws-0-eu-central-1.pooler.supabase.com, db.xxxx.supabase.co ou xxx.mysql.db).`;
-  }
-  if (code === 'ECONNREFUSED' || code === 'ENETUNREACH') {
-    if (cfg.host.includes('supabase.co')) {
-      return `Connexion refusée sur l'hôte direct IPv6 ${cfg.host}:${cfg.port}. Utilisez le Session Pooler IPv4 Supabase (ex: aws-0-eu-central-1.pooler.supabase.com, port 5432, utilisateur postgres.<id-projet>) ou collez votre DIRECT_URL.`;
-    }
-    return `Connexion refusée sur ${cfg.host}:${cfg.port}. Vérifiez le port (${cfg.engine === 'postgresql' ? '5432 ou 6543 pour Supabase' : '3306'}) et que le serveur est accessible.`;
-  }
-  if (
-    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
-    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
-    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-    code === 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' ||
-    msg.toLowerCase().includes('self-signed certificate') ||
-    msg.toLowerCase().includes('self signed certificate') ||
-    msg.toLowerCase().includes('unable to verify the first certificate')
-  ) {
-    return "Certificat SSL auto-signé ou autorité racine non reconnue (fréquent sur Supabase Pooler ou hébergement mutualisé). Cochez l'option « Accepter les certificats auto-signés » (ou utilisez ?sslmode=no-verify / DB_SSL_REJECT_UNAUTHORIZED=false), ou fournissez le certificat CA via DB_SSL_CA.";
-  }
-  if (code === 'ETIMEDOUT' || msg.toLowerCase().includes('timeout')) {
-    return `Délai dépassé vers ${cfg.host}:${cfg.port}. Sur Supabase, utilisez le Session Pooler IPv4 (port 5432, aws-0-*.pooler.supabase.com) si l'hôte direct IPv6 n'est pas joignable.`;
-  }
-  return msg || 'Erreur inconnue de connexion à la base de données.';
+  return 'DB_CONNECTION_FAILED : Impossible de communiquer avec la base de données.';
 }
 
 export async function testDatabaseConnection(cfg: ActiveDbConfig) {
@@ -518,10 +519,11 @@ export async function testDatabaseConnection(cfg: ActiveDbConfig) {
     };
   } catch (err: any) {
     const latencyMs = Date.now() - startTime;
+    const publicCode = classifyDbErrorCode(err);
     return {
       success: false,
       engine: cfg.engine,
-      code: err?.code || 'UNKNOWN_ERROR',
+      code: publicCode,
       latencyMs,
       message: formatDbDiagnostic(err, cfg),
     };
@@ -641,6 +643,8 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     ];
     for (const sql of pgAlters) await safeAlterColumn(db, sql);
 
+    await backfillMissingTrackingTokens(db, p);
+
     // Best-effort PostgreSQL Native Row-Level Security (defense-in-depth alongside app-level RLS)
     const rlsBlocks = [
       `ALTER TABLE "${p}tickets" ENABLE ROW LEVEL SECURITY`,
@@ -729,7 +733,47 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   ];
   for (const sql of mysqlAlters) await safeAlterColumn(db, sql);
 
+  await backfillMissingTrackingTokens(db, p);
+
   return tableNames;
+}
+
+export async function backfillMissingTrackingTokens(db: DbAdapter, prefix: string): Promise<number> {
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  const selectSql = isPg
+    ? `SELECT "id_ticket" FROM "${p}tickets" WHERE "tracking_token_hash" IS NULL OR TRIM("tracking_token_hash") = ''`
+    : `SELECT \`id_ticket\` FROM \`${p}tickets\` WHERE \`tracking_token_hash\` IS NULL OR TRIM(\`tracking_token_hash\`) = ''`;
+
+  let rows: any[] = [];
+  try {
+    rows = await db.query(selectSql);
+  } catch {
+    return 0;
+  }
+
+  let updated = 0;
+  const nowIso = new Date().toISOString();
+  for (const row of rows) {
+    const idTicket = String(row?.id_ticket || '').trim();
+    if (!idTicket) continue;
+    const tokenHash = hashTrackingToken(generateTrackingToken());
+    const updateSql = isPg
+      ? `UPDATE "${p}tickets" SET "tracking_token_hash" = $1, "tracking_token_created_at" = $2 WHERE "id_ticket" = $3 AND ("tracking_token_hash" IS NULL OR TRIM("tracking_token_hash") = '')`
+      : `UPDATE \`${p}tickets\` SET \`tracking_token_hash\` = ?, \`tracking_token_created_at\` = ? WHERE \`id_ticket\` = ? AND (\`tracking_token_hash\` IS NULL OR TRIM(\`tracking_token_hash\`) = '')`;
+    await db.query(updateSql, [tokenHash, nowIso, idTicket]);
+    updated++;
+  }
+
+  if (updated > 0) {
+    logger.security(
+      'SECURITY',
+      'TRACKING_TOKEN_MIGRATION',
+      `Migration : ${updated} fiche(s) existante(s) sécurisée(s) avec un tracking_token_hash aléatoire (256 bits).`,
+      { status: 'ok' }
+    );
+  }
+  return updated;
 }
 
 const SAVIO_TABLE_SHORT_NAMES = [
@@ -1609,13 +1653,15 @@ export async function syncFullStateToDb(
           JSON.stringify(t.history || []),
           t.originInterventionId || null,
           t.originInterventionNumber || null,
+          hashTrackingToken(generateTrackingToken()),
+          new Date().toISOString(),
           t.createdAt || new Date().toISOString(),
           t.updatedAt || new Date().toISOString(),
         ];
         if (isPg) {
           await db.query(
-            `INSERT INTO "${p}tickets" ("id_ticket", "code", "id_client", "client_json", "status", "urgency", "assigned_technician_id", "assigned_technician_name", "device_json", "reported_problem", "symptoms_json", "diagnostic_notes_json", "allocated_parts_json", "labor_items_json", "intake_fee", "qualirepar_bonus", "deposit_paid", "total_ht", "total_tva", "total_ttc", "balance_due", "devis_json", "tiime_invoice_json", "invoice_id", "invoice_number", "applied_credits_json", "history_json", "origin_intervention_id", "origin_intervention_number", "created_at", "updated_at")
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
+            `INSERT INTO "${p}tickets" ("id_ticket", "code", "id_client", "client_json", "status", "urgency", "assigned_technician_id", "assigned_technician_name", "device_json", "reported_problem", "symptoms_json", "diagnostic_notes_json", "allocated_parts_json", "labor_items_json", "intake_fee", "qualirepar_bonus", "deposit_paid", "total_ht", "total_tva", "total_ttc", "balance_due", "devis_json", "tiime_invoice_json", "invoice_id", "invoice_number", "applied_credits_json", "history_json", "origin_intervention_id", "origin_intervention_number", "tracking_token_hash", "tracking_token_created_at", "created_at", "updated_at")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
              ON CONFLICT ("id_ticket") DO UPDATE SET
                "code" = EXCLUDED."code", "id_client" = EXCLUDED."id_client", "client_json" = EXCLUDED."client_json",
                "status" = EXCLUDED."status", "urgency" = EXCLUDED."urgency", "assigned_technician_id" = EXCLUDED."assigned_technician_id",
@@ -1634,8 +1680,8 @@ export async function syncFullStateToDb(
           );
         } else {
           await db.query(
-            `INSERT INTO \`${p}tickets\` (\`id_ticket\`, \`code\`, \`id_client\`, \`client_json\`, \`status\`, \`urgency\`, \`assigned_technician_id\`, \`assigned_technician_name\`, \`device_json\`, \`reported_problem\`, \`symptoms_json\`, \`diagnostic_notes_json\`, \`allocated_parts_json\`, \`labor_items_json\`, \`intake_fee\`, \`qualirepar_bonus\`, \`deposit_paid\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`balance_due\`, \`devis_json\`, \`tiime_invoice_json\`, \`invoice_id\`, \`invoice_number\`, \`applied_credits_json\`, \`history_json\`, \`origin_intervention_id\`, \`origin_intervention_number\`, \`created_at\`, \`updated_at\`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO \`${p}tickets\` (\`id_ticket\`, \`code\`, \`id_client\`, \`client_json\`, \`status\`, \`urgency\`, \`assigned_technician_id\`, \`assigned_technician_name\`, \`device_json\`, \`reported_problem\`, \`symptoms_json\`, \`diagnostic_notes_json\`, \`allocated_parts_json\`, \`labor_items_json\`, \`intake_fee\`, \`qualirepar_bonus\`, \`deposit_paid\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`balance_due\`, \`devis_json\`, \`tiime_invoice_json\`, \`invoice_id\`, \`invoice_number\`, \`applied_credits_json\`, \`history_json\`, \`origin_intervention_id\`, \`origin_intervention_number\`, \`tracking_token_hash\`, \`tracking_token_created_at\`, \`created_at\`, \`updated_at\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                \`code\` = VALUES(\`code\`), \`id_client\` = VALUES(\`id_client\`), \`client_json\` = VALUES(\`client_json\`),
                \`status\` = VALUES(\`status\`), \`urgency\` = VALUES(\`urgency\`), \`assigned_technician_id\` = VALUES(\`assigned_technician_id\`),

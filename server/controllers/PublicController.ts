@@ -78,9 +78,11 @@ function timingSafeTextEqual(aStr: string, bStr: string): boolean {
 function extractTrackingTokenFromRequest(req: Request): string {
   const hdr = req.headers['x-tracking-token'];
   if (typeof hdr === 'string' && hdr.trim()) return hdr.trim();
-  const q = req.query?.t;
-  if (typeof q === 'string' && q.trim()) return q.trim();
-  if (typeof req.body?.trackingToken === 'string' && req.body.trackingToken.trim()) {
+  if (
+    req.method.toUpperCase() === 'POST' &&
+    typeof req.body?.trackingToken === 'string' &&
+    req.body.trackingToken.trim()
+  ) {
     return req.body.trackingToken.trim();
   }
   return '';
@@ -89,13 +91,13 @@ function extractTrackingTokenFromRequest(req: Request): string {
 function isTrackingTokenValid(req: Request, ticketRow: any, devisData: any): boolean {
   const storedHash = String(ticketRow?.tracking_token_hash || devisData?.trackingTokenHash || '').trim();
   const providedToken = extractTrackingTokenFromRequest(req);
-  const requireToken = process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'true' || Boolean(storedHash);
+  const requireToken = process.env.SAVIO_TRACK_REQUIRE_TOKEN !== 'false' || Boolean(storedHash);
   if (!requireToken) return true;
   if (!providedToken || providedToken.length < 22) return false;
   if (storedHash) {
     return timingSafeTextEqual(hashTrackingToken(providedToken), storedHash);
   }
-  // When SAVIO_TRACK_REQUIRE_TOKEN=true and no per-ticket token hash exists yet, deny access.
+  // When no per-ticket token hash exists yet, deny access.
   // Never derive a secret from the business ticket code alone.
   return false;
 }
@@ -319,12 +321,17 @@ export function registerPublicRoutes(app: Express) {
           return { ok: true as const, results };
         } catch (err: any) {
           const isAbort = err?.name === 'AbortError';
+          const code = isAbort ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR';
+          logger.security('WARN', `PUBLIC_COMPANY_${code}`, `Échec annuaire data.gouv.fr : ${String(err?.message || err)}`, {
+            status: 'blocked',
+          });
           return {
             ok: false as const,
             status: 502,
+            code,
             message: isAbort
-              ? "Délai dépassé lors de la consultation de l'annuaire data.gouv.fr."
-              : `Erreur lors de la recherche d'entreprise : ${err?.message || 'Erreur réseau'}`,
+              ? 'UPSTREAM_TIMEOUT : Délai dépassé lors de la consultation du service externe.'
+              : 'UPSTREAM_ERROR : Service externe temporairement indisponible.',
           };
         }
       })().finally(() => {
@@ -339,6 +346,7 @@ export function registerPublicRoutes(app: Express) {
     if (!outcome.ok) {
       res.status(outcome.status).json({
         success: false,
+        code: (outcome as any).code || 'UPSTREAM_ERROR',
         message: outcome.message,
         results: [],
       });
@@ -510,15 +518,25 @@ export function registerPublicRoutes(app: Express) {
       cacheManager.set('geo_distance', cacheKey, payload, 600);
       res.json(payload);
     } catch (err: any) {
+      const isAbort = err?.name === 'AbortError' || String(err?.message || '').toLowerCase().includes('timeout');
+      const code = isAbort ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_ERROR';
+      logger.security('WARN', `PUBLIC_GEO_${code}`, `Échec calcul distance : ${String(err?.message || err)}`, {
+        ip: extractClientIp(req),
+        status: 'blocked',
+      });
       res.status(502).json({
         success: false,
-        message: `Erreur calcul distance : ${err?.message || 'Service indisponible'}`,
+        code,
+        message: isAbort
+          ? 'UPSTREAM_TIMEOUT : Délai dépassé lors du calcul de distance.'
+          : 'UPSTREAM_ERROR : Service de calcul de distance temporairement indisponible.',
       });
     }
   });
 
   app.get('/api/v1/public/track/:code', trackingLimiter, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const ip = extractClientIp(req);
     const rawCode = String(req.params.code || '').trim();
     if (!rawCode || rawCode.length < 4 || rawCode.length > 96) {
@@ -687,6 +705,7 @@ export function registerPublicRoutes(app: Express) {
 
   app.post('/api/v1/public/track/:code/sign-devis', signDevisLimiter, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const ip = extractClientIp(req);
     const rawCode = String(req.params.code || '').trim();
     const signatureSvg = typeof req.body?.signatureSvg === 'string' ? req.body.signatureSvg.trim() : '';
@@ -883,7 +902,7 @@ export function registerPublicRoutes(app: Express) {
           code: t.code,
           trackingToken: rawToken,
           createdAt,
-          trackingPath: `/?track=${encodeURIComponent(t.code)}&t=${encodeURIComponent(rawToken)}`,
+          trackingPath: `/?track=${encodeURIComponent(t.code)}#t=${encodeURIComponent(rawToken)}`,
         });
       } catch (err: any) {
         logger.sql('ERROR', 'TRACKING_TOKEN_ISSUE_ERROR', formatDbDiagnostic(err, currentDbConfig));

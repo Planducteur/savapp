@@ -62,6 +62,13 @@ import {
   writeInstallLock,
 } from '../classes/SecurityGuard';
 
+const adminDownloadRateLimiter = createRateLimiter({
+  name: 'admin_download',
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 10,
+  blockDurationMs: 15 * 60 * 1000,
+});
+
 const installActionRateLimiter = createRateLimiter({
   name: 'install_actions',
   windowMs: 10 * 60 * 1000,
@@ -264,7 +271,11 @@ export function registerDatabaseRoutes(app: Express) {
         const result = await testDatabaseConnection(configToTest);
         res.status(result.success ? 200 : 400).json(result);
       } catch (err: any) {
-        res.status(400).json({ success: false, message: err.message });
+        logger.security('ERROR', 'DB_TEST_CONN_ERROR', `Erreur test-connection SQL : ${String(err?.message || err)}`, {
+          actorId: (req as any).sessionUser?.sub,
+          ip: extractClientIp(req),
+        });
+        res.status(400).json({ success: false, code: 'DB_CONNECTION_FAILED', message: 'DB_CONNECTION_FAILED : Paramètres de base de données invalides.' });
       }
     }
   );
@@ -1152,35 +1163,57 @@ export function registerDatabaseRoutes(app: Express) {
     });
   });
 
-  app.get(
+  app.post(
     '/api/v1/database/export-phpmyadmin',
+    adminDownloadRateLimiter,
+    requireCsrfToken,
     requireDbAuthIfUsersExist,
     requireRole(['admin']),
-    (_req: Request, res: Response) => {
+    (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
       const filePath = path.resolve(ROOT_DIR, 'install', 'sql', 'savio_mysql_ovh_hostinger.sql');
       if (fs.existsSync(filePath)) {
+        logger.security('SECURITY', 'ADMIN_EXPORT_SQL', 'Export SQL phpMyAdmin téléchargé par administrateur.', {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
         res.setHeader('Content-Type', 'application/sql');
         res.setHeader('Content-Disposition', 'attachment; filename="savio_ovh_hostinger.sql"');
         res.sendFile(filePath);
       } else {
-        res.status(404).send('Fichier SQL introuvable');
+        res.status(404).json({ success: false, message: 'Fichier SQL introuvable.' });
       }
     }
   );
 
-  app.get(
+  app.post(
     '/api/v1/database/download-php-bridge',
+    adminDownloadRateLimiter,
+    requireCsrfToken,
     requireDbAuthIfUsersExist,
     requireRole(['admin']),
-    (_req: Request, res: Response) => {
-      const filePath = path.resolve(ROOT_DIR, 'public', 'savio_api.php');
-      if (fs.existsSync(filePath)) {
-        res.setHeader('Content-Type', 'application/x-httpd-php');
-        res.setHeader('Content-Disposition', 'attachment; filename="savio_api.php"');
-        res.sendFile(filePath);
-      } else {
-        res.status(404).send('Fichier PHP bridge introuvable');
-      }
+    (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      logger.security(
+        'WARN',
+        'ADMIN_PHP_BRIDGE_DOWNLOAD_REMOVED',
+        'Tentative de téléchargement du bridge PHP (désactivé pour éviter l’exposition de code source).',
+        {
+          actorId: (req as any).sessionUser?.sub,
+          actorRole: (req as any).sessionUser?.role,
+          ip: extractClientIp(req),
+          status: 'blocked',
+        }
+      );
+      res.status(410).json({
+        success: false,
+        code: 'PHP_BRIDGE_DOWNLOAD_REMOVED',
+        message: 'Le téléchargement direct du bridge PHP est désactivé par sécurité. Déployez /api/index.php via votre pipeline CI/CD.',
+      });
     }
   );
 }

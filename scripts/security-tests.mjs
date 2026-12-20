@@ -304,11 +304,38 @@ async function run() {
     assert.ok(ok, `Expected 401/403/503 (or NO_DB pre-install), got ${r.status}`);
   });
 
-  await test('GET /api/v1/public/track/SAV-NONEXISTENT-9999 does not reflect code on miss', async () => {
+  await test('GET /api/v1/public/track/SAV-NONEXISTENT-9999 does not reflect code on miss and sends no-store', async () => {
     const marker = 'SAV-NONEXISTENT-9999';
     const r = await req(`/api/v1/public/track/${marker}`);
     assert.ok([403, 404, 503].includes(r.status), `Expected 403/404/503, got ${r.status}`);
     assert.equal(r.text.includes(marker), false, 'Error response must not reflect raw ticket code');
+    assert.equal(r.headers.get('cache-control'), 'no-store', '/api/v1/public/track/:code must send Cache-Control: no-store');
+    assert.equal(r.headers.get('pragma'), 'no-cache', '/api/v1/public/track/:code must send Pragma: no-cache');
+  });
+
+  await test('Tracking token is required by default, rejects ?t= query strings, and backfills existing tickets', async () => {
+    const pubCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'PublicController.ts'), 'utf8');
+    assert.ok(
+      pubCtrl.includes("process.env.SAVIO_TRACK_REQUIRE_TOKEN !== 'false' || Boolean(storedHash)"),
+      'PublicController must require tracking token by default'
+    );
+    assert.equal(pubCtrl.includes('req.query?.t'), false, 'PublicController must not accept tracking token via ?t= query parameter');
+    assert.ok(pubCtrl.includes('#t='), 'Issued trackingPath must use URL fragment #t= instead of query string');
+    assert.equal(pubCtrl.includes('&t='), false, 'Issued trackingPath must not pass token in query string');
+
+    const trackView = fs.readFileSync(path.join(ROOT, 'src', 'components', 'customer', 'PublicTrackingView.tsx'), 'utf8');
+    assert.equal(
+      trackView.includes("URLSearchParams(window.location.search).get('t')"),
+      false,
+      'PublicTrackingView must not read tracking token from query string'
+    );
+    assert.ok(trackView.includes('window.location.hash'), 'PublicTrackingView must read tracking token from URL fragment');
+
+    const dbMgr = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'DatabaseManager.ts'), 'utf8');
+    assert.ok(dbMgr.includes('backfillMissingTrackingTokens'), 'DatabaseManager must backfill tracking_token_hash for existing tickets');
+
+    const envExample = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+    assert.ok(envExample.includes('SAVIO_TRACK_REQUIRE_TOKEN="true"'), '.env.example must default SAVIO_TRACK_REQUIRE_TOKEN to true');
   });
 
   // 7. Policy drift & .htaccess hardening check
@@ -372,6 +399,184 @@ async function run() {
     const entrySrc = fs.readFileSync(path.join(ROOT, 'server', 'server-entry.ts'), 'utf8');
     assert.ok(entrySrc.includes('assertSafeProductionConfig'), 'server-entry must call assertSafeProductionConfig');
     assert.ok(entrySrc.includes('globalApiLimiter'), 'server-entry must mount global /api rate limiter');
+  });
+
+  await test('Arbitrary project_install_zip deployment is removed in both PHP and Node/TS', async () => {
+    const apiPhp = fs.readFileSync(path.join(ROOT, 'api', 'index.php'), 'utf8');
+    assert.ok(apiPhp.includes('PROJECT_DEPLOY_REMOVED'), 'api/index.php must disable project_install_zip with PROJECT_DEPLOY_REMOVED');
+    const projIdx = apiPhp.indexOf("case 'project_install_zip':");
+    const nextCaseIdx = apiPhp.indexOf("case 'clients':", projIdx);
+    const projBlock = projIdx >= 0 && nextCaseIdx > projIdx ? apiPhp.slice(projIdx, nextCaseIdx) : '';
+    assert.ok(projBlock.length > 0, 'project_install_zip case must exist as a 410 tombstone');
+    assert.equal(projBlock.includes('copy('), false, 'project_install_zip must not copy any files');
+    assert.equal(projBlock.includes('savio_extract_to_unpack'), false, 'project_install_zip must not extract any ZIP');
+
+    const modCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'ModulesProjectController.ts'), 'utf8');
+    assert.ok(modCtrl.includes('PROJECT_DEPLOY_REMOVED'), 'ModulesProjectController must retire /api/v1/project/install-zip');
+    assert.equal(modCtrl.includes("const safeCorePrefixes = ['install/', 'public/', 'api/', 'classes/']"), false, 'Must not allow core overwrite from ZIP');
+  });
+
+  await test('PHP files outside api/index.php are blocked and dist/ ships no savio_api.php', async () => {
+    const phpProbe = await req('/savio_api.php');
+    assert.equal(phpProbe.status, 403, `Expected 403 for direct /savio_api.php request, got ${phpProbe.status}`);
+
+    const htaccess = fs.readFileSync(path.join(ROOT, '.htaccess'), 'utf8');
+    assert.ok(htaccess.includes('RewriteRule \\.(php|phtml|phar)$ - [F,L,NC]'), '.htaccess must block direct PHP execution outside api/index.php');
+
+    const distPhp = path.join(ROOT, 'dist', 'savio_api.php');
+    assert.equal(fs.existsSync(distPhp), false, 'dist/savio_api.php must not be emitted in production build');
+  });
+
+  await test('JSON access token exposure flag is permanently removed across TS, PHP, and .env.example', async () => {
+    for (const rel of [
+      'server/classes/SecurityGuard.ts',
+      'server/controllers/AuthController.ts',
+      'api/index.php',
+      '.env.example',
+    ]) {
+      const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      assert.equal(content.includes('SAVIO_ALLOW_JSON_BEARER_TOKEN'), false, `${rel} must not reference SAVIO_ALLOW_JSON_BEARER_TOKEN`);
+      assert.equal(content.includes('shouldExposeJsonAccessToken'), false, `${rel} must not reference shouldExposeJsonAccessToken`);
+    }
+  });
+
+  await test('Admin download endpoints require POST + CSRF and never serve raw PHP bridge source', async () => {
+    for (const route of ['/api/v1/database/export-phpmyadmin', '/api/v1/database/download-php-bridge']) {
+      const getResp = await req(route);
+      assert.equal(getResp.status, 404, `GET ${route} must not be exposed`);
+
+      const postNoCsrf = await req(route, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(postNoCsrf.status, 403, `POST ${route} without CSRF must return 403`);
+    }
+    const dbCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'DatabaseController.ts'), 'utf8');
+    assert.ok(dbCtrl.includes('adminDownloadRateLimiter'), 'Admin downloads must be rate limited');
+    assert.ok(dbCtrl.includes('PHP_BRIDGE_DOWNLOAD_REMOVED'), 'PHP bridge download must be retired');
+    assert.equal(dbCtrl.includes("filename=\"savio_api.php\""), false, 'Must not send savio_api.php source directly');
+  });
+
+  await test('PHP health is minimal and system/architecture + unpack_status require admin auth', async () => {
+    const apiPhp = fs.readFileSync(path.join(ROOT, 'api', 'index.php'), 'utf8');
+
+    const healthIdx = apiPhp.indexOf("case 'health':");
+    const unpackIdx = apiPhp.indexOf("case 'unpack_status':", healthIdx);
+    const cacheClearIdx = apiPhp.indexOf("case 'cache_clear':", unpackIdx);
+    const healthBlock = apiPhp.slice(healthIdx, unpackIdx);
+    const unpackBlock = apiPhp.slice(unpackIdx, cacheClearIdx);
+
+    assert.ok(healthBlock.includes("['status' => 'ok']"), 'PHP health must return minimal { status: ok }');
+    assert.equal(healthBlock.includes('PHP_VERSION'), false, 'PHP health must not leak PHP_VERSION');
+    assert.equal(healthBlock.includes('pdo_mysql'), false, 'PHP health must not leak extension state');
+
+    assert.ok(unpackBlock.includes('savio_php_require_mutation_auth($rootDir, $cfg, true)'), 'unpack_status must require admin');
+    assert.ok(unpackBlock.includes('savio_php_require_csrf'), 'unpack_status must require CSRF');
+
+    const archIdx = apiPhp.indexOf("case 'system/architecture':");
+    const archBlock = apiPhp.slice(archIdx, healthIdx);
+    assert.ok(archBlock.includes('savio_php_require_mutation_auth($rootDir, $cfg, true)'), 'PHP system/architecture must require admin');
+  });
+
+  await test('POST /api/v1/email/send enforces CSRF, admin/email:send scope, per-user rate limit, recipient check, 5 MB cap, magic-byte MIME check, and sanitized errors', async () => {
+    const noCsrf = await req('/api/v1/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(noCsrf.status, 403, `POST /api/v1/email/send without CSRF must return 403, got ${noCsrf.status}`);
+    assert.equal(noCsrf.headers.get('cache-control'), 'no-store', '/api/v1/email/send must send Cache-Control: no-store');
+
+    const withCsrf = await req('/api/v1/email/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+        ...(csrfCookie ? { Cookie: csrfCookie } : {}),
+      },
+      body: JSON.stringify({ to: 'evil@external.example', subject: 'Test', text: 'Body' }),
+    });
+    const ok = [401, 403, 503].includes(withCsrf.status) || (isPreInstallBootstrap && withCsrf.status === 400 && withCsrf.json?.code === 'NO_DB');
+    assert.ok(ok, `Unauthenticated /api/v1/email/send must deny or fail closed (NO_DB), got ${withCsrf.status}`);
+
+    const emailCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'EmailController.ts'), 'utf8');
+    assert.ok(emailCtrl.includes("requireRole(['admin'])"), 'EmailController must require admin role on /email/send');
+    assert.ok(emailCtrl.includes("requireScope('email:send')"), 'EmailController must check email:send scope');
+    assert.ok(emailCtrl.includes('emailSendRateLimiter'), 'EmailController must enforce dedicated rate limiter');
+    assert.ok(emailCtrl.includes('5 * 1024 * 1024'), 'EmailController must cap attachments at 5 MB');
+    assert.ok(emailCtrl.includes('detectRealAttachmentMime'), 'EmailController must inspect real attachment MIME bytes');
+    assert.ok(emailCtrl.includes('isAllowedEmailRecipient'), 'EmailController must validate recipients strictly');
+    assert.equal(emailCtrl.includes('return raw;'), false, 'formatFriendlyMailError must not return raw provider errors');
+    assert.equal(emailCtrl.includes('errBody.slice(0, 120)'), false, 'Brevo/Resend verification must not leak raw upstream bodies');
+  });
+
+  await test('Verbose DB, mail, public, and PHP errors return generic codes and guard SAVIO_DEBUG in production', async () => {
+    const secGuard = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'SecurityGuard.ts'), 'utf8');
+    assert.ok(secGuard.includes('isDebugModeAllowed'), 'SecurityGuard must define isDebugModeAllowed()');
+    assert.ok(secGuard.includes('SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE'), 'Debug disclosure must require explicit override in production');
+
+    const dbMgr = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'DatabaseManager.ts'), 'utf8');
+    const diagStart = dbMgr.indexOf('export function formatDbDiagnostic(');
+    const diagEnd = dbMgr.indexOf('export async function testDatabaseConnection(', diagStart);
+    const diagBlock = dbMgr.slice(diagStart, diagEnd);
+    assert.ok(diagBlock.includes('DB_CONNECTION_FAILED'), 'formatDbDiagnostic must return DB_CONNECTION_FAILED');
+    assert.ok(diagBlock.includes('UPSTREAM_TIMEOUT'), 'formatDbDiagnostic must return UPSTREAM_TIMEOUT');
+    assert.ok(diagBlock.includes('logger.security('), 'formatDbDiagnostic must log redacted details to security.log');
+    assert.equal(diagBlock.includes('return msg'), false, 'formatDbDiagnostic must not return raw error messages');
+
+    const emailCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'EmailController.ts'), 'utf8');
+    assert.ok(emailCtrl.includes('MAIL_PROVIDER_ERROR'), 'EmailController must return MAIL_PROVIDER_ERROR');
+    assert.ok(emailCtrl.includes('UPSTREAM_TIMEOUT'), 'EmailController must return UPSTREAM_TIMEOUT');
+
+    const pubCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'PublicController.ts'), 'utf8');
+    assert.ok(pubCtrl.includes('UPSTREAM_TIMEOUT'), 'PublicController must return UPSTREAM_TIMEOUT');
+    assert.equal(pubCtrl.includes("Erreur lors de la recherche d'entreprise : ${err?.message"), false, 'Company search must not leak err.message');
+    assert.equal(pubCtrl.includes('Erreur calcul distance : ${err?.message'), false, 'Geo distance must not leak err.message');
+
+    const corePhp = fs.readFileSync(path.join(ROOT, 'classes', 'SavioCore.php'), 'utf8');
+    assert.ok(corePhp.includes('SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE'), 'PHP savio_public_error must guard SAVIO_DEBUG in production');
+    assert.ok(corePhp.includes('$maxBackups = 3;'), 'PHP savio_log must rotate multiple backups');
+    assert.ok(corePhp.includes('Bearer'), 'PHP savio_log must mask Bearer tokens');
+
+    const apiPhp = fs.readFileSync(path.join(ROOT, 'api', 'index.php'), 'utf8');
+    assert.ok(apiPhp.includes("savio_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION'"), 'PHP exceptions must log to security.log');
+  });
+
+  await test('config/ secrets enforce 0600 perms, encrypt oidc-sso/savapp-sync at rest, exclude config/ from ZIP, block via Apache/Nginx, and support 90d rotation + revocation', async () => {
+    const configDir = path.join(ROOT, 'config');
+    for (const f of ['app-secret.key', 'ed25519-private.pem', 'ed25519-public.pem', 'webhook-secret.key', 'secrets-keyring.json']) {
+      const p = path.join(configDir, f);
+      if (fs.existsSync(p)) {
+        const mode = fs.statSync(p).mode & 0o777;
+        assert.equal(mode, 0o600, `config/${f} must have mode 0600, got ${mode.toString(8)}`);
+      }
+    }
+
+    const authCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'AuthController.ts'), 'utf8');
+    assert.ok(authCtrl.includes('encryptSecret(JSON.stringify(inner))'), 'oidc-sso.json must be encrypted at rest with keyring');
+
+    const syncCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'SyncRegistryController.ts'), 'utf8');
+    assert.ok(syncCtrl.includes('encryptSecret(JSON.stringify(cfg))'), 'savapp-sync.json must be encrypted at rest with keyring');
+
+    const zipUtils = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'ZipUtils.ts'), 'utf8');
+    assert.ok(zipUtils.includes("normBase === 'config'"), 'addDirectoryToZip must exclude config/ directory');
+    assert.ok(zipUtils.includes('savapp-sync.json'), 'sanitizeZipRelPath must block savapp-sync.json');
+
+    const modCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'ModulesProjectController.ts'), 'utf8');
+    assert.equal(modCtrl.includes("'api', 'var', 'config'"), false, 'export-zip must never archive config/');
+
+    const htaccess = fs.readFileSync(path.join(ROOT, '.htaccess'), 'utf8');
+    assert.ok(htaccess.includes('savapp-sync\\.json'), '.htaccess must block savapp-sync.json');
+    assert.ok(htaccess.includes('oidc-sso\\.json'), '.htaccess must block oidc-sso.json');
+
+    const nginxConf = fs.readFileSync(path.join(ROOT, 'deploy', 'nginx-savio.conf'), 'utf8');
+    assert.ok(nginxConf.includes('config|var'), 'Nginx config must block /config/');
+    assert.ok(nginxConf.includes('savapp-sync'), 'Nginx config must block savapp-sync.json');
+
+    const secGuard = fs.readFileSync(path.join(ROOT, 'server', 'classes', 'SecurityGuard.ts'), 'utf8');
+    assert.ok(secGuard.includes('ensureKeyringAutoRotation'), 'SecurityGuard must define 90-day auto-rotation');
+    assert.ok(secGuard.includes('revokeImmediately'), 'rotateApplicationSecrets must support immediate revocation');
   });
 
   // 8. Git hygiene check (if inside a git repo)

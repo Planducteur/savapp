@@ -31,7 +31,9 @@ import {
   clearAuthCookies,
   createRateLimiter,
   decryptDbField,
+  decryptSecret,
   encryptDbField,
+  encryptSecret,
   extractAccessTokenFromRequest,
   extractClientIp,
   extractRefreshTokenFromRequest,
@@ -56,7 +58,6 @@ import {
   safeFetchOutbound,
   sanitizeSafeRedirectUrl,
   setAuthCookies,
-  shouldExposeJsonAccessToken,
   stripPrototypePollution,
   validatePasswordStrength,
   verifyAuthToken,
@@ -150,16 +151,33 @@ function loadOidcSsoConfig(): OidcSsoConfig {
   try {
     if (fs.existsSync(OIDC_SSO_CONFIG_PATH)) {
       const raw = fs.readFileSync(OIDC_SSO_CONFIG_PATH, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
+      const envelope = JSON.parse(raw);
+      let parsed: any = envelope;
+      let needsMigration = true;
+      if (envelope?.encrypted === true && typeof envelope.ciphertext === 'string') {
+        const dec = decryptSecret(envelope.ciphertext);
+        if (dec) {
+          parsed = JSON.parse(dec);
+          needsMigration = false;
+        } else {
+          parsed = {};
+        }
+      }
+      const loaded: OidcSsoConfig = {
         enabled: Boolean(parsed.enabled && parsed.issuer && parsed.clientId),
         providerName: String(parsed.providerName || 'SSO OIDC'),
         issuer: String(parsed.issuer || '').replace(/\/+$/, ''),
         clientId: String(parsed.clientId || ''),
-        clientSecret: parsed.clientSecretEnc ? decryptDbField(String(parsed.clientSecretEnc)) : String(parsed.clientSecret || ''),
+        clientSecret: parsed.clientSecretEnc
+          ? decryptDbField(String(parsed.clientSecretEnc))
+          : String(parsed.clientSecret || ''),
         redirectUri: String(parsed.redirectUri || ''),
         scopes: String(parsed.scopes || 'openid email profile'),
       };
+      if (needsMigration && (loaded.issuer || loaded.clientId || loaded.clientSecret)) {
+        saveOidcSsoConfig(loaded);
+      }
+      return loaded;
     }
   } catch {
     // ignore corrupted config
@@ -178,17 +196,23 @@ function loadOidcSsoConfig(): OidcSsoConfig {
 
 function saveOidcSsoConfig(cfg: OidcSsoConfig): boolean {
   try {
-    const payload = {
+    const inner = {
       enabled: Boolean(cfg.enabled),
       providerName: cfg.providerName || 'SSO OIDC',
       issuer: cfg.issuer.replace(/\/+$/, ''),
       clientId: cfg.clientId,
-      clientSecretEnc: cfg.clientSecret ? encryptDbField(cfg.clientSecret) : '',
+      clientSecret: cfg.clientSecret || '',
       redirectUri: cfg.redirectUri || '',
       scopes: cfg.scopes || 'openid email profile',
       updatedAt: new Date().toISOString(),
     };
-    writeProtectedFile(OIDC_SSO_CONFIG_PATH, JSON.stringify(payload, null, 2), 0o600);
+    const envelope = {
+      encrypted: true,
+      version: 1,
+      ciphertext: encryptSecret(JSON.stringify(inner)),
+      updatedAt: inner.updatedAt,
+    };
+    writeProtectedFile(OIDC_SSO_CONFIG_PATH, JSON.stringify(envelope, null, 2), 0o600);
     return true;
   } catch {
     return false;
@@ -410,7 +434,7 @@ export function registerAuthRoutes(app: Express) {
         ip: extractClientIp(req),
         status: 'ok',
       });
-      res.json({ success: true, user: adminUser, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user: adminUser, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
@@ -535,7 +559,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip,
       });
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
     } finally {
@@ -633,7 +657,7 @@ export function registerAuthRoutes(app: Express) {
         refreshTtlSec: getRefreshTokenTtlDays() * 86400,
       });
 
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token: accessToken } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err, 'Erreur lors du rafraîchissement de session.') });
     } finally {
@@ -750,7 +774,6 @@ export function registerAuthRoutes(app: Express) {
         dbConnected: true,
         hasUsers: true,
         user: dbUser,
-        token: dbUser && token && shouldExposeJsonAccessToken() ? token : undefined,
         csrfToken,
       });
     } catch {
@@ -1034,7 +1057,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
@@ -1155,7 +1178,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {
@@ -1555,9 +1578,13 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip,
       });
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
-      res.status(401).json({ success: false, message: err?.message || 'Erreur de validation FIDO2.' });
+      logger.security('WARN', 'PASSKEY_VALIDATION_FAILED', `Échec validation FIDO2 : ${String(err?.message || err)}`, {
+        ip,
+        status: 'blocked',
+      });
+      res.status(401).json({ success: false, code: 'AUTH_FAILED', message: publicErrorMessage(err, 'Erreur de validation FIDO2.') });
     } finally {
       if (db) await db.end().catch(() => {});
     }
@@ -1622,7 +1649,12 @@ export function registerAuthRoutes(app: Express) {
         try {
           await assertSafeOutboundUrl(`${issuer}/.well-known/openid-configuration`, { allowHttp: false });
         } catch (err: any) {
-          res.status(400).json({ success: false, message: err?.message || 'URL émetteur OIDC invalide ou refusée (HTTPS public requis).' });
+          logger.security('WARN', 'OIDC_ISSUER_REJECTED', `Émetteur OIDC refusé : ${String(err?.message || err)}`, {
+            actorId: (req as any).sessionUser?.sub,
+            ip: extractClientIp(req),
+            status: 'blocked',
+          });
+          res.status(400).json({ success: false, code: 'UPSTREAM_ERROR', message: 'URL émetteur OIDC invalide ou refusée (HTTPS public requis).' });
           return;
         }
       }
@@ -1825,7 +1857,7 @@ export function registerAuthRoutes(app: Express) {
         actorRole: user.role,
         ip: extractClientIp(req),
       });
-      res.json({ success: true, user, ...(shouldExposeJsonAccessToken() ? { token } : {}), csrfToken });
+      res.json({ success: true, user, csrfToken });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err) });
     } finally {

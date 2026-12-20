@@ -163,6 +163,30 @@ export function writeProtectedFile(filePath: string, content: string, mode = 0o6
   alignOwnershipWithWorkspace(filePath);
 }
 
+export function enforceConfigSecretPermissions(): number {
+  let hardened = 0;
+  try {
+    if (!fs.existsSync(CONFIG_DIR)) return 0;
+    for (const fileName of SECRET_FILENAMES) {
+      const target = path.join(CONFIG_DIR, fileName);
+      if (!fs.existsSync(target)) continue;
+      try {
+        const st = fs.statSync(target);
+        if (!st.isFile()) continue;
+        if ((st.mode & 0o777) !== 0o600) {
+          fs.chmodSync(target, 0o600);
+          hardened++;
+        }
+      } catch {
+        // non-fatal on non-POSIX filesystems
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+  return hardened;
+}
+
 export function resolveSessionSecretInfo(): { secret: string; source: SessionSecretSource; ephemeral: boolean } {
   const envSecret = (process.env.SAVIO_SESSION_SECRET || process.env.SESSION_SECRET || '').trim();
   if (envSecret.length >= 16) {
@@ -213,7 +237,7 @@ export function resolveEd25519KeyPair(): {
       publicKeyEncoding: { type: 'spki', format: 'pem' },
     });
     writeProtectedFile(privFile, privateKey, 0o600);
-    writeProtectedFile(pubFile, publicKey, 0o644);
+    writeProtectedFile(pubFile, publicKey, 0o600);
     return { privateKeyPem: privateKey, publicKeyPem: publicKey, source: 'keyfile' };
   } catch {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519', {

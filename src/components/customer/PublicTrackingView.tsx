@@ -208,7 +208,13 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
   const [activeCode, setActiveCode] = useState(initialCode);
   const [trackingToken] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
-    return new URLSearchParams(window.location.search).get('t')?.trim() || '';
+    const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+    const token = new URLSearchParams(rawHash).get('t')?.trim() || '';
+    if (token) {
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+    return token;
   });
   const [ticket, setTicket] = useState<PublicTrackingData | null>(null);
   const [shop, setShop] = useState<PublicShopData | null>(() => {

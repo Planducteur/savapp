@@ -94,51 +94,84 @@ function deriveDbKeyFromSecret(secret: string): Buffer {
   );
 }
 
+const DEFAULT_KEY_ROTATION_DAYS = 90;
+
+export function getKeyRotationMaxAgeDays(): number {
+  const raw = Number(process.env.SAVIO_KEY_ROTATION_DAYS || DEFAULT_KEY_ROTATION_DAYS);
+  return Number.isFinite(raw) ? Math.min(Math.max(Math.round(raw), 7), 365) : DEFAULT_KEY_ROTATION_DAYS;
+}
+
+function getKeyAgeDays(createdAt?: string): number {
+  const ts = Date.parse(String(createdAt || ''));
+  if (!Number.isFinite(ts)) return 0;
+  return Math.max(0, (Date.now() - ts) / (24 * 60 * 60 * 1000));
+}
+
 export function getKeyringPublicStatus() {
+  const maxAgeDays = getKeyRotationMaxAgeDays();
+  const jwtAgeDays = getKeyAgeDays(activeKeyring.jwt.current.createdAt);
+  const sessionAgeDays = getKeyAgeDays(activeKeyring.session.current.createdAt);
+  const webhookAgeDays = getKeyAgeDays(activeKeyring.webhook.current.createdAt);
+  const dbKekAgeDays = getKeyAgeDays(activeKeyring.dbKek.current.createdAt);
   return {
     version: activeKeyring.version,
     updatedAt: activeKeyring.updatedAt,
     lastRotatedAt: activeKeyring.lastRotatedAt,
     rotationCount: activeKeyring.rotationCount,
+    maxAgeDays,
+    autoRotationDue:
+      jwtAgeDays >= maxAgeDays ||
+      sessionAgeDays >= maxAgeDays ||
+      webhookAgeDays >= maxAgeDays ||
+      dbKekAgeDays >= maxAgeDays,
     jwt: {
       currentKid: activeKeyring.jwt.current.kid,
       createdAt: activeKeyring.jwt.current.createdAt,
+      ageDays: Math.floor(jwtAgeDays),
       source: activeKeyring.jwt.current.source,
       previousKeysCount: activeKeyring.jwt.previous.length,
     },
     session: {
       currentKid: activeKeyring.session.current.kid,
       createdAt: activeKeyring.session.current.createdAt,
+      ageDays: Math.floor(sessionAgeDays),
       source: activeKeyring.session.current.source,
       previousKeysCount: activeKeyring.session.previous.length,
     },
     webhook: {
       currentKid: activeKeyring.webhook.current.kid,
       createdAt: activeKeyring.webhook.current.createdAt,
+      ageDays: Math.floor(webhookAgeDays),
       source: activeKeyring.webhook.current.source,
       previousKeysCount: activeKeyring.webhook.previous.length,
     },
     dbKek: {
       currentKid: activeKeyring.dbKek.current.kid,
       createdAt: activeKeyring.dbKek.current.createdAt,
+      ageDays: Math.floor(dbKekAgeDays),
       source: activeKeyring.dbKek.current.source,
       previousKeysCount: activeKeyring.dbKek.previous.length,
     },
   };
 }
 
-export function rotateApplicationSecrets(targets: SecretRotationTarget[] | 'all' = 'all'): {
+export function rotateApplicationSecrets(
+  targets: SecretRotationTarget[] | 'all' = 'all',
+  opts?: { revokeImmediately?: boolean }
+): {
   rotated: SecretRotationTarget[];
+  revokedPreviousKeys: boolean;
   status: ReturnType<typeof getKeyringPublicStatus>;
 } {
   const requested: SecretRotationTarget[] =
     targets === 'all' ? ['jwt', 'session', 'webhook', 'db_kek'] : Array.from(new Set(targets));
+  const revokeImmediately = Boolean(opts?.revokeImmediately);
   const maxPrev = getMaxPreviousVersions();
   const rotated: SecretRotationTarget[] = [];
 
   if (requested.includes('jwt')) {
     const old = activeKeyring.jwt.current;
-    activeKeyring.jwt.previous = [old, ...activeKeyring.jwt.previous].slice(0, maxPrev);
+    activeKeyring.jwt.previous = revokeImmediately ? [] : [old, ...activeKeyring.jwt.previous].slice(0, maxPrev);
     activeKeyring.jwt.current = generateEd25519PairKeyVersion();
     joseKeyCache.clear();
     rotated.push('jwt');
@@ -146,14 +179,14 @@ export function rotateApplicationSecrets(targets: SecretRotationTarget[] | 'all'
 
   if (requested.includes('session')) {
     const old = activeKeyring.session.current;
-    activeKeyring.session.previous = [old, ...activeKeyring.session.previous].slice(0, maxPrev);
+    activeKeyring.session.previous = revokeImmediately ? [] : [old, ...activeKeyring.session.previous].slice(0, maxPrev);
     activeKeyring.session.current = generateSymmetricKeyVersion('sess', 32);
     rotated.push('session');
   }
 
   if (requested.includes('webhook')) {
     const old = activeKeyring.webhook.current;
-    activeKeyring.webhook.previous = [old, ...activeKeyring.webhook.previous].slice(0, maxPrev);
+    activeKeyring.webhook.previous = revokeImmediately ? [] : [old, ...activeKeyring.webhook.previous].slice(0, maxPrev);
     activeKeyring.webhook.current = generateSymmetricKeyVersion('wh', 48);
     rotated.push('webhook');
   }
@@ -161,6 +194,7 @@ export function rotateApplicationSecrets(targets: SecretRotationTarget[] | 'all'
   if (requested.includes('db_kek')) {
     const old = activeKeyring.dbKek.current;
     activeKeyring.dbKek.previous = [old, ...activeKeyring.dbKek.previous].slice(0, maxPrev);
+    // Keep previous DB KEKs so already-encrypted DB records stay decryptable during re-encryption
     activeKeyring.dbKek.current = generateSymmetricKeyVersion('kek', 32);
     rotated.push('db_kek');
   }
@@ -169,12 +203,36 @@ export function rotateApplicationSecrets(targets: SecretRotationTarget[] | 'all'
     activeKeyring.lastRotatedAt = new Date().toISOString();
     activeKeyring.rotationCount = Number(activeKeyring.rotationCount || 0) + 1;
     saveSecretsKeyring(activeKeyring);
-    logger.security('SECURITY', 'SECRETS_ROTATED', `Rotation cryptographique effectuée (${rotated.join(', ')})`, {
-      status: 'ok',
-    });
+    logger.security(
+      'SECURITY',
+      revokeImmediately ? 'SECRETS_REVOKED_AND_ROTATED' : 'SECRETS_ROTATED',
+      revokeImmediately
+        ? `Révocation immédiate et rotation cryptographique effectuées (${rotated.join(', ')})`
+        : `Rotation cryptographique effectuée (${rotated.join(', ')})`,
+      { status: 'ok' }
+    );
   }
 
-  return { rotated, status: getKeyringPublicStatus() };
+  return { rotated, revokedPreviousKeys: revokeImmediately, status: getKeyringPublicStatus() };
+}
+
+export function ensureKeyringAutoRotation(): SecretRotationTarget[] {
+  const maxAgeDays = getKeyRotationMaxAgeDays();
+  const due: SecretRotationTarget[] = [];
+  if (getKeyAgeDays(activeKeyring.jwt.current.createdAt) >= maxAgeDays) due.push('jwt');
+  if (getKeyAgeDays(activeKeyring.session.current.createdAt) >= maxAgeDays) due.push('session');
+  if (getKeyAgeDays(activeKeyring.webhook.current.createdAt) >= maxAgeDays) due.push('webhook');
+  if (getKeyAgeDays(activeKeyring.dbKek.current.createdAt) >= maxAgeDays) due.push('db_kek');
+
+  if (due.length === 0) return [];
+  const res = rotateApplicationSecrets(due, { revokeImmediately: false });
+  logger.security(
+    'SECURITY',
+    'SECRETS_AUTO_ROTATED_90D',
+    `Rotation automatique (>= ${maxAgeDays} jours) appliquée pour : ${res.rotated.join(', ')}`,
+    { status: 'ok' }
+  );
+  return res.rotated;
 }
 
 // ============================================================================
@@ -1361,10 +1419,12 @@ export function createRateLimiter(opts: {
   windowMs: number;
   maxRequests: number;
   blockDurationMs?: number;
+  keyFn?: (req: Request) => string;
 }) {
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = extractClientIp(req);
-    const key = `${opts.name}:${ip}`;
+    const keyPart = opts.keyFn ? String(opts.keyFn(req) || ip).trim().slice(0, 128) : ip;
+    const key = `${opts.name}:${keyPart}`;
     const now = Date.now();
     let bucket = rateBuckets.get(key);
     if (!bucket) {
@@ -1456,6 +1516,8 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       cleanPath.startsWith('/.env') ||
       cleanPath.endsWith('secrets-keyring.json') ||
       cleanPath.endsWith('oidc-sso.json') ||
+      cleanPath.endsWith('savapp-sync.json') ||
+      /\.(php|phtml|phar)$/i.test(cleanPath) ||
       blockedPrefixes.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))
     ) {
       logger.security('WARN', 'FORBIDDEN_PATH_ACCESS', `Tentative d'accès direct refusée vers ${req.path}`, {
@@ -1588,26 +1650,30 @@ export function strictCorsMiddleware() {
   };
 }
 
+export function isDebugModeAllowed(): boolean {
+  if (process.env.SAVIO_DEBUG !== 'true') return false;
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd && process.env.SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
+    return false;
+  }
+  return true;
+}
+
 export function publicErrorMessage(err: any, fallback = 'Erreur interne du serveur.'): string {
-  const debug = process.env.SAVIO_DEBUG === 'true';
-  if (debug && typeof err?.message === 'string' && err.message.trim()) {
+  if (isDebugModeAllowed() && typeof err?.message === 'string' && err.message.trim()) {
     return err.message;
   }
   return fallback;
-}
-
-export function shouldExposeJsonAccessToken(): boolean {
-  return process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true';
 }
 
 export function assertSafeProductionConfig(isProduction: boolean): void {
   if (!isProduction) return;
   const dangerousFlags: string[] = [];
   if (process.env.SAVIO_DEBUG === 'true') dangerousFlags.push('SAVIO_DEBUG=true');
-  if (process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true') dangerousFlags.push('SAVIO_ALLOW_JSON_BEARER_TOKEN=true');
   if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true');
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('SAVIO_CROSS_SITE_COOKIES=true');
   if (process.env.SAVIO_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('SAVIO_ENABLE_PHP_LOGIN=true');
+  if (process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'false') dangerousFlags.push('SAVIO_TRACK_REQUIRE_TOKEN=false');
 
   if (dangerousFlags.length > 0) {
     const msg = `Configuration production dangereuse détectée (${dangerousFlags.join(', ')}).`;

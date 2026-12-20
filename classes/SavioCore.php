@@ -62,8 +62,14 @@ function savio_handle_same_origin_cors(): void {
     }
 }
 
-function savio_public_error(Throwable $e, string $fallback = 'Erreur interne du serveur.'): string {
-    return getenv('SAVIO_DEBUG') === 'true' ? $e->getMessage() : $fallback;
+function savio_public_error(Throwable $e, string $fallback = 'INTERNAL_ERROR : Erreur interne du serveur.'): string {
+    $debug = getenv('SAVIO_DEBUG') === 'true';
+    $isProd = strtolower((string)(getenv('NODE_ENV') ?: getenv('APP_ENV') ?: 'production')) === 'production';
+    $override = getenv('SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE') === 'true';
+    if ($debug && (!$isProd || $override)) {
+        return $e->getMessage();
+    }
+    return $fallback;
 }
 
 function savio_redact_module_config_secrets(mixed $config, bool $isAdmin): array {
@@ -217,10 +223,28 @@ function savio_log(string $rootDir, string $channel, string $level, string $acti
         @mkdir($logsDir, 0775, true);
     }
     $file = $logsDir . '/' . preg_replace('/[^a-z]/', '', strtolower($channel)) . '.log';
+    $maxBackups = 3;
+    $maxAgeSec = 30 * 24 * 60 * 60;
+    $now = time();
+    for ($i = 1; $i <= $maxBackups; $i++) {
+        $cand = $file . '.' . $i;
+        if (file_exists($cand) && ($now - @filemtime($cand)) > $maxAgeSec) {
+            @unlink($cand);
+        }
+    }
     if (file_exists($file) && filesize($file) > 2 * 1024 * 1024) {
+        $oldest = $file . '.' . $maxBackups;
+        if (file_exists($oldest)) @unlink($oldest);
+        for ($i = $maxBackups - 1; $i >= 1; $i--) {
+            $src = $file . '.' . $i;
+            if (file_exists($src)) @rename($src, $file . '.' . ($i + 1));
+        }
         @rename($file, $file . '.1');
     }
-    $safeDetails = preg_replace('/(password|passwd|secret|token|authorization)["\']?\s*[:=]\s*["\']?[^"\'\s,}]+/i', '$1=[MASQUÉ]', $details) ?? $details;
+    $safeDetails = preg_replace('/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/i', '[CLÉ PRIVÉE MASQUÉE]', $details) ?? $details;
+    $safeDetails = preg_replace('/\b(Bearer)\s+[A-Za-z0-9\-._~+\/]+=*/i', '$1 [MASQUÉ]', $safeDetails) ?? $safeDetails;
+    $safeDetails = preg_replace('/(password|passwd|secret|token|authorization|api[-_]?key|set-cookie|cookie|x-csrf-token|x-install-token|x-tracking-token)["\']?\s*[:=]\s*["\']?[^"\'\s,;&}]+/i', '$1=[MASQUÉ]', $safeDetails) ?? $safeDetails;
+    $safeDetails = preg_replace('/([#?&](?:reset_token|magic_token|token|t)=)[^&\s"\'#]+/i', '$1[MASQUÉ]', $safeDetails) ?? $safeDetails;
     $entry = [
         'id' => 'php_log_' . time() . '_' . bin2hex(random_bytes(3)),
         'timestamp' => date('c'),

@@ -30,8 +30,10 @@ modules/            # uniquement les modules validés
 config/secrets-keyring.json
 config/install-unlock.token
 config/oidc-sso.json
+config/savapp-sync.json
 config/*.key
 config/*.pem
+config/*
 node_modules/
 scripts/
 graphify-out/

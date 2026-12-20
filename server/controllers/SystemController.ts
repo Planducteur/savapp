@@ -369,11 +369,14 @@ export function registerSystemRoutes(app: Express) {
         targets = filtered;
       }
 
-      const result = rotateApplicationSecrets(targets);
+      const revokeImmediately = Boolean(body.revokeImmediately);
+      const result = rotateApplicationSecrets(targets, { revokeImmediately });
       logger.security(
-        'WARN',
-        'SECRETS_ROTATED',
-        `Rotation à chaud des secrets effectuée (${result.rotated.join(', ')})`,
+        revokeImmediately ? 'SECURITY' : 'WARN',
+        revokeImmediately ? 'SECRETS_REVOKED_AND_ROTATED' : 'SECRETS_ROTATED',
+        revokeImmediately
+          ? `Révocation immédiate et rotation des secrets effectuées (${result.rotated.join(', ')})`
+          : `Rotation à chaud des secrets effectuée (${result.rotated.join(', ')})`,
         {
           actorId: (req as any).sessionUser?.sub,
           actorRole: (req as any).sessionUser?.role,
@@ -385,8 +388,11 @@ export function registerSystemRoutes(app: Express) {
       res.json({
         success: true,
         rotated: result.rotated,
+        revokedPreviousKeys: result.revokedPreviousKeys,
         security: await buildLiveSecurityPayload(),
-        message: `Rotation effectuée sur : ${result.rotated.join(', ')} (anciennes clés conservées en grâce pour zéro coupure).`,
+        message: revokeImmediately
+          ? `Révocation immédiate et rotation effectuées sur : ${result.rotated.join(', ')}.`
+          : `Rotation effectuée sur : ${result.rotated.join(', ')} (anciennes clés conservées en grâce pour zéro coupure).`,
       });
     }
   );

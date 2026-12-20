@@ -42,6 +42,8 @@ import { cacheManager } from '../classes/CacheManager';
 import { logger } from '../classes/Logger';
 import {
   assertSafeOutboundUrl,
+  decryptSecret,
+  encryptSecret,
   extractClientIp,
   requireCsrfToken,
   stripPrototypePollution,
@@ -102,8 +104,19 @@ function loadSyncConfig(): StoredSyncRegistryConfig {
       return fallback;
     }
     const raw = fs.readFileSync(SAVAPP_SYNC_CONFIG_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<StoredSyncRegistryConfig>;
-    return {
+    const envelope = JSON.parse(raw) as any;
+    let parsed: Partial<StoredSyncRegistryConfig> = envelope;
+    let needsMigration = true;
+    if (envelope?.encrypted === true && typeof envelope.ciphertext === 'string') {
+      const dec = decryptSecret(envelope.ciphertext);
+      if (dec) {
+        parsed = JSON.parse(dec) as Partial<StoredSyncRegistryConfig>;
+        needsMigration = false;
+      } else {
+        return fallback;
+      }
+    }
+    const loaded: StoredSyncRegistryConfig = {
       registryUrl: typeof parsed.registryUrl === 'string' ? parsed.registryUrl.trim().replace(/\/+$/, '') : fallback.registryUrl,
       githubRepo:
         typeof parsed.githubRepo === 'string' && SAFE_GITHUB_REPO_RE.test(parsed.githubRepo.trim())
@@ -120,13 +133,23 @@ function loadSyncConfig(): StoredSyncRegistryConfig {
           ? { ...parsed.licenseKeys }
           : {},
     };
+    if (needsMigration) {
+      saveSyncConfig(loaded);
+    }
+    return loaded;
   } catch {
     return fallback;
   }
 }
 
 function saveSyncConfig(cfg: StoredSyncRegistryConfig): void {
-  writeProtectedFile(SAVAPP_SYNC_CONFIG_PATH, JSON.stringify(cfg, null, 2), 0o600);
+  const envelope = {
+    encrypted: true,
+    version: 1,
+    ciphertext: encryptSecret(JSON.stringify(cfg)),
+    updatedAt: new Date().toISOString(),
+  };
+  writeProtectedFile(SAVAPP_SYNC_CONFIG_PATH, JSON.stringify(envelope, null, 2), 0o600);
 }
 
 function readLocalAppManifest(): { version: string; coreModules: string[]; raw: Record<string, any> } {
