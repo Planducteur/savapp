@@ -18,6 +18,16 @@ export const COMMON_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.
   'X-SAVIO-NF525-Compliance': 'STRICT-ENFORCED',
 });
 
+/**
+ * Generates an Apache .htaccess compliant CSP string.
+ * Used to keep Apache and Node CSP in sync.
+ */
+export function generateApacheCsp(isProduction: boolean, frameAncestors: string): string {
+  const base = isProduction ? PROD_CSP_DIRECTIVES : DEV_CSP_DIRECTIVES;
+  // Apache syntax: single line with semicolon separators
+  return `${base.join('; ')}; frame-ancestors ${frameAncestors}; upgrade-insecure-requests`;
+}
+
 export const CORS_ALLOW_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
 export const CORS_ALLOW_HEADERS =
   'Content-Type, Authorization, X-CSRF-Token, X-API-Key, X-Install-Token, X-Tracking-Token';
@@ -31,7 +41,7 @@ export const PROD_CSP_DIRECTIVES: ReadonlyArray<string> = Object.freeze([
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://recherche-entreprises.api.gouv.fr",
+  "connect-src 'self' https://recherche-entreprises.api.gouv.fr https://api-adresse.data.gouv.fr https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.brevo.com https://api.resend.com",
 ]);
 
 export const DEV_CSP_DIRECTIVES: ReadonlyArray<string> = Object.freeze([
@@ -43,7 +53,7 @@ export const DEV_CSP_DIRECTIVES: ReadonlyArray<string> = Object.freeze([
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' ws: wss: https://recherche-entreprises.api.gouv.fr",
+  "connect-src 'self' ws: wss: https://recherche-entreprises.api.gouv.fr https://api-adresse.data.gouv.fr https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.brevo.com https://api.resend.com",
 ]);
 
 export function buildCspHeader(opts: { isProduction: boolean; frameAncestors: string }): string {

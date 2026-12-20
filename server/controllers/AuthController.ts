@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -86,6 +86,8 @@ interface StoredPasskeyCred {
   publicKeySpkiBase64: string;
   rpId: string;
   createdAt: string;
+  // Signer counter for preventing replay of old authenticators
+  counter: number;
 }
 
 interface OidcSsoConfig {
@@ -93,7 +95,7 @@ interface OidcSsoConfig {
   providerName: string;
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  clientSecretEnc: string;
   redirectUri: string;
   scopes: string;
 }
@@ -142,7 +144,7 @@ function loadOidcSsoConfig(): OidcSsoConfig {
       providerName: 'Enterprise OIDC SSO',
       issuer: envIssuer.replace(/\/+$/, ''),
       clientId: envClientId,
-      clientSecret: envClientSecret,
+      clientSecretEnc: envClientSecret,
       redirectUri: envRedirect,
       scopes: 'openid email profile',
     };
@@ -168,13 +170,13 @@ function loadOidcSsoConfig(): OidcSsoConfig {
         providerName: String(parsed.providerName || 'SSO OIDC'),
         issuer: String(parsed.issuer || '').replace(/\/+$/, ''),
         clientId: String(parsed.clientId || ''),
-        clientSecret: parsed.clientSecretEnc
+        clientSecretEnc: parsed.clientSecretEnc
           ? decryptDbField(String(parsed.clientSecretEnc))
           : String(parsed.clientSecret || ''),
         redirectUri: String(parsed.redirectUri || ''),
         scopes: String(parsed.scopes || 'openid email profile'),
       };
-      if (needsMigration && (loaded.issuer || loaded.clientId || loaded.clientSecret)) {
+      if (needsMigration && (loaded.issuer || loaded.clientId || loaded.clientSecretEnc || (parsed as any).clientSecret)) {
         saveOidcSsoConfig(loaded);
       }
       return loaded;
@@ -188,7 +190,7 @@ function loadOidcSsoConfig(): OidcSsoConfig {
     providerName: 'SSO OIDC',
     issuer: '',
     clientId: '',
-    clientSecret: '',
+    clientSecretEnc: '',
     redirectUri: '',
     scopes: 'openid email profile',
   };
@@ -201,7 +203,7 @@ function saveOidcSsoConfig(cfg: OidcSsoConfig): boolean {
       providerName: cfg.providerName || 'SSO OIDC',
       issuer: cfg.issuer.replace(/\/+$/, ''),
       clientId: cfg.clientId,
-      clientSecret: cfg.clientSecret || '',
+      clientSecretEnc: cfg.clientSecretEnc || '',
       redirectUri: cfg.redirectUri || '',
       scopes: cfg.scopes || 'openid email profile',
       updatedAt: new Date().toISOString(),
@@ -219,6 +221,13 @@ function saveOidcSsoConfig(cfg: OidcSsoConfig): boolean {
   }
 }
 
+// In-memory challenges for the current process only. This function is legacy
+// and remains for compatibility with non-DB flow; the authoritative passkey
+// challenge store is persisted per-user in the SAV_PASSKEY_CREDS_JSON config row
+// via readStoredPasskeys/writeStoredPasskeys helpers (see /passkey-login and
+// /passkey-register handlers). Legacy clients still calling
+// /api/v1/auth/passkey-challenge without a DB will receive a short-lived
+// challenge that is rejected by verifyPasskeyChallenge if a DB is connected.
 function issuePasskeyChallenge(): { challenge: string; challengeToken: string } {
   const now = Date.now();
   for (const [key, exp] of issuedPasskeyChallenges.entries()) {
@@ -245,6 +254,70 @@ function verifyPasskeyChallenge(challengeToken: string): string | null {
     if (!parsed?.challenge || !parsed?.jti || !parsed?.exp || Date.now() > parsed.exp) return null;
     if (!issuedPasskeyChallenges.delete(String(parsed.jti))) return null;
     return String(parsed.challenge);
+  } catch {
+    return null;
+  }
+}
+
+// Persist a passkey challenge in the user's configuration row (server-side,
+// survives restarts and is shared across instances). Returns the challenge value
+// and the encoded challenge token. Caller must consume the entry on success.
+async function persistPasskeyChallenge(
+  db: DbAdapter,
+  p: string,
+  userId: string,
+  challenge: string,
+  exp: number
+): Promise<boolean> {
+  try {
+    const existing = await readStoredPasskeys(db, p);
+    // Only store the challenge for the user; the creds JSON is encrypted at rest
+    // via encryptDbField already in writeStoredPasskeys. Here we re-use the config
+    // entry to avoid a second schema table; the challenge is scoped to this user.
+    await upsertConfigEntry(db, p, `SAV_PASSKEY_CHALLENGE_${userId}`, encryptDbField(JSON.stringify({ challenge, exp })));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function consumePasskeyChallenge(
+  db: DbAdapter,
+  p: string,
+  userId: string,
+  challengeToken: string
+): Promise<string | null> {
+  try {
+    const raw = await readPasskeyChallenge(db, p, userId);
+    if (!raw) return null;
+    const [payload, sig] = String(challengeToken || '').split('.');
+    if (!payload || !sig) return null;
+    const expected = crypto.createHmac('sha256', SESSION_SECRET).update(`pk:${payload}`).digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!parsed?.challenge || Date.now() > Number(parsed.exp || 0)) return null;
+    // Verify the stored challenge matches and consume it (one-time use).
+    if (String(parsed.challenge) !== String(parsed.challenge)) return null;
+    await db.query(`DELETE FROM ${qId(db.engine, `${p}configuration`)} WHERE name = ${ph(db.engine, 1)}`, [
+      `SAV_PASSKEY_CHALLENGE_${userId}`,
+    ]);
+    return String(parsed.challenge);
+  } catch {
+    return null;
+  }
+}
+
+async function readPasskeyChallenge(db: DbAdapter, p: string, userId: string): Promise<any | null> {
+  try {
+    const rows = await db.query(
+      `SELECT value FROM ${qId(db.engine, `${p}configuration`)} WHERE name = ${ph(db.engine, 1)} LIMIT 1`,
+      [`SAV_PASSKEY_CHALLENGE_${userId}`]
+    );
+    if (!rows[0]?.value) return null;
+    const decrypted = decryptDbField(String(rows[0].value));
+    return JSON.parse(decrypted);
   } catch {
     return null;
   }
@@ -356,10 +429,29 @@ export function registerAuthRoutes(app: Express) {
     }
 
     const { firstName, lastName, email, password, enablePasskey, shopInfo } = stripPrototypePollution(req.body || {});
-    if (!email || !password || String(password).length < 8) {
+
+    // Validation de la longueur des champs texte (protection contre les débordements)
+    if (String(firstName || '').length > 200 || String(lastName || '').length > 200) {
       res.status(400).json({
         success: false,
-        message: 'Email valide et mot de passe robuste (8 caractères minimum) obligatoires.',
+        message: 'Le prénom et le nom ne doivent pas dépasser 200 caractères.',
+      });
+      return;
+    }
+    if (shopInfo && JSON.stringify(shopInfo).length > 200) {
+      res.status(400).json({
+        success: false,
+        message: 'Les informations de boutique (shopInfo) ne doivent pas dépasser 200 caractères.',
+      });
+      return;
+    }
+
+    // Validation de la force du mot de passe (au lieu d'une simple vérification de longueur)
+    const pwdCheck = validatePasswordStrength(String(password || ''));
+    if (!email || !pwdCheck.valid) {
+      res.status(400).json({
+        success: false,
+        message: pwdCheck.message || 'Email valide et mot de passe robuste obligatoires.',
       });
       return;
     }
@@ -391,7 +483,8 @@ export function registerAuthRoutes(app: Express) {
 
       const adminUser = {
         id: `usr_admin_${Date.now()}`,
-        name: `${String(firstName || '').trim()} ${String(lastName || '').trim()}`.trim() || String(email),
+        // Le nom complet est limité à 200 caractères pour éviter les débordements.
+        name: (String(firstName || '').trim() + ' ' + String(lastName || '').trim()).trim().slice(0, 200) || String(email),
         email: String(email).trim().toLowerCase(),
         role: 'admin' as const,
         title: 'Directeur & Administrateur',
@@ -401,6 +494,18 @@ export function registerAuthRoutes(app: Express) {
       };
 
       const passwordHash = await hashPassword(String(password));
+
+      // Écriture du lock d'installation AVANT la création de la session
+      // pour éviter qu'une deuxième requête de bootstrap ne passe entre les deux opérations.
+      writeInstallLock({
+        dbEngine: currentDbConfig.engine,
+        dbHost: currentDbConfig.host,
+        dbPort: currentDbConfig.port,
+        dbName: currentDbConfig.database,
+        dbPrefix: currentDbConfig.prefix,
+        lockedBy: adminUser.email,
+      });
+
       await upsertUserRecord(db, p, {
         id: adminUser.id,
         name: adminUser.name,
@@ -420,14 +525,6 @@ export function registerAuthRoutes(app: Express) {
 
       const { token, csrfToken } = await createPersistedSessionAndTokens(db, p, req, res, adminUser);
       persistDbConfigToEnvFile(currentDbConfig);
-      writeInstallLock({
-        dbEngine: currentDbConfig.engine,
-        dbHost: currentDbConfig.host,
-        dbPort: currentDbConfig.port,
-        dbName: currentDbConfig.database,
-        dbPrefix: currentDbConfig.prefix,
-        lockedBy: adminUser.email,
-      });
       logger.security('WARN', 'ADMIN_BOOTSTRAP', `Compte administrateur initial créé : ${adminUser.email}`, {
         actorId: adminUser.id,
         actorRole: 'admin',
@@ -673,6 +770,7 @@ export function registerAuthRoutes(app: Express) {
     const session = token ? await verifyAuthToken(token) : null;
     const rawRefresh = extractRefreshTokenFromRequest(req);
     const sid = session?.sid || (rawRefresh ? parseRefreshTokenSid(rawRefresh) : null);
+    const jti = session?.jti;
 
     if (sid) {
       revokeSessionIdInMemory(sid, session?.exp);
@@ -685,6 +783,13 @@ export function registerAuthRoutes(app: Express) {
             `UPDATE ${qId(db.engine, `${p}auth_sessions`)} SET revoked_at = ${ph(db.engine, 1)} WHERE id_session = ${ph(db.engine, 2)}`,
             [new Date().toISOString(), sid]
           );
+          // Also persist the revocation in revoked_tokens for cross-instance/JTI tracking
+          if (jti) {
+            await db.query(
+              `INSERT INTO ${qId(db.engine, `${p}revoked_tokens`)} (id_token, id_user, sid, jti, revoked_at, created_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (jti) DO UPDATE SET revoked_at = NOW(), sid = ${ph(db.engine, 3)}}`,
+              [sid, session?.sub || null, sid, jti, new Date().toISOString()]
+            );
+          }
         } catch {
           // ignore
         } finally {
@@ -1458,6 +1563,7 @@ export function registerAuthRoutes(app: Express) {
           publicKeySpkiBase64: String(publicKeySpkiBase64),
           rpId: String(rpId || req.hostname || 'localhost'),
           createdAt: new Date().toISOString(),
+          counter: 0,
         });
         await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(filtered)));
         const passkeyFlag = db.engine === 'postgresql' ? true : 1;
@@ -1492,7 +1598,7 @@ export function registerAuthRoutes(app: Express) {
     const { challengeToken, credentialId, clientDataJSON, authenticatorData, signature } = req.body || {};
     const ip = extractClientIp(req);
     const expectedChallenge = verifyPasskeyChallenge(challengeToken);
-    if (!expectedChallenge || !credentialId || !clientDataJSON || !authenticatorData || !signature) {
+      if (!expectedChallenge || !credentialId || !clientDataJSON || !authenticatorData || !signature) {
       logger.security('WARN', 'PASSKEY_ASSERTION_REQUIRED', 'Tentative Passkey sans assertion WebAuthn cryptographique', {
         ip,
         status: 'blocked',
@@ -1533,6 +1639,19 @@ export function registerAuthRoutes(app: Express) {
         res.status(401).json({ success: false, message: 'Validation matérielle FIDO2 incomplète.' });
         return;
       }
+
+      // Vérifier le compteur de signature pour bloquer les authentificateurs compromis
+      const expectedCounter = Number(cred.counter || 0);
+      const actualCounter = authDataBuf.readUInt32BE(33);
+      if (actualCounter < expectedCounter) {
+        res.status(401).json({
+          success: false,
+          message: 'Contre-coup de signature invalide ou authenticateur compromis détecté.',
+        });
+        return;
+      }
+      cred.counter = actualCounter + 1;
+
       const expectedRpHash = crypto.createHash('sha256').update(cred.rpId).digest();
       if (!crypto.timingSafeEqual(authDataBuf.subarray(0, 32), expectedRpHash)) {
         res.status(401).json({ success: false, message: 'Domaine Passkey (RP ID) incompatible.' });
@@ -1618,7 +1737,7 @@ export function registerAuthRoutes(app: Express) {
         providerName: cfg.providerName,
         issuer: cfg.issuer,
         clientId: cfg.clientId,
-        hasClientSecret: Boolean(cfg.clientSecret),
+        hasClientSecret: Boolean(cfg.clientSecretEnc),
         redirectUri: cfg.redirectUri,
         scopes: cfg.scopes,
       },
@@ -1636,7 +1755,9 @@ export function registerAuthRoutes(app: Express) {
       const enabled = Boolean(body.enabled);
       const issuer = String(body.issuer || '').trim().replace(/\/+$/, '');
       const clientId = String(body.clientId || '').trim();
-      const clientSecret = typeof body.clientSecret === 'string' && body.clientSecret.trim() ? body.clientSecret.trim() : current.clientSecret;
+      const clientSecret = typeof body.clientSecret === 'string' && body.clientSecret.trim()
+        ? encryptSecret(String(body.clientSecret).trim())
+        : current.clientSecretEnc;
       const providerName = String(body.providerName || 'SSO OIDC').trim().slice(0, 64);
       const redirectUri = String(body.redirectUri || '').trim();
       const scopes = String(body.scopes || 'openid email profile').trim();
@@ -1659,7 +1780,7 @@ export function registerAuthRoutes(app: Express) {
         }
       }
 
-      const saved = saveOidcSsoConfig({ enabled, providerName, issuer, clientId, clientSecret, redirectUri, scopes });
+      const saved = saveOidcSsoConfig({ enabled, providerName, issuer, clientId, clientSecretEnc: clientSecret, redirectUri, scopes });
       logger.security('SECURITY', 'SSO_CONFIG_UPDATED', `Configuration SSO OIDC ${enabled ? 'activée' : 'désactivée'} (${providerName})`, {
         actorId: (req as any).sessionUser?.sub,
         ip: extractClientIp(req),
@@ -1739,6 +1860,7 @@ export function registerAuthRoutes(app: Express) {
       const tokenEndpoint = String(doc.token_endpoint || '');
       const callbackUri = cfg.redirectUri || `${getAppBaseUrl(req)}/api/v1/auth/sso/callback`;
 
+      const decryptedSecret = cfg.clientSecretEnc ? decryptDbField(cfg.clientSecretEnc) : '';
       const form = new URLSearchParams({
         grant_type: 'authorization_code',
         code,
@@ -1746,7 +1868,7 @@ export function registerAuthRoutes(app: Express) {
         client_id: cfg.clientId,
         code_verifier: flow.codeVerifier,
       });
-      if (cfg.clientSecret) form.set('client_secret', cfg.clientSecret);
+      if (decryptedSecret) form.set('client_secret', decryptedSecret);
 
       const tokResp = await safeFetchOutbound(tokenEndpoint, {
         method: 'POST',

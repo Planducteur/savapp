@@ -36,6 +36,7 @@ import {
   requireCsrfToken,
   resetRateLimiters,
   rotateApplicationSecrets,
+  secretRotationRateLimiter,
   SecretRotationTarget,
   signWebhookHmacSha512,
   stripPrototypePollution,
@@ -352,6 +353,7 @@ export function registerSystemRoutes(app: Express) {
     requireAuthIfDbUsersExistOptional,
     requireRole(['admin']),
     requireCsrfToken,
+    secretRotationRateLimiter,
     async (req: Request, res: Response) => {
       const body = stripPrototypePollution(req.body || {});
       const allowedTargets: SecretRotationTarget[] = ['jwt', 'session', 'webhook', 'db_kek'];

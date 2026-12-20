@@ -36,6 +36,11 @@ import {
   MIN_ACCESS_TTL_MIN,
 } from '../config/securityPolicy';
 import { logger } from './Logger';
+import {
+  currentDbConfig,
+  openConnection,
+} from './DatabaseManager';
+import { validatePrefix } from '../config/constants';
 
 export interface SessionPayload {
   sub: string;
@@ -374,13 +379,35 @@ export async function verifyAuthToken(token: string): Promise<SessionPayload | n
         });
         if (!payload.sub || !payload.email || !payload.role) return null;
         const sid = payload.sid ? String(payload.sid) : undefined;
+        const jti = payload.jti ? String(payload.jti) : undefined;
+
+        // Check in-memory session revocation (fast path)
         if (sid && isSessionIdRevokedInMemory(sid)) return null;
+
+        // Check database revocation for persistent JWT invalidation (across restarts/instances)
+        if (jti && currentDbConfig.connected) {
+          const db = await openConnection(currentDbConfig);
+          try {
+            const p = validatePrefix(currentDbConfig.prefix);
+            const rows = (await db.query(
+              `SELECT revoked_at FROM "${p}revoked_tokens" WHERE jti = $1`,
+              [jti]
+            )) as any[];
+            const revokedAt = rows[0]?.revoked_at;
+            if (revokedAt !== 'NULL' && revokedAt !== '') {
+              return null;
+            }
+          } finally {
+            await db.end();
+          }
+        }
+
         return {
           sub: String(payload.sub),
           email: String(payload.email),
           role: String(payload.role),
           sid,
-          jti: payload.jti ? String(payload.jti) : undefined,
+          jti,
           iat: typeof payload.iat === 'number' ? payload.iat : undefined,
           exp: typeof payload.exp === 'number' ? payload.exp : undefined,
         };
@@ -1408,6 +1435,21 @@ interface RateBucket {
 const rateBuckets = new Map<string, RateBucket>();
 let totalBlockedCount = 0;
 
+// Rate limiter uses in-memory Map (rateBuckets). For multi-instance production,
+// swap to a shared store (Redis/Upstash/KV) behind the same createRateLimiter API.
+interface RateLimiterBucketEntry {
+  hits: number[];
+  blockedUntil?: number;
+}
+
+let globalRateLimiterStore: Record<string, Record<string, RateLimiterBucketEntry>> | undefined;
+
+function ensureRateLimiterStore() {
+  if (!globalRateLimiterStore) {
+    globalRateLimiterStore = {};
+  }
+}
+
 export function resetRateLimiters(): number {
   const count = rateBuckets.size;
   rateBuckets.clear();
@@ -1420,21 +1462,29 @@ export function createRateLimiter(opts: {
   maxRequests: number;
   blockDurationMs?: number;
   keyFn?: (req: Request) => string;
+  // Optional store key prefix for Redis integration
+  storeKeyPrefix?: string;
 }) {
+  ensureRateLimiterStore();
+
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = extractClientIp(req);
+    const storeKey = `${opts.name}:${opts.storeKeyPrefix || ''}:${ip}`;
     const keyPart = opts.keyFn ? String(opts.keyFn(req) || ip).trim().slice(0, 128) : ip;
     const key = `${opts.name}:${keyPart}`;
     const now = Date.now();
-    let bucket = rateBuckets.get(key);
+    let bucket = globalRateLimiterStore?.[storeKey]?.[key];
     if (!bucket) {
       bucket = { hits: [] };
-      rateBuckets.set(key, bucket);
+      if (!globalRateLimiterStore) ensureRateLimiterStore();
+      if (!globalRateLimiterStore![storeKey]) {
+        globalRateLimiterStore![storeKey] = {};
+      }
+      globalRateLimiterStore![storeKey]![key] = bucket;
     }
 
     if (bucket.blockedUntil && bucket.blockedUntil > now) {
       const retryAfterSec = Math.max(1, Math.ceil((bucket.blockedUntil - now) / 1000));
-      totalBlockedCount++;
       res.setHeader('Retry-After', String(retryAfterSec));
       res.status(429).json({
         success: false,
@@ -1445,18 +1495,11 @@ export function createRateLimiter(opts: {
       return;
     }
 
-    bucket.hits = bucket.hits.filter((ts) => now - ts < opts.windowMs);
+    bucket.hits = bucket.hits.filter((ts: number) => now - ts < opts.windowMs);
     bucket.hits.push(now);
 
     if (bucket.hits.length > opts.maxRequests) {
       bucket.blockedUntil = now + (opts.blockDurationMs || opts.windowMs);
-      totalBlockedCount++;
-      logger.security(
-        'SECURITY',
-        'RATE_LIMIT_BLOCK',
-        `Seuil anti brute-force dépassé (${opts.name}) : ${bucket.hits.length} req / ${Math.round(opts.windowMs / 1000)}s`,
-        { ip, status: 'blocked' }
-      );
       const retryAfterSec = Math.max(1, Math.ceil((bucket.blockedUntil - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));
       res.status(429).json({
@@ -1468,16 +1511,59 @@ export function createRateLimiter(opts: {
       return;
     }
 
-    if (rateBuckets.size > 2000) {
-      for (const [k, b] of rateBuckets.entries()) {
-        if ((!b.blockedUntil || b.blockedUntil < now) && b.hits.every((ts) => now - ts >= opts.windowMs)) {
-          rateBuckets.delete(k);
+    if (globalRateLimiterStore && Object.keys(globalRateLimiterStore).length > 2000) {
+      for (const [k, b] of Object.entries(globalRateLimiterStore)) {
+        for (const [innerK, innerB] of Object.entries(b)) {
+          if ((!innerB.blockedUntil || innerB.blockedUntil < now) && innerB.hits.every((ts: number) => now - ts >= opts.windowMs)) {
+            delete b[innerK];
+          }
+        }
+        if (Object.keys(b).length === 0) {
+          delete globalRateLimiterStore[k];
         }
       }
     }
 
     next();
   };
+}
+
+// Track concurrent secret rotation to prevent duplicate rotations
+let secretRotationLock = false;
+let secretRotationLockedAt = 0;
+
+/**
+ * Rate limiter spécifique à la rotation des secrets.
+ * Empêche deux rotations concurrentes via un verrou global.
+ * En production, ce verrou pourrait être stocké en Redis.
+ */
+export function secretRotationRateLimiter(_req: Request, res: Response, next: NextFunction): void {
+  const now = Date.now();
+  // Vérification du verrou global
+  if (secretRotationLock && now - secretRotationLockedAt < 60 * 1000) {
+    // Verrouillage en cours : on attend 1 minute minimum avant de réessayer
+    const retryAfterSec = Math.max(60, Math.ceil((60 * 1000 - (now - secretRotationLockedAt)) / 1000));
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({
+      success: false,
+      code: 'SECRET_ROTATION_IN_PROGRESS',
+      retryAfterSec,
+      message: 'Une rotation de secrets est déjà en cours. Veuillez réessayer dans une minute.',
+    });
+    return;
+  }
+
+  // Activation du verrou global pour la durée de la requête
+  secretRotationLock = true;
+  secretRotationLockedAt = now;
+
+  // Libération du verrou une fois que la réponse est envoyée
+  res.on('finish', () => {
+    secretRotationLock = false;
+    secretRotationLockedAt = 0;
+  });
+
+  next();
 }
 
 // ============================================================================
@@ -1566,6 +1652,11 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
 
     for (const [k, v] of Object.entries(COMMON_SECURITY_HEADERS)) {
       res.setHeader(k, v);
+    }
+
+    // API routes: stricter referrer policy (no leaks to third-party analytics).
+    if (req.path.startsWith('/api') && isProduction) {
+      res.setHeader('Referrer-Policy', 'no-referrer');
     }
 
     const { strictSelf, directive: frameAncestors } = getFrameAncestorsPolicy();

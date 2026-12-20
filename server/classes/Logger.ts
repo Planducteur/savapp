@@ -23,19 +23,24 @@ export interface SystemLogEntry {
   details: string;
 }
 
-const MAX_LOG_FILE_BYTES = 2 * 1024 * 1024; // 2 MB rotation threshold
 const MAX_LOG_BACKUPS = 3;
 const MAX_LOG_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30-day retention
 
 function ensureLogsDir() {
   if (!fs.existsSync(VAR_LOGS_DIR)) {
     fs.mkdirSync(VAR_LOGS_DIR, { recursive: true });
+    try { fs.chmodSync(VAR_LOGS_DIR, 0o700); } catch { /* ignore */ }
   }
 }
 
 function getLogFilePath(channel: LogChannel): string {
   ensureLogsDir();
   return path.join(VAR_LOGS_DIR, `${channel}.log`);
+}
+
+// Set file permissions to 0600 after writing
+function setLogFilePermissions(filePath: string) {
+  try { fs.chmodSync(filePath, 0o600); } catch { /* ignore */ }
 }
 
 function pruneExpiredBackups(filePath: string) {
@@ -55,11 +60,20 @@ function pruneExpiredBackups(filePath: string) {
 }
 
 function rotateIfNeeded(filePath: string) {
+  // Daily rotation: keep one file per day for 30 days max.
+  // If the file exists and is newer than 1 day, keep it (no rotation today).
   try {
     pruneExpiredBackups(filePath);
     if (!fs.existsSync(filePath)) return;
     const stats = fs.statSync(filePath);
-    if (stats.size < MAX_LOG_FILE_BYTES) return;
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    // If the file was modified less than a day ago, no rotation needed
+    if (Date.now() - stats.mtimeMs < oneDayMs) {
+      // Still enforce permissions on the existing file
+      setLogFilePermissions(filePath);
+      return;
+    }
+    // Rotate: move current to .1, shift backups
     const oldest = `${filePath}.${MAX_LOG_BACKUPS}`;
     if (fs.existsSync(oldest)) fs.unlinkSync(oldest);
     for (let i = MAX_LOG_BACKUPS - 1; i >= 1; i--) {
@@ -67,6 +81,8 @@ function rotateIfNeeded(filePath: string) {
       if (fs.existsSync(src)) fs.renameSync(src, `${filePath}.${i + 1}`);
     }
     fs.renameSync(filePath, `${filePath}.1`);
+    // Enforce permissions on rotated file
+    setLogFilePermissions(`${filePath}.1`);
   } catch {
     // Non-fatal rotation skip
   }
@@ -78,6 +94,10 @@ function maskSensitive(text: string): string {
     .replace(/\b(Bearer)\s+[A-Za-z0-9\-._~+/]+=*/gi, '$1 [MASQUÉ]')
     .replace(/(password|passwd|secret|token|authorization|api[-_]?key|set-cookie|cookie|x-csrf-token|x-install-token|x-tracking-token)["']?\s*[:=]\s*["']?[^"'\s,;&}]+/gi, '$1=[MASQUÉ]')
     .replace(/([#?&](?:reset_token|magic_token|token|t)=)[^&\s"'#]+/gi, '$1[MASQUÉ]')
+    // Emails (PII) et clés API/tokens bruts (hex longs, JWT)
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL MASQUÉ]')
+    .replace(/\b[A-Za-z0-9\-._~+/]{64,}=*\b/g, '[CLÉ MASQUÉE]')
+    .replace(/\b[0-9a-f]{64,}\b/g, '[HASH MASQUÉ]')
     .slice(0, 800);
 }
 
@@ -106,6 +126,8 @@ class LoggerService {
       const filePath = getLogFilePath(channel);
       rotateIfNeeded(filePath);
       fs.appendFileSync(filePath, JSON.stringify(entry) + '\n', 'utf8');
+      // Enforce 0600 permissions on the log file after writing
+      setLogFilePermissions(filePath);
     } catch {
       // Avoid crashing request handlers if filesystem is read-only
     }
@@ -179,6 +201,16 @@ class LoggerService {
     }
 
     allEntries.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
+    // Mask sensitive fields before any filtering/return
+    for (const e of allEntries) {
+      e.details = maskSensitive(e.details || '');
+      // Mask IP addresses and actor IDs — but keep raw for internal use;
+      // we'll strip them in the response below.
+      e.ip = maskSensitive(e.ip || '');
+      e.actorId = maskSensitive(e.actorId || '');
+      e.actorRole = maskSensitive(e.actorRole || '');
+    }
 
     if (opts.level && opts.level !== 'all') {
       allEntries = allEntries.filter((e) => e.level === opts.level);
