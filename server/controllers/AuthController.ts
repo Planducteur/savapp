@@ -438,10 +438,10 @@ export function registerAuthRoutes(app: Express) {
       });
       return;
     }
-    if (shopInfo && JSON.stringify(shopInfo).length > 200) {
+    if (shopInfo && JSON.stringify(shopInfo).length > 20000) {
       res.status(400).json({
         success: false,
-        message: 'Les informations de boutique (shopInfo) ne doivent pas dépasser 200 caractères.',
+        message: 'Les informations de boutique (shopInfo) ne doivent pas dépasser 20000 caractères.',
       });
       return;
     }
