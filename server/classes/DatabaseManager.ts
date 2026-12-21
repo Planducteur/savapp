@@ -281,6 +281,51 @@ function buildDbSslOptions(cfg: ActiveDbConfig): { rejectUnauthorized: boolean; 
   return ca ? { rejectUnauthorized, ca } : { rejectUnauthorized };
 }
 
+function isSelfSignedCertError(err: any): boolean {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    msg.includes('self-signed') ||
+    msg.includes('self signed') ||
+    msg.includes('unable to get local issuer certificate') ||
+    msg.includes('unable to verify the first certificate')
+  );
+}
+
+function canAutoRelaxSsl(cfg: ActiveDbConfig): boolean {
+  if (cfg.sslRejectUnauthorized !== undefined) return false;
+  if (process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true') return false;
+  return true;
+}
+
+async function openPgClientWithAutoSsl(
+  cfg: ActiveDbConfig,
+  useSsl: boolean,
+  timeoutMs = 8000
+): Promise<pg.Client> {
+  try {
+    return await openPgClient(cfg, useSsl, timeoutMs);
+  } catch (err: any) {
+    if (useSsl && isSelfSignedCertError(err) && canAutoRelaxSsl(cfg)) {
+      logger.security(
+        'WARN',
+        'DB_SSL_AUTO_SELF_SIGNED',
+        `Certificat SSL auto-signé détecté sur ${cfg.host}:${cfg.port} — reconnexion automatique avec rejectUnauthorized=false.`,
+        { status: 'allowed' }
+      );
+      const relaxedCfg: ActiveDbConfig = { ...cfg, sslRejectUnauthorized: false };
+      const client = await openPgClient(relaxedCfg, true, timeoutMs);
+      cfg.sslRejectUnauthorized = false;
+      return client;
+    }
+    throw err;
+  }
+}
+
 async function openPgClient(cfg: ActiveDbConfig, useSsl: boolean, timeoutMs = 8000): Promise<pg.Client> {
   const client = new pg.Client({
     host: cfg.host.trim(),
@@ -313,15 +358,15 @@ async function trySupabaseIpv4PoolerFallback(cfg: ActiveDbConfig): Promise<pg.Cl
 
   for (const poolerHost of SUPABASE_POOLER_HOSTS) {
     try {
-      const client = await openPgClient(
-        { ...cfg, host: poolerHost, port: 5432, user: poolerUser, ssl: true },
-        true,
-        4500
-      );
+      const attemptCfg: ActiveDbConfig = { ...cfg, host: poolerHost, port: 5432, user: poolerUser, ssl: true };
+      const client = await openPgClientWithAutoSsl(attemptCfg, true, 4500);
       cfg.host = poolerHost;
       cfg.port = 5432;
       cfg.user = poolerUser;
       cfg.ssl = true;
+      if (attemptCfg.sslRejectUnauthorized !== undefined) {
+        cfg.sslRejectUnauthorized = attemptCfg.sslRejectUnauthorized;
+      }
       return client;
     } catch (poolErr: any) {
       const pMsg = String(poolErr?.message || '').toLowerCase();
@@ -348,7 +393,7 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
 
     let client: pg.Client;
     try {
-      client = await openPgClient(cfg, initialSsl);
+      client = await openPgClientWithAutoSsl(cfg, initialSsl);
     } catch (err: any) {
       const msg = String(err?.message || '').toLowerCase();
       const isNetworkFailure =
@@ -370,7 +415,8 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
           !isSupabase &&
           (msg.includes('ssl') || msg.includes('encryption') || msg.includes('pg_hba.conf') || err?.code === 'ECONNRESET');
         if (canFallbackSsl) {
-          client = await openPgClient(cfg, !initialSsl);
+          client = await openPgClientWithAutoSsl(cfg, !initialSsl);
+          cfg.ssl = !initialSsl;
         } else {
           throw err;
         }
@@ -398,15 +444,59 @@ export async function openConnection(cfg: ActiveDbConfig): Promise<DbAdapter> {
     };
   }
 
-  const conn = await mysql.createConnection({
-    host: cfg.host.trim(),
-    port: Number(cfg.port) || 3306,
-    user: cfg.user.trim(),
-    password: cfg.password ?? '',
-    database: cfg.database.trim(),
-    connectTimeout: 7000,
-    ssl: cfg.ssl ? buildDbSslOptions(cfg) : undefined,
-  });
+  const isLocalMysql = cfg.host === 'localhost' || cfg.host === '127.0.0.1';
+  const initialMysqlSsl = cfg.ssl !== undefined ? Boolean(cfg.ssl) : !isLocalMysql;
+  let conn: mysql.Connection;
+  try {
+    conn = await mysql.createConnection({
+      host: cfg.host.trim(),
+      port: Number(cfg.port) || 3306,
+      user: cfg.user.trim(),
+      password: cfg.password ?? '',
+      database: cfg.database.trim(),
+      connectTimeout: 7000,
+      ssl: initialMysqlSsl ? buildDbSslOptions(cfg) : undefined,
+    });
+    if (cfg.ssl === undefined) cfg.ssl = initialMysqlSsl;
+  } catch (err: any) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (initialMysqlSsl && isSelfSignedCertError(err) && canAutoRelaxSsl(cfg)) {
+      logger.security(
+        'WARN',
+        'DB_SSL_AUTO_SELF_SIGNED',
+        `Certificat SSL auto-signé détecté sur MySQL ${cfg.host}:${cfg.port} — reconnexion automatique avec rejectUnauthorized=false.`,
+        { status: 'allowed' }
+      );
+      const relaxedCfg: ActiveDbConfig = { ...cfg, ssl: true, sslRejectUnauthorized: false };
+      conn = await mysql.createConnection({
+        host: cfg.host.trim(),
+        port: Number(cfg.port) || 3306,
+        user: cfg.user.trim(),
+        password: cfg.password ?? '',
+        database: cfg.database.trim(),
+        connectTimeout: 7000,
+        ssl: buildDbSslOptions(relaxedCfg),
+      });
+      cfg.ssl = true;
+      cfg.sslRejectUnauthorized = false;
+    } else if (
+      cfg.ssl === undefined &&
+      (msg.includes('ssl') || msg.includes('secure transport') || err?.code === 'HANDSHAKE_NO_SSL_SUPPORT')
+    ) {
+      conn = await mysql.createConnection({
+        host: cfg.host.trim(),
+        port: Number(cfg.port) || 3306,
+        user: cfg.user.trim(),
+        password: cfg.password ?? '',
+        database: cfg.database.trim(),
+        connectTimeout: 7000,
+        ssl: !initialMysqlSsl ? buildDbSslOptions(cfg) : undefined,
+      });
+      cfg.ssl = !initialMysqlSsl;
+    } else {
+      throw err;
+    }
+  }
 
   return {
     engine: 'mysql',

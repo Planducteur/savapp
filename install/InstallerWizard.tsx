@@ -15,6 +15,10 @@ import {
 import { api, DEFAULT_DB_CONFIG, DEFAULT_PAYMENT_METHODS } from '@/src/services/api';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 import {
+  getPasswordRules,
+  validateStrongPassword,
+} from '@/src/utils/passwordPolicy';
+import {
   Server,
   Database,
   CheckCircle2,
@@ -442,8 +446,8 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     try {
       const res = await api.testDatabaseConnection(dbConfig);
       setDbTestResult(res);
-      if (res.success && res.hasUsers) {
-        setUseExistingDb(true);
+      if (res.success) {
+        setUseExistingDb(Boolean(res.hasUsers || installLockDetected));
       }
     } catch (e: any) {
       setDbTestResult({
@@ -482,9 +486,12 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       setAdminError('Veuillez saisir une adresse e-mail valide.');
       return;
     }
-    if (!isConfirmedExistingDb && adminAccount.password.length < 6) {
-      setAdminError('Le mot de passe administrateur doit contenir au moins 6 caractères.');
-      return;
+    if (!isConfirmedExistingDb) {
+      const pwdCheck = validateStrongPassword(adminAccount.password);
+      if (!pwdCheck.valid) {
+        setAdminError(pwdCheck.message || 'Mot de passe administrateur trop faible.');
+        return;
+      }
     }
     if (isConfirmedExistingDb && !adminAccount.password) {
       setAdminError('Veuillez saisir le mot de passe du compte administrateur existant.');
@@ -945,48 +952,11 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div className="flex flex-wrap items-center gap-4">
-                      {dbConfig.engine === 'postgresql' ? (
-                        <span className="text-[11px] text-emerald-400 font-medium">
-                          SSL automatique sur Supabase (pas besoin de DB_SSL)
-                        </span>
-                      ) : (
-                        <label className="flex items-center gap-2 cursor-pointer text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(dbConfig.ssl)}
-                            onChange={(e) => setDbConfig({ ...dbConfig, ssl: e.target.checked })}
-                            className="rounded bg-slate-800 border-slate-700 text-blue-600"
-                          />
-                          <span>SSL / TLS</span>
-                        </label>
-                      )}
-
-                      {(dbConfig.engine === 'postgresql' || Boolean(dbConfig.ssl)) && (
-                        <label className="flex items-center gap-2 cursor-pointer text-amber-300">
-                          <input
-                            type="checkbox"
-                            checked={dbConfig.sslRejectUnauthorized === false}
-                            onChange={(e) =>
-                              setDbConfig({
-                                ...dbConfig,
-                                sslRejectUnauthorized: e.target.checked ? false : true,
-                              })
-                            }
-                            className="rounded bg-slate-800 border-slate-700 text-amber-500"
-                          />
-                          <span>Accepter les certificats auto-signés</span>
-                        </label>
-                      )}
-
-                      <label className="flex items-center gap-2 cursor-pointer text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={useExistingDb}
-                          onChange={(e) => setUseExistingDb(e.target.checked)}
-                          className="rounded bg-slate-800 border-slate-700 text-blue-600"
-                        />
-                        <span>Base existante (charger les données déjà présentes)</span>
-                      </label>
+                      <span className="text-[11px] text-emerald-400 font-medium">
+                        {dbConfig.engine === 'postgresql'
+                          ? 'SSL, certificats et base existante détectés automatiquement'
+                          : 'Certificats SSL et base existante détectés automatiquement'}
+                      </span>
                     </div>
 
                     <button
@@ -1715,7 +1685,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         type="password"
                         value={adminAccount.password}
                         onChange={(e) => setAdminAccount({ ...adminAccount, password: e.target.value })}
-                        placeholder={isConfirmedExistingDb ? 'Mot de passe actuel' : 'Min. 6 caractères'}
+                        placeholder={isConfirmedExistingDb ? 'Mot de passe actuel' : 'Min. 13 car. (Maj, min, chiffre, spécial)'}
                         className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
                       />
                     </div>
@@ -1732,6 +1702,20 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                       </div>
                     )}
                   </div>
+
+                  {!isConfirmedExistingDb && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-3 py-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px]">
+                      {getPasswordRules(adminAccount.password).map((rule) => (
+                        <div
+                          key={rule.key}
+                          className={`flex items-center gap-1.5 ${rule.met ? 'text-emerald-400' : 'text-slate-400'}`}
+                        >
+                          <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${rule.met ? 'text-emerald-400' : 'text-slate-600'}`} />
+                          <span>{rule.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {!isConfirmedExistingDb && (
                     <div className="p-3 bg-blue-950/40 border border-blue-900/60 rounded-xl space-y-1">

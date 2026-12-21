@@ -242,13 +242,18 @@ export function ensureKeyringAutoRotation(): SecretRotationTarget[] {
 
 export function validatePasswordStrength(password: string): { valid: boolean; message?: string } {
   const pwd = String(password || '');
-  if (pwd.length < 8) {
-    return { valid: false, message: 'Le mot de passe doit contenir au moins 8 caractères.' };
-  }
-  if (!/[a-z]/.test(pwd) || !/[A-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
+  if (pwd.length < 13) {
     return {
       valid: false,
-      message: 'Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.',
+      message:
+        'Le mot de passe doit contenir au moins 13 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial.',
+    };
+  }
+  if (!/[a-z]/.test(pwd) || !/[A-Z]/.test(pwd) || !/[0-9]/.test(pwd) || !/[^a-zA-Z0-9\s]/.test(pwd)) {
+    return {
+      valid: false,
+      message:
+        'Le mot de passe doit contenir au moins une majuscule, une minuscule, un chiffre et un caractère spécial.',
     };
   }
   return { valid: true };

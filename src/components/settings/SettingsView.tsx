@@ -15,6 +15,10 @@ import {
   removePasskeyForCurrentUser,
 } from '@/src/utils/passkey';
 import {
+  getPasswordRules,
+  validateStrongPassword,
+} from '@/src/utils/passwordPolicy';
+import {
   Building2,
   Users,
   UserCheck,
@@ -354,8 +358,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setProfileErrorMsg('Veuillez saisir votre mot de passe actuel pour confirmer le changement.');
         return;
       }
-      if (profileForm.newPassword.length < 10) {
-        setProfileErrorMsg('Le nouveau mot de passe doit comporter au moins 10 caractères (majuscule, minuscule, chiffre).');
+      const pwdCheck = validateStrongPassword(profileForm.newPassword);
+      if (!pwdCheck.valid) {
+        setProfileErrorMsg(pwdCheck.message || 'Mot de passe trop faible.');
         return;
       }
       if (profileForm.newPassword !== profileForm.confirmNewPassword) {
@@ -628,8 +633,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setUserErrorMsg("Veuillez renseigner le nom complet et l'adresse email du collaborateur.");
       return;
     }
-    if (!newUserForm.password || newUserForm.password.length < 10) {
-      setUserErrorMsg('Le mot de passe initial doit contenir au moins 10 caractères (majuscule, minuscule, chiffre).');
+    const newUserPwdCheck = validateStrongPassword(newUserForm.password);
+    if (!newUserPwdCheck.valid) {
+      setUserErrorMsg(newUserPwdCheck.message || 'Mot de passe initial trop faible.');
       return;
     }
 
@@ -2050,7 +2056,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         required
                         value={newUserForm.password}
                         onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                        placeholder="Min. 10 car. (Maj, min, chiffre)"
+                        placeholder="Min. 13 car. (Maj, min, chiffre, spécial)"
                         className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300"
                       />
                     </div>
@@ -2359,7 +2365,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type={showPassRaw ? 'text' : 'password'}
                           value={profileForm.newPassword}
                           onChange={(e) => setProfileForm({ ...profileForm, newPassword: e.target.value })}
-                          placeholder="Min. 10 car. (Maj, min, chiffre)"
+                          placeholder="Min. 13 car. (Maj, min, chiffre, spécial)"
                           className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white"
                         />
                         <button
@@ -2384,6 +2390,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white"
                       />
                     </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-3 py-2.5 rounded-lg bg-white border border-slate-200 text-[11px]">
+                    {getPasswordRules(profileForm.newPassword).map((rule) => (
+                      <div
+                        key={rule.key}
+                        className={`flex items-center gap-1.5 ${rule.met ? 'text-emerald-700' : 'text-slate-500'}`}
+                      >
+                        <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${rule.met ? 'text-emerald-600' : 'text-slate-300'}`} />
+                        <span>{rule.label}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
