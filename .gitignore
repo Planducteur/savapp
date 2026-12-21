@@ -17,3 +17,5 @@ config/savapp-sync.json
 config/core-checksums.json
 config/install-unlock.token
 install/install.lock
+config/revoked-sessions.json
+config/install-unlock.token

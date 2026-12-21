@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import dns from 'dns';
 import fs from 'fs';
 import net from 'net';
+import path from 'path';
 import zlib from 'zlib';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { SignJWT, jwtVerify, importPKCS8, importSPKI, decodeProtectedHeader } from 'jose';
@@ -289,6 +290,38 @@ export function needsPasswordRehash(storedHash: string): boolean {
 // ============================================================================
 
 const revokedSessionIds = new Map<string, number>();
+const REVOKED_SESSIONS_FILE = path.join(path.dirname(ENV_FILE_PATH), 'revoked-sessions.json');
+
+function loadRevokedSessionsFromDisk(): void {
+  try {
+    if (!fs.existsSync(REVOKED_SESSIONS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(REVOKED_SESSIONS_FILE, 'utf8'));
+    const now = Math.floor(Date.now() / 1000);
+    if (raw && typeof raw === 'object') {
+      for (const [sid, exp] of Object.entries(raw as Record<string, unknown>)) {
+        const n = Number(exp);
+        if (sid && Number.isFinite(n) && n > now) revokedSessionIds.set(sid, n);
+      }
+    }
+  } catch {
+    // ignore corrupted revocation store
+  }
+}
+
+function persistRevokedSessionsToDisk(): void {
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const out: Record<string, number> = {};
+    for (const [sid, exp] of revokedSessionIds.entries()) {
+      if (exp > now) out[sid] = exp;
+    }
+    writeProtectedFile(REVOKED_SESSIONS_FILE, JSON.stringify(out), 0o600);
+  } catch {
+    // ignore persistence errors (memory still enforced)
+  }
+}
+
+loadRevokedSessionsFromDisk();
 
 export function revokeSessionIdInMemory(sid: string, expUnixSec?: number): void {
   if (!sid) return;
@@ -300,6 +333,7 @@ export function revokeSessionIdInMemory(sid: string, expUnixSec?: number): void 
       if (exp <= now) revokedSessionIds.delete(k);
     }
   }
+  persistRevokedSessionsToDisk();
 }
 
 export function isSessionIdRevokedInMemory(sid?: string): boolean {
@@ -308,6 +342,7 @@ export function isSessionIdRevokedInMemory(sid?: string): boolean {
   if (!exp) return false;
   if (exp <= Math.floor(Date.now() / 1000)) {
     revokedSessionIds.delete(sid);
+    persistRevokedSessionsToDisk();
     return false;
   }
   return true;
@@ -1746,6 +1781,7 @@ export function assertSafeProductionConfig(isProduction: boolean): void {
   if (process.env.SAVIO_DEBUG === 'true') dangerousFlags.push('SAVIO_DEBUG=true');
   if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true');
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('SAVIO_CROSS_SITE_COOKIES=true');
+  if (process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true') dangerousFlags.push('SAVIO_ALLOW_JSON_BEARER_TOKEN=true');
   if (process.env.SAVIO_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('SAVIO_ENABLE_PHP_LOGIN=true');
   if (process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'false') dangerousFlags.push('SAVIO_TRACK_REQUIRE_TOKEN=false');
 

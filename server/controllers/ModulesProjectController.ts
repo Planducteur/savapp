@@ -188,7 +188,11 @@ export function registerModulesAndProjectRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/modules/template/example-zip', (_req: Request, res: Response) => {
+  app.get(
+    '/api/v1/modules/template/example-zip',
+    requireDbAuthIfUsersExist,
+    requireRole(['admin']),
+    (_req: Request, res: Response) => {
     try {
       const zip = new AdmZip();
       const techName = 'savio_loyalty_booster';

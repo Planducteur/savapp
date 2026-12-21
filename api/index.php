@@ -160,99 +160,12 @@ try {
                 exit;
 
             case 'auth/login':
-                // Désactivé par défaut : une seule voie d'authentification canonique (serveur Node/TS avec 2FA + sessions révocables).
-                if (getenv('SAVIO_ENABLE_PHP_LOGIN') !== 'true') {
-                    savio_log($rootDir, 'security', 'WARN', 'PHP_LOGIN_DISABLED', 'Tentative sur /auth/login PHP désactivé.');
-                    http_response_code(403);
-                    echo json_encode([
-                        'success' => false,
-                        'code' => 'PHP_LOGIN_DISABLED',
-                        'message' => 'Authentification PHP désactivée. Utilisez le point d’entrée principal Node.js.',
-                    ]);
-                    exit;
-                }
-                savio_rate_limit_check($rootDir, 'php_auth_login', 10, 300);
-                savio_php_require_csrf($rootDir, $session);
-                $email = strtolower(trim((string)($body['email'] ?? '')));
-                $password = (string)($body['password'] ?? '');
-                if ($email === '' || $password === '') {
-                    http_response_code(400);
-                    echo json_encode(['success' => false, 'message' => 'Email et mot de passe requis.']);
-                    exit;
-                }
-                $pdo = savio_get_pdo($cfg);
-                $stmt = $pdo->prepare("SELECT `id_user`, `name`, `email`, `password_hash`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa`, `failed_login_attempts`, `locked_until` FROM `{$DB_PREFIX}users` WHERE LOWER(`email`) = ? LIMIT 1");
-                $stmt->execute([$email]);
-                $row = $stmt->fetch();
-                if ($row && !empty($row['locked_until'])) {
-                    $lockedTs = strtotime((string)$row['locked_until']);
-                    if ($lockedTs !== false && $lockedTs > time()) {
-                        savio_log($rootDir, 'security', 'SECURITY', 'PHP_LOGIN_LOCKED', "Compte verrouillé temporairement : {$email}");
-                        http_response_code(429);
-                        echo json_encode([
-                            'success' => false,
-                            'code' => 'ACCOUNT_LOCKED',
-                            'message' => 'Compte temporairement verrouillé suite à plusieurs tentatives infructueuses.',
-                        ]);
-                        exit;
-                    }
-                }
-                if (!$row || empty($row['password_hash']) || !password_verify($password, (string)$row['password_hash'])) {
-                    if ($row && !empty($row['id_user'])) {
-                        $attempts = (int)($row['failed_login_attempts'] ?? 0) + 1;
-                        $lockUntil = $attempts >= 5 ? gmdate('c', time() + 15 * 60) : null;
-                        $failStmt = $pdo->prepare("UPDATE `{$DB_PREFIX}users` SET `failed_login_attempts` = ?, `locked_until` = ?, `last_failed_login_at` = ? WHERE `id_user` = ?");
-                        $failStmt->execute([$attempts, $lockUntil, gmdate('c'), $row['id_user']]);
-                    }
-                    savio_log($rootDir, 'security', 'WARN', 'PHP_LOGIN_FAILED', "Échec de connexion pour {$email}");
-                    http_response_code(401);
-                    echo json_encode(['success' => false, 'message' => 'Email ou mot de passe incorrect.']);
-                    exit;
-                }
-                if (!empty($row['has_totp_2fa'])) {
-                    savio_log($rootDir, 'security', 'SECURITY', 'PHP_LOGIN_MFA_BLOCKED', "Connexion mot de passe seul refusée (2FA actif) pour {$email}");
-                    http_response_code(403);
-                    echo json_encode([
-                        'success' => false,
-                        'code' => 'MFA_REQUIRED',
-                        'message' => 'La double authentification (2FA) est requise : connectez-vous via le serveur principal Node.js.',
-                    ]);
-                    exit;
-                }
-                $resetStmt = $pdo->prepare("UPDATE `{$DB_PREFIX}users` SET `failed_login_attempts` = 0, `locked_until` = NULL WHERE `id_user` = ?");
-                $resetStmt->execute([$row['id_user']]);
-                if (savio_needs_password_rehash_argon2id((string)$row['password_hash'])) {
-                    try {
-                        $newHash = savio_hash_password_argon2id($password);
-                        $rehashStmt = $pdo->prepare("UPDATE `{$DB_PREFIX}users` SET `password_hash` = ? WHERE `id_user` = ?");
-                        $rehashStmt->execute([$newHash, $row['id_user']]);
-                    } catch (Throwable $ignored) {
-                    }
-                }
-                $user = [
-                    'id' => $row['id_user'],
-                    'name' => $row['name'],
-                    'email' => $row['email'],
-                    'role' => $row['role'],
-                    'title' => $row['title'] ?? '',
-                    'phone' => $row['phone'] ?? '',
-                    'hasPasskey' => (bool)$row['has_passkey'],
-                    'has2FA' => (bool)$row['has_totp_2fa'],
-                ];
-                $token = savio_issue_bearer_token($rootDir, $user);
-                $csrf = savio_issue_csrf_token($rootDir, 'usr:' . $user['id']);
-                $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-                $crossSite = getenv('SAVIO_CROSS_SITE_COOKIES') === 'true' && $isHttps;
-                setcookie('savio_access', $token, [
-                    'expires' => time() + savio_get_access_ttl_seconds(),
-                    'path' => '/api',
-                    'secure' => $isHttps,
-                    'httponly' => true,
-                    'samesite' => $crossSite ? 'None' : 'Lax',
+                http_response_code(403);
+                echo json_encode([
+                    'success' => false,
+                    'code' => 'PHP_LOGIN_DISABLED',
+                    'message' => 'Authentification PHP desactivee. Utilisez le serveur Node.js principal.'
                 ]);
-                savio_log($rootDir, 'security', 'SECURITY', 'PHP_LOGIN_SUCCESS', "Connexion PHP réussie pour {$email}");
-                $resp = ['success' => true, 'user' => $user, 'csrfToken' => $csrf];
-                echo json_encode($resp);
                 exit;
 
             case 'database/status':
