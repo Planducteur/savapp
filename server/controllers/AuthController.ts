@@ -1544,7 +1544,7 @@ export function registerAuthRoutes(app: Express) {
         db = await openConnection(currentDbConfig);
         const p = validatePrefix(currentDbConfig.prefix);
         const creds = await readStoredPasskeys(db, p);
-        const registeredUserId = String(sessionUser?.sub || req.body?.userId || '');
+        const registeredUserId = String(sessionUser?.sub || '');
         if (!registeredUserId) {
           res.status(401).json({ success: false, message: 'Session utilisateur requise pour enregistrer une Passkey.' });
           return;
@@ -1570,6 +1570,45 @@ export function registerAuthRoutes(app: Express) {
           status: 'ok',
         });
         res.json({ success: true, message: 'Clé Passkey FIDO2 cryptographique enregistrée sur le serveur.' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
+      } finally {
+        if (db) await db.end().catch(() => {});
+      }
+    }
+  );
+
+  app.delete(
+    '/api/v1/auth/passkey',
+    authRateLimiter,
+    requireDbAuthIfUsersExist,
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+      const sessionUser = (req as any).sessionUser;
+      const userId = String(sessionUser?.sub || '');
+      if (!userId) {
+        res.status(401).json({ success: false, message: 'Session utilisateur requise.' });
+        return;
+      }
+
+      let db: DbAdapter | null = null;
+      try {
+        db = await openConnection(currentDbConfig);
+        const p = validatePrefix(currentDbConfig.prefix);
+        const creds = await readStoredPasskeys(db, p);
+        const remaining = creds.filter((c) => c.userId !== userId);
+        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(remaining)));
+        const passkeyFlag = db.engine === 'postgresql' ? false : 0;
+        await db.query(
+          `UPDATE ${qId(db.engine, `${p}users`)} SET has_passkey = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
+          [passkeyFlag, userId]
+        );
+        logger.security('SECURITY', 'PASSKEY_REMOVED', `Passkey(s) FIDO2 supprimée(s) pour ${sessionUser?.email || userId}`, {
+          actorId: userId,
+          ip: extractClientIp(req),
+          status: 'ok',
+        });
+        res.json({ success: true, message: 'Passkey(s) supprimée(s) de votre compte.' });
       } catch (err: any) {
         res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
       } finally {
@@ -1633,17 +1672,20 @@ export function registerAuthRoutes(app: Express) {
         return;
       }
 
-      // Vérifier le compteur de signature pour bloquer les authentificateurs compromis
+      // Vérifier le compteur de signature uniquement si l'authentificateur incrémente un compteur (les Passkeys synchronisées renvoient 0)
       const expectedCounter = Number(cred.counter || 0);
       const actualCounter = authDataBuf.readUInt32BE(33);
-      if (actualCounter < expectedCounter) {
+      if ((expectedCounter > 0 || actualCounter > 0) && actualCounter <= expectedCounter) {
         res.status(401).json({
           success: false,
-          message: 'Contre-coup de signature invalide ou authenticateur compromis détecté.',
+          message: 'Compteur de signature invalide ou authentificateur cloné détecté.',
         });
         return;
       }
-      cred.counter = actualCounter + 1;
+      if (actualCounter > expectedCounter) {
+        cred.counter = actualCounter;
+        await upsertConfigEntry(db, p, 'SAV_PASSKEY_CREDS_JSON', encryptDbField(JSON.stringify(creds)));
+      }
 
       const expectedRpHash = crypto.createHash('sha256').update(cred.rpId).digest();
       if (!crypto.timingSafeEqual(authDataBuf.subarray(0, 32), expectedRpHash)) {

@@ -128,14 +128,35 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
     const serverRes = await api.getSystemPrerequisites();
     if (!serverRes || !serverRes.checks) {
-      setSystemChecks([
+      const isReachable = Boolean(serverRes?.serverReachable);
+      const isNoDbLocked = isReachable && (serverRes?.code === 'NO_DB' || serverRes?.status === 503);
+      const isAuthProtected = isReachable && (serverRes?.status === 401 || serverRes?.status === 403);
+
+      const checks: SystemCheckItem[] = [
         {
           id: 'api_server',
           label: 'Serveur API & Runtime Node.js',
           required: 'Serveur joignable',
-          current: 'Serveur injoignable',
-          status: 'error',
+          current: isNoDbLocked
+            ? 'Actif (BDD déconnectée — fail-closed)'
+            : isAuthProtected
+            ? 'Actif (session requise pour les détails)'
+            : isReachable
+            ? `Actif (HTTP ${serverRes?.status || 'erreur'})`
+            : 'Serveur injoignable',
+          status: isNoDbLocked || isAuthProtected ? 'warning' : 'error',
         },
+        ...(isNoDbLocked
+          ? [
+              {
+                id: 'db_reconnect',
+                label: 'Verrou d’installation (install.lock) & BDD',
+                required: 'Reconnexion ou nouvelle installation',
+                current: 'À configurer à l’étape 3',
+                status: 'warning' as const,
+              },
+            ]
+          : []),
         {
           id: 'browser_crypto',
           label: 'Contexte sécurisé & WebCrypto navigateur',
@@ -143,7 +164,15 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
           current: browserSecure && webCryptoReady ? 'Actif' : 'Non sécurisé',
           status: browserSecure && webCryptoReady ? 'ok' : 'warning',
         },
-      ]);
+        {
+          id: 'fido2',
+          label: 'Passkeys FIDO2 / WebAuthn (Optionnel)',
+          required: 'Support navigateur',
+          current: passkeyReady && browserSecure ? 'Disponible' : 'Non supporté (mot de passe actif)',
+          status: passkeyReady && browserSecure ? 'ok' : 'warning',
+        },
+      ];
+      setSystemChecks(checks);
       setChecksLoading(false);
       return;
     }
@@ -153,13 +182,22 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       sqlDrivers.postgresql ? 'PostgreSQL' : null,
       sqlDrivers.mysql ? 'MySQL' : null,
     ].filter(Boolean);
+    const isHttpsContext = Boolean(
+      transport.https || (typeof window !== 'undefined' && window.location.protocol === 'https:')
+    );
 
     setSystemChecks([
       {
         id: 'node',
         label: 'Serveur API & Runtime Node.js',
         required: 'Node.js >= v18',
-        current: node.ok ? `${node.version} (Actif)` : `${node.version} (Obsolète)`,
+        current: node.ok
+          ? node.version
+            ? `${node.version} (Actif)`
+            : 'Node.js >= v18 (Actif)'
+          : node.version
+          ? `${node.version} (Obsolète)`
+          : 'Node.js < v18 (Obsolète)',
         status: node.ok ? 'ok' : 'error',
       },
       {
@@ -179,7 +217,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
         required: 'SHA-256 / scrypt & HTTPS',
         current:
           srvCrypto.ok && (transport.ok || browserSecure)
-            ? transport.https
+            ? isHttpsContext
               ? 'HTTPS + SHA-256 vérifiés'
               : 'Localhost + SHA-256 vérifiés'
             : !srvCrypto.ok

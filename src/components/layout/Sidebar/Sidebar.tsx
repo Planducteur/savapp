@@ -51,7 +51,8 @@ export type DashboardTab =
   | 'database'
   | 'settings'
   | 'settings_system'
-  | 'settings_users';
+  | 'settings_users'
+  | 'settings_profile';
 
 interface SidebarProps {
   isOpen: boolean;

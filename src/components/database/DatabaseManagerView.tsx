@@ -111,6 +111,33 @@ export const DatabaseManagerView: React.FC = () => {
   const [initResult, setInitResult] = useState<{ success: boolean; message: string } | null>(null);
   const [isSaved, setIsSaved] = useState(false);
 
+  const [dbStatus, setDbStatus] = useState<{
+    connected: boolean;
+    engine?: string;
+    lastSyncedAt?: string;
+    isSyncing?: boolean;
+  }>(() => ({
+    connected: Boolean(api.getDatabaseConfig().isConnected),
+    engine: api.getDatabaseConfig().engine,
+    lastSyncedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+    isSyncing: false,
+  }));
+
+  const checkDbStatus = React.useCallback(async () => {
+    try {
+      setDbStatus((prev) => ({ ...prev, isSyncing: true }));
+      const res = await api.getDatabaseStatus();
+      setDbStatus({
+        connected: Boolean(res?.connected),
+        engine: res?.engine,
+        lastSyncedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        isSyncing: false,
+      });
+    } catch {
+      setDbStatus((prev) => ({ ...prev, connected: false, isSyncing: false }));
+    }
+  }, []);
+
   useEffect(() => {
     api.refreshServerDatabaseStatus().then(() => {
       setDbConfig(api.getDatabaseConfig());
@@ -118,15 +145,27 @@ export const DatabaseManagerView: React.FC = () => {
       setTables(updatedTables);
       setSyncTick((t) => t + 1);
     });
+    checkDbStatus();
+    const interval = setInterval(checkDbStatus, 30000);
     const onSynced = () => {
-      setDbConfig(api.getDatabaseConfig());
+      const cfg = api.getDatabaseConfig();
+      setDbConfig(cfg);
       const updatedTables = api.getDatabaseTables();
       setTables(updatedTables);
       setSyncTick((t) => t + 1);
+      setDbStatus({
+        connected: Boolean(cfg.isConnected),
+        engine: cfg.engine,
+        lastSyncedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+        isSyncing: false,
+      });
     };
     window.addEventListener('savio-db-synced', onSynced);
-    return () => window.removeEventListener('savio-db-synced', onSynced);
-  }, []);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('savio-db-synced', onSynced);
+    };
+  }, [checkDbStatus]);
 
   // SQL Dump & Restore States
   const [showSqlDumpPreview, setShowSqlDumpPreview] = useState(false);
@@ -434,6 +473,21 @@ export const DatabaseManagerView: React.FC = () => {
             </h1>
           </div>
         </div>
+
+        {/* Indicateur d'État Système Complet (Connexion + Sync + Heure) */}
+        <button
+          type="button"
+          onClick={checkDbStatus}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors self-start sm:self-auto shrink-0 ${
+            dbStatus.connected
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+              : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+          }`}
+          title={dbStatus.connected ? `Base de données active (${dbStatus.engine || 'SQL'}) — Synchronisé à ${dbStatus.lastSyncedAt} (cliquer pour vérifier)` : 'Base de données déconnectée (cliquer pour vérifier)'}
+        >
+          <span className={`w-2 h-2 rounded-full ${dbStatus.isSyncing ? 'bg-amber-500 animate-ping' : dbStatus.connected ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+          <span>{dbStatus.isSyncing ? 'Synchro en cours...' : dbStatus.connected ? `DB OK (Sync ${dbStatus.lastSyncedAt})` : 'DB KO (Hors ligne)'}</span>
+        </button>
       </div>
 
       {/* Tabs Navigation */}

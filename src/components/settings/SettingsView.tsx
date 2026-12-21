@@ -11,6 +11,10 @@ import { systemService } from '@/src/services/systemService';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 import { EMAIL_PROVIDER_PRESETS, EmailTransportMode } from '@/src/utils/emailPresets';
 import {
+  registerPasskeyForUser,
+  removePasskeyForCurrentUser,
+} from '@/src/utils/passkey';
+import {
   Building2,
   Users,
   UserCheck,
@@ -54,7 +58,7 @@ import {
 interface SettingsViewProps {
   currentUser: User;
   onUserDataUpdated: () => void;
-  section?: 'system' | 'users';
+  section?: 'system' | 'users' | 'profile';
 }
 
 const PRESET_LOGOS = [
@@ -128,21 +132,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const isAdmin = currentUser.role === 'admin';
   const isTechnician = currentUser.role === 'technician';
-  const effectiveSection: 'system' | 'users' = !isAdmin ? 'users' : section;
+  const effectiveSection: 'system' | 'users' = !isAdmin || section === 'profile' ? 'users' : section;
 
   // Navigation tab within Settings
   const [activeTab, setActiveTab] = useState<'profile' | 'company' | 'users' | 'payments'>(() => {
+    if (section === 'profile') return 'profile';
     if (effectiveSection === 'system') return 'company';
     return isAdmin ? 'users' : 'profile';
   });
 
   useEffect(() => {
-    if (effectiveSection === 'system') {
+    if (section === 'profile') {
+      setActiveTab('profile');
+    } else if (effectiveSection === 'system') {
       setActiveTab('company');
     } else {
       setActiveTab(isAdmin ? 'users' : 'profile');
     }
-  }, [effectiveSection, isAdmin]);
+  }, [section, effectiveSection, isAdmin]);
 
   // 1. Profile / Credentials State (for current logged in user)
   const [profileForm, setProfileForm] = useState({
@@ -170,6 +177,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [totpDisableCode, setTotpDisableCode] = useState('');
   const [totpDisablePassword, setTotpDisablePassword] = useState('');
   const [totpBusy, setTotpBusy] = useState(false);
+
+  // Direct WebAuthn Passkey State (no popup modal)
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyFeedback, setPasskeyFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const handleDirectRegisterPasskey = async () => {
+    setPasskeyBusy(true);
+    setPasskeyFeedback(null);
+    const res = await registerPasskeyForUser(currentUser);
+    if (res.success) {
+      setProfileForm((prev) => ({ ...prev, hasPasskey: true }));
+      onUserDataUpdated();
+    }
+    setPasskeyFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    setPasskeyBusy(false);
+  };
+
+  const handleDirectRemovePasskey = async () => {
+    setPasskeyBusy(true);
+    setPasskeyFeedback(null);
+    const res = await removePasskeyForCurrentUser(currentUser.id);
+    if (res.success) {
+      setProfileForm((prev) => ({ ...prev, hasPasskey: false }));
+      onUserDataUpdated();
+    }
+    setPasskeyFeedback({ type: res.success ? 'success' : 'error', message: res.message });
+    setPasskeyBusy(false);
+  };
 
   useEffect(() => {
     setProfileForm((prev) => ({
@@ -2374,18 +2409,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
                   {profileForm.hasPasskey ? (
-                    <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                      Passkey FIDO2 active sur ce compte.
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                        <span className="font-semibold">Passkey FIDO2 active</span>
+                        <button
+                          type="button"
+                          disabled={passkeyBusy}
+                          onClick={handleDirectRemovePasskey}
+                          className="text-rose-600 hover:underline font-semibold disabled:opacity-50"
+                        >
+                          Supprimer
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={passkeyBusy}
+                        onClick={handleDirectRegisterPasskey}
+                        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <Fingerprint className="w-3.5 h-3.5" />
+                        <span>{passkeyBusy ? 'Communication...' : 'Ajouter une autre Passkey'}</span>
+                      </button>
                     </div>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => window.dispatchEvent(new CustomEvent('openWebAuthnModal'))}
-                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                      disabled={passkeyBusy}
+                      onClick={handleDirectRegisterPasskey}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors disabled:opacity-50"
                     >
                       <Fingerprint className="w-3.5 h-3.5" />
-                      <span>Enregistrer une Passkey</span>
+                      <span>{passkeyBusy ? 'Communication...' : 'Enregistrer une Passkey'}</span>
                     </button>
+                  )}
+                  {passkeyFeedback && (
+                    <div
+                      className={`text-[11px] px-2.5 py-2 rounded-lg border flex items-start gap-1.5 ${
+                        passkeyFeedback.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                    >
+                      {passkeyFeedback.type === 'success' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      )}
+                      <span>{passkeyFeedback.message}</span>
+                    </div>
                   )}
                 </div>
 

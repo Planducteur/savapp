@@ -577,11 +577,17 @@ export default function App() {
           />
         )}
 
-        {(currentTab === 'settings_users' || currentTab === 'settings') && (
+        {(currentTab === 'settings_users' || currentTab === 'settings_profile' || currentTab === 'settings') && (
           <SettingsView
             currentUser={currentUser}
             onUserDataUpdated={reloadData}
-            section={currentTab === 'settings' && currentUser.role === 'admin' ? 'system' : 'users'}
+            section={
+              currentTab === 'settings_profile'
+                ? 'profile'
+                : currentTab === 'settings' && currentUser.role === 'admin'
+                ? 'system'
+                : 'users'
+            }
           />
         )}
 
@@ -673,6 +679,10 @@ export default function App() {
         <WebAuthnModal
           user={currentUser}
           onClose={() => setShowWebAuthnModal(false)}
+          onOpenProfileSettings={() => {
+            setShowWebAuthnModal(false);
+            handleTabChange('settings_profile');
+          }}
         />
       )}
       </Suspense>

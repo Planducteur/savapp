@@ -4511,9 +4511,13 @@ ${taxSummaryXml}
 
   async getSystemPrerequisites(): Promise<{
     success: boolean;
+    serverReachable?: boolean;
+    status?: number;
+    code?: string;
+    message?: string;
     checkedAt?: string;
     checks?: {
-      node: { ok: boolean; version: string };
+      node: { ok: boolean; version?: string };
       sqlDrivers: { ok: boolean; postgresql: boolean; mysql: boolean };
       crypto: { ok: boolean };
       storage: { ok: boolean; cacheWritable: boolean; logsWritable: boolean };
@@ -4521,12 +4525,24 @@ ${taxSummaryXml}
     };
   } | null> {
     try {
-      const resp = await httpClient.request('/api/v1/system/prerequisites');
-      if (!resp.ok) return null;
-      const data = await resp.json();
-      return data?.success ? data : null;
+      const resp = await fetch('/api/v1/system/prerequisites', {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await httpClient.safeParseJson(resp);
+      if (!resp.ok) {
+        return {
+          success: false,
+          serverReachable: true,
+          status: resp.status,
+          code: data?.code,
+          message: data?.message,
+        };
+      }
+      return data?.success ? { ...data, serverReachable: true, status: resp.status } : null;
     } catch {
-      return null;
+      return { success: false, serverReachable: false };
     }
   }
 

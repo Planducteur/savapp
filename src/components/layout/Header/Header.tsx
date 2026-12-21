@@ -39,31 +39,6 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const shopInfo = api.getShopInfo();
   const [isProfileMenuOpen, setIsProfileMenuOpen] = React.useState(false);
-  const [dbStatus, setDbStatus] = React.useState<{ connected: boolean; engine?: string; lastSyncedAt?: string; isSyncing?: boolean }>({
-    connected: true,
-    lastSyncedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-    isSyncing: false,
-  });
-
-  React.useEffect(() => {
-    const checkDb = async () => {
-      try {
-        setDbStatus((prev) => ({ ...prev, isSyncing: true }));
-        const res = await api.getDatabaseStatus();
-        setDbStatus({
-          connected: Boolean(res?.connected),
-          engine: res?.engine,
-          lastSyncedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-          isSyncing: false,
-        });
-      } catch {
-        setDbStatus((prev) => ({ ...prev, connected: false, isSyncing: false }));
-      }
-    };
-    checkDb();
-    const interval = setInterval(checkDb, 30000);
-    return () => clearInterval(interval);
-  }, []);
 
   // Close menu on click outside
   React.useEffect(() => {
@@ -124,21 +99,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
             </button>
-
-            {/* Indicateur d'État Système Complet (Connexion + Sync + Heure) */}
-            <button
-              type="button"
-              onClick={() => onNavigateTab('database')}
-              className={`hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                dbStatus.connected
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-              }`}
-              title={dbStatus.connected ? `Base de données active (${dbStatus.engine || 'SQL'}) — Synchronisé à ${dbStatus.lastSyncedAt}` : 'Base de données déconnectée'}
-            >
-              <span className={`w-2 h-2 rounded-full ${dbStatus.isSyncing ? 'bg-amber-500 animate-ping' : dbStatus.connected ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-              <span>{dbStatus.isSyncing ? 'Synchro en cours...' : dbStatus.connected ? `DB OK (Sync ${dbStatus.lastSyncedAt})` : 'DB KO (Hors ligne)'}</span>
-            </button>
           </div>
 
           {/* DROITE : Alertes + Écran Client + Profil Utilisateur */}
@@ -189,11 +149,11 @@ export const Header: React.FC<HeaderProps> = ({
                       type="button"
                       onClick={() => {
                         setIsProfileMenuOpen(false);
-                        onNavigateTab('settings');
+                        onNavigateTab('settings_profile');
                       }}
                       className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2"
                     >
-                      Paramètres & Atelier
+                      Paramètres du profil
                     </button>
                     <button
                       type="button"

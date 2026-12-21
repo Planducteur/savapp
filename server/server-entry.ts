@@ -39,6 +39,7 @@ export async function startServer() {
   const rawTrustProxy = (process.env.TRUST_PROXY || '').trim();
   const isHostedHttpsProxy =
     Boolean(process.env.K_SERVICE) ||
+    Boolean(process.env.RENDER) ||
     (process.env.APP_URL || '').trim().toLowerCase().startsWith('https://');
   const trustProxySetting: boolean | number | string =
     rawTrustProxy === 'true'

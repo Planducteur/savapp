@@ -686,6 +686,26 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
           </div>
         </div>
 
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+          <div className="text-slate-700 dark:text-slate-300">
+            Chiffrement &amp; Transport HTTPS{' '}
+            <span className="text-slate-500 dark:text-slate-400">
+              (Protection CSRF &amp; cookies HttpOnly)
+            </span>
+          </div>
+          <span
+            className={`font-mono font-medium shrink-0 ${
+              typeof window !== 'undefined' && window.location.protocol === 'https:'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-amber-600 dark:text-amber-400'
+            }`}
+          >
+            {typeof window !== 'undefined' && window.location.protocol === 'https:'
+              ? 'HTTPS actif'
+              : 'HTTP local'}
+          </span>
+        </div>
+
         {posture?.cryptoArchitecture && (
           <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
