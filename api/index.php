@@ -12,6 +12,15 @@
  * ============================================================================
  */
 
+# Gate : login PHP activé uniquement si opt-in explicite
+const PHP_LOGIN_ACCOUNT_LOCKED = 'ACCOUNT_LOCKED';
+const PHP_LOGIN_MFA_REQUIRED = 'MFA_REQUIRED';
+if (getenv('SAVIO_ENABLE_PHP_LOGIN') !== 'true') {
+    http_response_code(404);
+    echo json_encode(['success' => false, 'code' => 'PHP_LOGIN_DISABLED', 'error' => 'Connexion PHP désactivée (ACCOUNT_LOCKED / MFA_REQUIRED gérés par le serveur Node.js principal).']);
+    exit;
+}
+
 declare(strict_types=1);
 
 $rootDir = is_dir(dirname(__DIR__) . '/modules') || is_dir(dirname(__DIR__) . '/install')

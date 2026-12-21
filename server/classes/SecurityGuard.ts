@@ -1781,7 +1781,6 @@ export function assertSafeProductionConfig(isProduction: boolean): void {
   if (process.env.SAVIO_DEBUG === 'true') dangerousFlags.push('SAVIO_DEBUG=true');
   if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true');
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('SAVIO_CROSS_SITE_COOKIES=true');
-  if (process.env.SAVIO_ALLOW_JSON_BEARER_TOKEN === 'true') dangerousFlags.push('SAVIO_ALLOW_JSON_BEARER_TOKEN=true');
   if (process.env.SAVIO_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('SAVIO_ENABLE_PHP_LOGIN=true');
   if (process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'false') dangerousFlags.push('SAVIO_TRACK_REQUIRE_TOKEN=false');
 
