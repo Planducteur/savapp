@@ -8,6 +8,13 @@ import { SsoStatusInfo, User } from '@/src/types';
 import { api } from '@/src/services/api';
 import { httpClient } from '@/src/services/httpClient';
 import { systemService } from '@/src/services/systemService';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  FORGE_EASE,
+  ForgeSpotlightCard,
+  ForgeTextShimmer,
+  ForgeAnimatedOtp,
+} from '@/src/components/ui';
 import {
   Lock,
   Mail,
@@ -63,6 +70,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [challengeToken, setChallengeToken] = useState('');
   const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
   const [resetToken, setResetToken] = useState(initialAuthTokens?.resetToken || '');
   const [newResetPassword, setNewResetPassword] = useState('');
   const [confirmResetPassword, setConfirmResetPassword] = useState('');
@@ -281,15 +289,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4">
-      <div className="w-full max-w-md space-y-5">
+    <div className="relative min-h-screen bg-[#070b14] forge-dot-grid flex flex-col justify-center items-center p-4 overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[720px] h-[420px] rounded-full bg-blue-600/12 blur-[120px]"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: FORGE_EASE }}
+        className="relative z-10 w-full max-w-md space-y-6"
+      >
         {/* Brand Header */}
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center mx-auto shadow-lg shadow-blue-900/40">
+        <div className="text-center space-y-2.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-700 text-white font-bold text-xl flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(37,99,235,0.35),inset_0_1px_0_rgba(255,255,255,0.25)]">
             S
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-white">
-            Connexion à {api.getShopInfo().name || "l'espace professionnel"}
+          <h1 className="text-xl font-bold tracking-tight [text-wrap:balance]">
+            <ForgeTextShimmer variant="dark">
+              Connexion à {api.getShopInfo().name || "l'espace professionnel"}
+            </ForgeTextShimmer>
           </h1>
           <p className="text-xs text-slate-400">
             {mode === '2fa_challenge'
@@ -305,7 +324,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
 
         {/* Card */}
-        <div className="bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl p-6 sm:p-8 space-y-5">
+        <ForgeSpotlightCard variant="dark" className="p-6 sm:p-8 space-y-5 backdrop-blur-xl">
           {errorMsg && (
             <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -320,8 +339,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
+          <AnimatePresence mode="wait" initial={false}>
           {mode === 'login' && (
-            <>
+            <motion.div
+              key="login-form"
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 10 }}
+              transition={{ duration: 0.18, ease: FORGE_EASE }}
+              className="space-y-5"
+            >
               {(hasPasskeyUser || ssoStatus?.enabled) && (
                 <div className="space-y-2.5">
                   {hasPasskeyUser && (
@@ -458,38 +485,72 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <span>Recevoir un lien de connexion par e-mail (Magic Link)</span>
                 </button>
               </div>
-            </>
+            </motion.div>
           )}
 
           {mode === '2fa_challenge' && (
-            <form onSubmit={handleSubmit2FA} className="space-y-4 text-xs">
-              <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 space-y-1">
+            <motion.form
+              key="2fa-form"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.18, ease: FORGE_EASE }}
+              onSubmit={handleSubmit2FA}
+              className="space-y-4 text-xs"
+            >
+              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 space-y-1">
                 <div className="font-semibold flex items-center gap-1.5 text-emerald-400">
                   <KeyRound className="w-4 h-4" />
                   <span>Double Authentification Requise</span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Saisissez le code TOTP à 6 chiffres de votre application d’authentification
-                  {maskedEmail ? ` pour ${maskedEmail}` : ''}, ou un code de secours à 8 caractères.
+                  {useBackupCode
+                    ? 'Saisissez un code de secours à 8 caractères.'
+                    : `Saisissez le code TOTP à 6 chiffres de votre application d’authentification${maskedEmail ? ` pour ${maskedEmail}` : ''}.`}
                 </p>
               </div>
 
-              <div>
-                <label className="block text-slate-400 font-medium mb-1">Code TOTP ou Code de Secours</label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value)}
-                  placeholder="123456"
-                  className="w-full px-3 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono text-center tracking-widest text-sm placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
+              <div className="space-y-2.5">
+                <label className="block text-slate-400 font-medium text-center">
+                  {useBackupCode ? 'Code de secours (8 caractères)' : 'Code OTP à 6 chiffres'}
+                </label>
+                {useBackupCode ? (
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    placeholder="XXXX-XXXX"
+                    className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-center tracking-widest text-sm placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                ) : (
+                  <ForgeAnimatedOtp
+                    value={totpCode}
+                    onChange={(val) => setTotpCode(val)}
+                    length={6}
+                    variant="dark"
+                    autoFocus
+                    disabled={isSubmitting}
+                  />
+                )}
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseBackupCode((v) => !v);
+                      setTotpCode('');
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-emerald-300 underline-offset-2 hover:underline cursor-pointer"
+                  >
+                    {useBackupCode ? 'Utiliser un code OTP à 6 chiffres' : 'Utiliser un code de secours'}
+                  </button>
+                </div>
               </div>
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || (!useBackupCode && totpCode.length < 6)}
                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <span>{isSubmitting ? 'Validation...' : 'Valider le code 2FA'}</span>
@@ -502,6 +563,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setMode('login');
                   setChallengeToken('');
                   setTotpCode('');
+                  setUseBackupCode(false);
                   setErrorMsg(null);
                 }}
                 className="w-full text-[11px] text-slate-400 hover:text-white flex items-center justify-center gap-1"
@@ -509,11 +571,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion</span>
               </button>
-            </form>
+            </motion.form>
           )}
 
           {mode === 'magic_link' && (
-            <form onSubmit={handleRequestMagicLink} className="space-y-4 text-xs">
+            <motion.form
+              key="magic-form"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.18, ease: FORGE_EASE }}
+              onSubmit={handleRequestMagicLink}
+              className="space-y-4 text-xs"
+            >
               <div>
                 <label className="block text-slate-400 font-medium mb-1">Adresse E-mail du compte</label>
                 <div className="relative">
@@ -550,11 +620,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion par mot de passe</span>
               </button>
-            </form>
+            </motion.form>
           )}
 
           {mode === 'forgot_password' && (
-            <form onSubmit={handleRequestPasswordReset} className="space-y-4 text-xs">
+            <motion.form
+              key="forgot-form"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.18, ease: FORGE_EASE }}
+              onSubmit={handleRequestPasswordReset}
+              className="space-y-4 text-xs"
+            >
               <div>
                 <label className="block text-slate-400 font-medium mb-1">Adresse E-mail à réinitialiser</label>
                 <div className="relative">
@@ -594,21 +672,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion</span>
               </button>
-            </form>
+            </motion.form>
           )}
 
           {mode === 'reset_confirm' && (
-            <form onSubmit={handleConfirmReset} className="space-y-4 text-xs">
+            <motion.form
+              key="reset-form"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.18, ease: FORGE_EASE }}
+              onSubmit={handleConfirmReset}
+              className="space-y-4 text-xs"
+            >
               <div>
                 <label className="block text-slate-400 font-medium mb-1">
-                  Nouveau mot de passe (min. 10 car., majuscule, minuscule, chiffre)
+                  Nouveau mot de passe (min. 13 car., maj, min, chiffre, spécial)
                 </label>
                 <input
                   type="password"
                   required
                   value={newResetPassword}
                   onChange={(e) => setNewResetPassword(e.target.value)}
-                  placeholder="••••••••••••"
+                  placeholder="•••••••••••••"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -620,7 +706,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   required
                   value={confirmResetPassword}
                   onChange={(e) => setConfirmResetPassword(e.target.value)}
-                  placeholder="••••••••••••"
+                  placeholder="•••••••••••••"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -647,15 +733,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Annuler</span>
               </button>
-            </form>
+            </motion.form>
           )}
-        </div>
+          </AnimatePresence>
+        </ForgeSpotlightCard>
 
-        <div className="flex items-center justify-center gap-1 text-[11px] text-slate-500">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
           <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
           <span>Session Ed25519 · Cookies HttpOnly · Audit NF525 actif</span>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

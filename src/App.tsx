@@ -10,6 +10,15 @@ import { Header } from './components/layout/Header';
 import { Sidebar, DashboardTab } from './components/layout/Sidebar';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { Shield } from 'lucide-react';
+import { MotionConfig, motion } from 'motion/react';
+import {
+  FORGE_EASE,
+  ForgeNotifyProvider,
+  ForgeTextShimmer,
+  ForgeGlobalSelectMenu,
+  applyForgeSpectrum,
+  getSavedForgeSpectrum,
+} from './components/ui';
 
 const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
   loader: () => Promise<M>,
@@ -110,13 +119,20 @@ const InstallerWizard = lazyNamed(() => import('@/install/InstallerWizard'), 'In
 
 const PageLoadingSkeleton: React.FC = () => (
   <div className="space-y-4 p-4 sm:p-6">
-    <div className="h-8 w-56 rounded-lg bg-slate-200/80 animate-pulse" />
-    <div className="h-36 rounded-xl border border-slate-200 bg-white animate-pulse" />
-    <div className="h-64 rounded-xl border border-slate-200 bg-white animate-pulse" />
+    <div className="text-sm font-semibold">
+      <ForgeTextShimmer>Chargement de l&apos;espace SAV.IO...</ForgeTextShimmer>
+    </div>
+    <div className="h-8 w-56 rounded-xl bg-slate-200/80 animate-pulse" />
+    <div className="h-36 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
+    <div className="h-64 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
   </div>
 );
 
 export default function App() {
+  useEffect(() => {
+    applyForgeSpectrum(getSavedForgeSpectrum());
+  }, []);
+
   // Global Lifecycle States: Installer -> Login -> Dashboard
   const [isInstalled, setIsInstalled] = useState<boolean>(() => api.isInstalled());
   const [installationChecked, setInstallationChecked] = useState(false);
@@ -175,7 +191,17 @@ export default function App() {
   // Menu state: 'expanded' | 'rail' | 'hidden'
   const [isMenuOpen, setIsMenuOpen] = useState<'expanded' | 'rail' | 'hidden'>(() => {
     try {
-      return (localStorage.getItem('savio_sidebar_mode') as any) || 'expanded';
+      const saved = localStorage.getItem('savio_sidebar_mode') as any;
+      if (saved) {
+        if (typeof window !== 'undefined' && window.innerWidth < 1024 && saved !== 'hidden') {
+          return 'hidden';
+        }
+        return saved;
+      }
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        return 'hidden';
+      }
+      return 'expanded';
     } catch {
       return 'expanded';
     }
@@ -183,6 +209,14 @@ export default function App() {
 
   const handleToggleMenu = () => {
     setIsMenuOpen((prev) => {
+      const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
+      if (isMobile) {
+        const next = prev === 'hidden' ? 'expanded' : 'hidden';
+        try {
+          localStorage.setItem('savio_sidebar_mode', next);
+        } catch {}
+        return next;
+      }
       const next = prev === 'expanded' ? 'rail' : prev === 'rail' ? 'hidden' : 'expanded';
       try {
         localStorage.setItem('savio_sidebar_mode', next);
@@ -378,64 +412,77 @@ export default function App() {
   // 1. If not yet installed, display the PrestaShop-style Installation Wizard
   if (!isInstalled) {
     return (
-      <Suspense fallback={<PageLoadingSkeleton />}>
-        <InstallerWizard
-          onInstallationFinished={() => {
-            setIsInstalled(true);
-            setIsAuthenticated(false); // Move to login after install
-            reloadData();
-          }}
-        />
-      </Suspense>
+      <MotionConfig reducedMotion="user">
+        <ForgeGlobalSelectMenu />
+        <Suspense fallback={<PageLoadingSkeleton />}>
+          <InstallerWizard
+            onInstallationFinished={() => {
+              setIsInstalled(true);
+              setIsAuthenticated(false); // Move to login after install
+              reloadData();
+            }}
+          />
+        </Suspense>
+      </MotionConfig>
     );
   }
 
   // 2. If Customer Display Mode is active (Borne / 2ème Affichage Client)
   if (isCustomerDisplay) {
     return (
-      <Suspense fallback={<PageLoadingSkeleton />}>
-        <CustomerDisplayView
-          onExitCustomerMode={() => {
-            setIsCustomerDisplay(false);
-            reloadData();
-            if (window.location.search.includes('mode=client')) {
-              window.history.replaceState({}, '', window.location.pathname);
-            }
-          }}
-        />
-      </Suspense>
+      <MotionConfig reducedMotion="user">
+        <ForgeGlobalSelectMenu />
+        <Suspense fallback={<PageLoadingSkeleton />}>
+          <CustomerDisplayView
+            onExitCustomerMode={() => {
+              setIsCustomerDisplay(false);
+              reloadData();
+              if (window.location.search.includes('mode=client')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+          />
+        </Suspense>
+      </MotionConfig>
     );
   }
 
   // 3. If installed but not authenticated (or confirming a password reset), display the Login Screen
   if (!isAuthenticated || Boolean(pendingAuthTokens.resetToken)) {
     return (
-      <LoginScreen
-        sessionNotice={authNotice}
-        initialAuthTokens={pendingAuthTokens}
-        onClearAuthTokens={() => setPendingAuthTokens({})}
-        onRequireInstall={() => {
-          setIsInstalled(false);
-          setIsAuthenticated(false);
-          reloadData();
-        }}
-        onLoginSuccess={(user) => {
-          setAuthNotice(null);
-          setPendingAuthTokens({});
-          setCurrentUser(user);
-          setIsAuthenticated(true);
-          if (user.role === 'admin') {
-            api.syncModulesWithServer().then(() => setModulesRevision((v) => v + 1));
-          }
-          reloadData();
-        }}
-      />
+      <MotionConfig reducedMotion="user">
+        <ForgeNotifyProvider>
+          <ForgeGlobalSelectMenu />
+          <LoginScreen
+            sessionNotice={authNotice}
+            initialAuthTokens={pendingAuthTokens}
+            onClearAuthTokens={() => setPendingAuthTokens({})}
+            onRequireInstall={() => {
+              setIsInstalled(false);
+              setIsAuthenticated(false);
+              reloadData();
+            }}
+            onLoginSuccess={(user) => {
+              setAuthNotice(null);
+              setPendingAuthTokens({});
+              setCurrentUser(user);
+              setIsAuthenticated(true);
+              if (user.role === 'admin') {
+                api.syncModulesWithServer().then(() => setModulesRevision((v) => v + 1));
+              }
+              reloadData();
+            }}
+          />
+        </ForgeNotifyProvider>
+      </MotionConfig>
     );
   }
 
   // 4. Main SAV.IO Authenticated Dashboard
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
+    <MotionConfig reducedMotion="user">
+    <ForgeNotifyProvider>
+    <div className="min-h-screen forge-canvas-light flex flex-col text-slate-900">
       {/* Top Bar Navigation */}
       <Header
         isMenuOpen={isMenuOpen !== 'hidden'}
@@ -453,22 +500,33 @@ export default function App() {
       />
 
       {/* Main Workspace Layout with Collapsible Left Menu */}
-      <div className="flex-1 flex w-full">
+      <div className="flex-1 flex w-full relative min-w-0">
         {/* Left Navigation Menu (Collapsible / Rail) */}
         <Sidebar
           isOpen={isMenuOpen !== 'hidden'}
           isRail={isMenuOpen === 'rail'}
-          onClose={handleToggleMenu}
+          onClose={() => setIsMenuOpen('hidden')}
           currentTab={currentTab}
-          onTabChange={handleTabChange}
+          onTabChange={(tab) => {
+            handleTabChange(tab);
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              setIsMenuOpen('hidden');
+            }
+          }}
           currentUser={currentUser}
           onNewTicket={() => setShowIntakeModal(true)}
           modulesRevision={modulesRevision}
         />
 
         {/* Main Viewport Container */}
-        <main className="flex-1 min-w-0 w-full max-w-[1640px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 min-w-0 w-full max-w-[1640px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overflow-x-hidden">
         <Suspense fallback={<PageLoadingSkeleton />}>
+        <motion.div
+          key={currentTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: FORGE_EASE }}
+        >
         {currentTab === 'dashboard' && (
           <FinancialDashboardView
             currentUser={currentUser}
@@ -609,6 +667,7 @@ export default function App() {
             </button>
           </div>
         )}
+        </motion.div>
         </Suspense>
       </main>
       </div>
@@ -687,5 +746,8 @@ export default function App() {
       )}
       </Suspense>
     </div>
+    <ForgeGlobalSelectMenu />
+    </ForgeNotifyProvider>
+    </MotionConfig>
   );
 }

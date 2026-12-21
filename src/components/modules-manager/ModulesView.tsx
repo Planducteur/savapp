@@ -4,9 +4,17 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { SAVModule, ModuleZipInspection, HookExecutionLog, SystemArchitectureInfo } from '@/src/types';
 import { api } from '@/src/services/api';
 import { SyncStorePanel } from './SyncStorePanel';
+import {
+  FORGE_EASE,
+  ForgeModalShell,
+  ForgeTextShimmer,
+  ForgeSegmentedTabs,
+  ForgeSpotlightCard,
+} from '@/src/components/ui';
 import {
   Sliders,
   Puzzle,
@@ -237,8 +245,8 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Gestionnaire de modules
+            <h1 className="text-xl font-bold tracking-tight">
+              <ForgeTextShimmer>Gestionnaire de modules</ForgeTextShimmer>
             </h1>
           </div>
         </div>
@@ -252,51 +260,26 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
               setZipInspection(null);
               setShowZipModal(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
           >
             <PackagePlus className="w-4 h-4" />
             <span>Installer un module (.zip)</span>
           </button>
 
           {/* Tab switcher */}
-          <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-lg gap-0.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('installed')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                activeTab === 'installed'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Modules ({modules.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('store')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                activeTab === 'store'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Boutique &amp; Recherche
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                refreshHookLogs();
-                setActiveTab('hooks');
-              }}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                activeTab === 'hooks'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hooks ({allHooks.length})
-            </button>
-          </div>
+          <ForgeSegmentedTabs
+            layoutId="modules-view-tabs"
+            value={activeTab === 'updates' ? 'store' : activeTab}
+            onChange={(next) => {
+              if (next === 'hooks') refreshHookLogs();
+              setActiveTab(next);
+            }}
+            options={[
+              { value: 'installed', label: `Modules (${modules.length})` },
+              { value: 'store', label: 'Boutique & Recherche' },
+              { value: 'hooks', label: `Hooks (${allHooks.length})` },
+            ]}
+          />
         </div>
       </div>
 
@@ -347,17 +330,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       ) : activeTab === 'installed' ? (
         /* Modules Cards Grid */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {modules.map((mod) => {
+          {modules.map((mod, idx) => {
             const isZipModule = mod.source === 'zip';
             const canUninstall = mod.isCore === false || isZipModule;
             return (
-              <div
+              <ForgeSpotlightCard
                 key={mod.id}
-                className={`p-5 rounded-xl border transition-all ${
-                  mod.enabled
-                    ? 'bg-white border-slate-200 shadow-2xs'
-                    : 'bg-slate-50/70 border-slate-200 opacity-80'
-                }`}
+                delay={Math.min(idx * 0.05, 0.35)}
+                className={`p-5 ${mod.enabled ? '' : 'bg-slate-50/70 opacity-85'}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
@@ -481,7 +461,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     )}
                   </div>
                 </div>
-              </div>
+              </ForgeSpotlightCard>
             );
           })}
         </div>
@@ -762,120 +742,148 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       )}
 
       {/* Module Configuration Modal (Editable) */}
+      <AnimatePresence>
       {configModule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Configuration : {configModule.name}
-                </h2>
-                <span className="text-xs text-slate-500 font-mono">
-                  v{configModule.version} · Auteur: {configModule.author}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfigModule(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
+        <ForgeModalShell
+          onClose={() => setConfigModule(null)}
+          panelClassName="max-w-lg"
+        >
+          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Configuration : {configModule.name}
+              </h2>
+              <span className="text-xs text-slate-500 font-mono">
+                v{configModule.version} · Auteur: {configModule.author}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setConfigModule(null)}
+              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            <form onSubmit={handleSaveConfig} className="p-6 space-y-4 text-xs">
-              <div className="space-y-3">
-                {Object.keys(draftConfig).length === 0 ? (
-                  <p className="text-slate-500 italic">Ce module ne nécessite aucun paramètre supplémentaire.</p>
-                ) : (
-                  Object.entries(draftConfig).map(([key, value]) => {
-                    const label = CONFIG_KEY_LABELS[key] || key;
-                    if (key === 'provider') {
-                      return (
-                        <div key={key}>
-                          <label className="block font-semibold text-slate-600 mb-1">{label}</label>
-                          <input
-                            type="text"
-                            disabled
-                            value={String(value)}
-                            className="w-full p-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 font-mono"
-                          />
-                        </div>
-                      );
-                    }
-                    if (typeof value === 'boolean') {
-                      return (
-                        <label
-                          key={key}
-                          className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer"
-                        >
-                          <span className="font-semibold text-slate-800">{label}</span>
+          <form onSubmit={handleSaveConfig} className="p-6 space-y-4 text-xs">
+            <div className="space-y-3">
+              {Object.keys(draftConfig).length === 0 ? (
+                <p className="text-slate-500 italic">Ce module ne nécessite aucun paramètre supplémentaire.</p>
+              ) : (
+                Object.entries(draftConfig).map(([key, value], idx) => {
+                  const label = CONFIG_KEY_LABELS[key] || key;
+                  const animProps = {
+                    initial: { opacity: 0, y: 8 },
+                    animate: { opacity: 1, y: 0 },
+                    transition: {
+                      duration: 0.24,
+                      delay: Math.min(idx * 0.04, 0.28),
+                      ease: FORGE_EASE,
+                    },
+                  };
+                  if (key === 'provider') {
+                    return (
+                      <motion.div key={key} {...animProps}>
+                        <label className="block font-semibold text-slate-600 mb-1">{label}</label>
+                        <input
+                          type="text"
+                          disabled
+                          value={String(value)}
+                          className="w-full p-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 font-mono"
+                        />
+                      </motion.div>
+                    );
+                  }
+                  if (typeof value === 'boolean') {
+                    return (
+                      <motion.label
+                        key={key}
+                        {...animProps}
+                        className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200 cursor-pointer transition-colors"
+                      >
+                        <span className="font-semibold text-slate-800">{label}</span>
+                        <span className="relative inline-flex items-center">
                           <input
                             type="checkbox"
                             checked={Boolean(value)}
                             onChange={(e) =>
                               setDraftConfig((prev) => ({ ...prev, [key]: e.target.checked }))
                             }
-                            className="rounded border-slate-300 text-blue-600"
+                            className="sr-only"
                           />
-                        </label>
-                      );
-                    }
-                    if (typeof value === 'number') {
-                      return (
-                        <div key={key}>
-                          <label className="block font-semibold text-slate-700 mb-1">{label}</label>
-                          <input
-                            type="number"
-                            value={value}
-                            onChange={(e) =>
-                              setDraftConfig((prev) => ({
-                                ...prev,
-                                [key]: parseFloat(e.target.value) || 0,
-                              }))
-                            }
-                            className="w-full p-2 rounded-lg border border-slate-300 font-mono"
-                          />
-                        </div>
-                      );
-                    }
+                          <span
+                            className={`w-10 h-5.5 flex items-center rounded-full p-0.5 transition-colors duration-200 ${
+                              value ? 'bg-[var(--forge-accent,#2563eb)]' : 'bg-slate-300'
+                            }`}
+                          >
+                            <motion.span
+                              layout
+                              transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+                              className={`bg-white w-4 h-4 rounded-full shadow-sm ${
+                                value ? 'ml-auto' : 'mr-auto'
+                              }`}
+                            />
+                          </span>
+                        </span>
+                      </motion.label>
+                    );
+                  }
+                  if (typeof value === 'number') {
                     return (
-                      <div key={key}>
+                      <motion.div key={key} {...animProps}>
                         <label className="block font-semibold text-slate-700 mb-1">{label}</label>
                         <input
-                          type={key.toLowerCase().includes('key') ? 'password' : 'text'}
-                          value={String(value ?? '')}
+                          type="number"
+                          value={value}
                           onChange={(e) =>
-                            setDraftConfig((prev) => ({ ...prev, [key]: e.target.value }))
+                            setDraftConfig((prev) => ({
+                              ...prev,
+                              [key]: parseFloat(e.target.value) || 0,
+                            }))
                           }
                           className="w-full p-2 rounded-lg border border-slate-300 font-mono"
                         />
-                      </div>
+                      </motion.div>
                     );
-                  })
-                )}
-              </div>
+                  }
+                  return (
+                    <motion.div key={key} {...animProps}>
+                      <label className="block font-semibold text-slate-700 mb-1">{label}</label>
+                      <input
+                        type={key.toLowerCase().includes('key') ? 'password' : 'text'}
+                        value={String(value ?? '')}
+                        onChange={(e) =>
+                          setDraftConfig((prev) => ({ ...prev, [key]: e.target.value }))
+                        }
+                        className="w-full p-2 rounded-lg border border-slate-300 font-mono"
+                      />
+                    </motion.div>
+                  );
+                })
+              )}
+            </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setConfigModule(null)}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg font-medium"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Enregistrer</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setConfigModule(null)}
+                className="btn-secondary"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="btn-primary"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Enregistrer</span>
+              </button>
+            </div>
+          </form>
+        </ForgeModalShell>
       )}
+      </AnimatePresence>
 
     </div>
   );

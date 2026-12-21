@@ -4,10 +4,16 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { SAVTicket, TicketStatus } from '@/src/types';
 import { api } from '@/src/services/api';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
 import { TicketsKanbanBoard } from './TicketsKanbanBoard';
+import {
+  ForgeTextShimmer,
+  ForgeSegmentedTabs,
+  ForgeReveal,
+} from '@/src/components/ui';
 import {
   Search,
   Plus,
@@ -176,46 +182,35 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       {/* Top Action Bar & Metrics */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Atelier SAV
+          <h1 className="text-xl font-bold tracking-tight">
+            <ForgeTextShimmer>Atelier SAV</ForgeTextShimmer>
           </h1>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
           {/* View Mode Toggle: En ligne vs En colonne */}
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-1 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => handleViewModeChange('list')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-              title="Affichage en ligne (liste)"
-            >
-              <LayoutList className="w-3.5 h-3.5" />
-              <span>En ligne</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleViewModeChange('board')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
-                viewMode === 'board'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-              title="Affichage en colonne (tableau glisser-déposer)"
-            >
-              <Columns3 className="w-3.5 h-3.5" />
-              <span>En colonne</span>
-            </button>
-          </div>
+          <ForgeSegmentedTabs
+            layoutId="tickets-view-mode-tabs"
+            value={viewMode}
+            onChange={(val) => handleViewModeChange(val)}
+            options={[
+              {
+                value: 'list',
+                label: 'En ligne',
+                icon: <LayoutList className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'board',
+                label: 'En colonne',
+                icon: <Columns3 className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
 
           <button
             type="button"
             onClick={onNewTicket}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
+            className="btn-primary"
           >
             <Plus className="w-4 h-4" />
             <span>Prise en charge</span>
@@ -240,7 +235,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       )}
 
       {/* Filter Tabs & Search Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+      <ForgeReveal delay={0.04} className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
         {/* Search & Urgency row */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -328,22 +323,30 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                 f.id === 'all'
                   ? tickets.length
                   : tickets.filter((t) => t.status === f.id).length;
+              const isActive = activeFilter === f.id;
               return (
                 <button
                   type="button"
                   key={f.id}
                   onClick={() => setActiveFilter(f.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                    activeFilter === f.id
-                      ? 'bg-slate-900 text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-white font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                   }`}
                 >
-                  <span>{f.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="tickets-status-filter-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-lg bg-slate-900 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{f.label}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
-                      activeFilter === f.id
-                        ? 'bg-slate-800 text-slate-200'
+                    className={`relative z-10 text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
+                      isActive
+                        ? 'bg-slate-700/90 text-slate-100'
                         : 'bg-slate-200/70 text-slate-600'
                     }`}
                   >
@@ -354,7 +357,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             })}
           </div>
         )}
-      </div>
+      </ForgeReveal>
 
       {/* Tickets View: Board (Kanban) or List (Table / Mobile Cards) */}
       {viewMode === 'board' ? (

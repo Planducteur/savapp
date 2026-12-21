@@ -8,6 +8,11 @@ import { InventoryItem, StockType, StockCategoryDef } from '@/src/types';
 import { api } from '@/src/services/api';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
 import {
+  ForgeTextShimmer,
+  ForgeSegmentedTabs,
+  ForgeReveal,
+} from '@/src/components/ui';
+import {
   Package,
   Plus,
   Search,
@@ -277,7 +282,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
             <Package className="w-5 h-5 text-indigo-600" />
-            <span>Gestion du Stock</span>
+            <ForgeTextShimmer>Gestion du Stock</ForgeTextShimmer>
           </h1>
         </div>
 
@@ -336,49 +341,45 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
       </div>
 
       {/* TOP FILTER BAR: SWITCHER + RECHERCHE + GÉRER + 3 LISTES DÉROULANTES CASCADES */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
+      <ForgeReveal delay={0.04} className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3.5">
         {/* Row: [Stock Atelier | Stock Boutique] + [Barre de Recherche] + [Bouton Gérer] */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
           {/* Dual Stock Switcher Tabs (Stock Atelier / Stock Boutique) - avant la barre de recherche */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/60 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveStockType('atelier');
-                handleResetFilters();
-              }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeStockType === 'atelier'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Stock Atelier</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
-                {inventory.filter((i) => i.stockType === 'atelier').length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveStockType('boutique');
-                handleResetFilters();
-              }}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
-                activeStockType === 'boutique'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Stock Boutique</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
-                {inventory.filter((i) => i.stockType === 'boutique').length}
-              </span>
-            </button>
-          </div>
+          <ForgeSegmentedTabs
+            layoutId="inventory-stock-type-tabs"
+            value={activeStockType}
+            onChange={(next) => {
+              setActiveStockType(next);
+              handleResetFilters();
+            }}
+            className="shrink-0"
+            options={[
+              {
+                value: 'atelier',
+                icon: <Package className="w-3.5 h-3.5 text-indigo-600" />,
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Stock Atelier</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                      {inventory.filter((i) => i.stockType === 'atelier').length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'boutique',
+                icon: <Package className="w-3.5 h-3.5 text-emerald-600" />,
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Stock Boutique</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                      {inventory.filter((i) => i.stockType === 'boutique').length}
+                    </span>
+                  </span>
+                ),
+              },
+            ]}
+          />
 
           {/* Search Input */}
           <div className="relative flex-1 min-w-0">
@@ -588,7 +589,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
             </span>
           </div>
         )}
-      </div>
+      </ForgeReveal>
 
 
 

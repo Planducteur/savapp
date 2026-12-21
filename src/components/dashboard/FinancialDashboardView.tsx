@@ -4,8 +4,17 @@
  */
 
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import { User, SAVTicket, InventoryItem, Invoice, StandaloneDevis, OnSiteIntervention, PoliceRegisterEntry, DailyZReport, ShopInfo } from '@/src/types';
 import { api } from '@/src/services/api';
+import {
+  ForgeSpotlightCard,
+  ForgeAnimatedNumber,
+  ForgeSegmentedTabs,
+  ForgeTextShimmer,
+  ForgeInsightPicker,
+  FORGE_EASE,
+} from '@/src/components/ui';
 import {
   TrendingUp,
   Download,
@@ -46,6 +55,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
   // Period filter
   const [period, setPeriod] = useState<'all' | 'year' | 'quarter' | 'month'>('all');
+  const [selectedPole, setSelectedPole] = useState<'sav' | 'boutique' | 'b2b' | 'interventions' | 'police'>('sav');
   const [showPrintReportModal, setShowPrintReportModal] = useState(false);
 
   // Retrieve all raw data from Store
@@ -447,136 +457,105 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Header du Tableau de Bord & Sélecteur de période */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 mt-1">
-            Revenus
+          <h1 className="text-2xl font-bold tracking-tight">
+            <ForgeTextShimmer>Revenus</ForgeTextShimmer>
           </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Consolidation temps réel par pôle d&apos;activité · Montants HT &amp; TTC
+          </p>
         </div>
 
-        {/* Period Filter & Export Buttons */}
+        {/* Period Filter */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setPeriod('all')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'all' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tout
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeriod('year')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'year' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Année
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeriod('quarter')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'quarter' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Trimestre
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeriod('month')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'month' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Ce Mois
-            </button>
-            
-          </div>
-
-
+          <ForgeSegmentedTabs
+            layoutId="dashboard-period-tabs"
+            value={period}
+            onChange={(val) => setPeriod(val)}
+            options={[
+              { value: 'all', label: 'Tout' },
+              { value: 'year', label: 'Année' },
+              { value: 'quarter', label: 'Trimestre' },
+              { value: 'month', label: 'Ce Mois' },
+            ]}
+          />
         </div>
       </div>
 
       {/* 2. Grandes Cartes de Chiffre d'Affaires Global */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total CA TTC */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Chiffre d'Affaires Global TTC
+        <ForgeSpotlightCard className="p-5" delay={0} spotlightColor="rgba(37, 99, 235, 0.14)">
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Chiffre d&apos;Affaires Global TTC
             </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <Euro className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
-            {consolidatedCA_TTC.toFixed(2)} €
+          <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
+            <ForgeAnimatedNumber value={consolidatedCA_TTC} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-            <span>Encaissé tous canaux confondus</span>
+          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+            Encaissé tous canaux confondus
           </div>
-          <div className="h-1 w-full bg-blue-600 rounded-full mt-4" />
-        </div>
+        </ForgeSpotlightCard>
 
         {/* Total CA Net HT */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Chiffre d'Affaires Net HT
+        <ForgeSpotlightCard className="p-5" delay={0.06} spotlightColor="rgba(16, 185, 129, 0.15)">
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Chiffre d&apos;Affaires Net HT
             </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
-            {consolidatedCA_HT.toFixed(2)} €
+          <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
+            <ForgeAnimatedNumber value={consolidatedCA_HT} suffix=" €" />
           </div>
-          <div className="text-xs text-emerald-700 mt-1 font-semibold flex items-center gap-1">
-            <span>Base imposable d'exploitation</span>
+          <div className="text-xs text-emerald-700 mt-1.5 pt-3 border-t border-slate-100 font-medium">
+            Base imposable d&apos;exploitation
           </div>
-          <div className="h-1 w-full bg-emerald-600 rounded-full mt-4" />
-        </div>
+        </ForgeSpotlightCard>
 
         {/* TVA Collectée */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+        <ForgeSpotlightCard className="p-5" delay={0.12} spotlightColor="rgba(99, 102, 241, 0.15)">
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-medium text-slate-500">
               TVA Collectée (20%)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <FileCheck className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black text-purple-900 mt-2 font-mono">
-            {consolidatedTVA.toFixed(2)} €
+          <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
+            <ForgeAnimatedNumber value={consolidatedTVA} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-            <span>À reverser (Déclaration CA3)</span>
+          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+            À reverser (Déclaration CA3)
           </div>
-          <div className="h-1 w-full bg-purple-600 rounded-full mt-4" />
-        </div>
+        </ForgeSpotlightCard>
 
         {/* Créances Clients / En attente */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Créances & Factures en Attente
+        <ForgeSpotlightCard className="p-5" delay={0.18} spotlightColor="rgba(217, 119, 6, 0.15)">
+          <div className="flex justify-between items-start gap-2">
+            <span className="text-xs font-medium text-slate-500">
+              Créances &amp; Factures en Attente
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <Clock className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-black text-amber-700 mt-2 font-mono">
-            {invoicesPendingTTC.toFixed(2)} €
+          <div className="text-2xl font-bold tracking-tight text-amber-700 mt-3 font-mono">
+            <ForgeAnimatedNumber value={invoicesPendingTTC} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-            <span>{invoicesPending.length} facture(s) à relancer</span>
+          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+            {invoicesPending.length} facture(s) à relancer
           </div>
-          <div className="h-1 w-full bg-amber-500 rounded-full mt-4" />
-        </div>
+        </ForgeSpotlightCard>
       </div>
 
       {/* 3. Ventilation Détaillée des Revenus par Pôle d'Activité */}
@@ -593,9 +572,67 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
           <span className="text-xs font-mono text-slate-400">Comptes PCG Classe 7</span>
         </div>
 
+        <ForgeInsightPicker
+          layoutId="dashboard-pole-picker"
+          selectedId={selectedPole}
+          onSelect={setSelectedPole}
+          items={[
+            {
+              id: 'sav',
+              title: 'Atelier & SAV',
+              subtitle: '706000',
+              value: `${savTotalRevenueTTC.toFixed(2)} €`,
+              meta: `${savTicketCount} dossier(s) · Panier ${savAverageBasket.toFixed(2)} €`,
+              icon: <Wrench className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'boutique',
+              title: 'Caisse Boutique',
+              subtitle: '707000',
+              value: `${boutiqueSalesTTC.toFixed(2)} €`,
+              meta: `${boutiqueSalesCount} vente(s) · Panier ${boutiqueAverageBasket.toFixed(2)} €`,
+              icon: <ShoppingCart className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'b2b',
+              title: 'Factures B2B',
+              subtitle: '411000',
+              value: `${invoicesTotalTTC.toFixed(2)} €`,
+              meta: `${invoicesPaid.length} payée(s) · ${invoicesPending.length} en attente`,
+              icon: <FileText className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'interventions',
+              title: 'Interventions',
+              subtitle: '706100',
+              value: `${interventionsRevenueTTC.toFixed(2)} €`,
+              meta: `${filteredInterventions.length} sortie(s) · Dépl. ${interventionsTravelFeesTTC.toFixed(0)} €`,
+              icon: <Truck className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'police',
+              title: 'Occasion',
+              subtitle: '707500',
+              value: `${policeSoldTotal.toFixed(2)} €`,
+              meta: `${policeSoldEntries.length} vente(s) · Marge ${policeMargin.toFixed(2)} €`,
+              icon: <Scale className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2">
           {/* Pôle 1: Atelier SAV */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.04, ease: FORGE_EASE }}
+            onClick={() => setSelectedPole('sav')}
+            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
+              selectedPole === 'sav'
+                ? 'bg-white border-blue-400 ring-2 ring-blue-500/15 shadow-sm'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
                 <Wrench className="w-3.5 h-3.5" />
@@ -636,10 +673,20 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="text-[10px] text-slate-400 text-right">
               {savTicketCount} dossiers • Panier : {savAverageBasket.toFixed(2)} €
             </div>
-          </div>
+          </motion.div>
 
           {/* Pôle 2: Caisse Boutique */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.08, ease: FORGE_EASE }}
+            onClick={() => setSelectedPole('boutique')}
+            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
+              selectedPole === 'boutique'
+                ? 'bg-white border-emerald-400 ring-2 ring-emerald-500/15 shadow-sm'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
                 <ShoppingCart className="w-3.5 h-3.5" />
@@ -674,10 +721,20 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="text-[10px] text-slate-400 text-right">
               {boutiqueSalesCount} encaissements • Panier : {boutiqueAverageBasket.toFixed(2)} €
             </div>
-          </div>
+          </motion.div>
 
           {/* Pôle 3: Factures B2B */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.12, ease: FORGE_EASE }}
+            onClick={() => setSelectedPole('b2b')}
+            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
+              selectedPole === 'b2b'
+                ? 'bg-white border-purple-400 ring-2 ring-purple-500/15 shadow-sm'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
                 <FileText className="w-3.5 h-3.5" />
@@ -712,10 +769,20 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="text-[10px] text-slate-400 text-right">
               Taux recouvrement : {invoicesTotalTTC > 0 ? Math.round((invoicesPaidTTC / invoicesTotalTTC) * 100) : 100}%
             </div>
-          </div>
+          </motion.div>
 
           {/* Pôle 4: Interventions Extérieures */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.16, ease: FORGE_EASE }}
+            onClick={() => setSelectedPole('interventions')}
+            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
+              selectedPole === 'interventions'
+                ? 'bg-white border-indigo-400 ring-2 ring-indigo-500/15 shadow-sm'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
                 <Truck className="w-3.5 h-3.5" />
@@ -750,10 +817,20 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="text-[10px] text-slate-400 text-right">
               Forfaits dépl. inclus
             </div>
-          </div>
+          </motion.div>
 
           {/* Pôle 5: Rachat & Revente Occasion */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: 0.2, ease: FORGE_EASE }}
+            onClick={() => setSelectedPole('police')}
+            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
+              selectedPole === 'police'
+                ? 'bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm'
+                : 'bg-slate-50 border-slate-200/80'
+            }`}
+          >
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
                 <Scale className="w-3.5 h-3.5" />
@@ -788,7 +865,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="text-[10px] text-slate-400 text-right">
               {policeSoldEntries.length} appareil(s) revendu(s)
             </div>
-          </div>
+          </motion.div>
         </div>
       </div>
 

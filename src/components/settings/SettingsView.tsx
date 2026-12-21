@@ -19,6 +19,11 @@ import {
   validateStrongPassword,
 } from '@/src/utils/passwordPolicy';
 import {
+  ForgeUnderlineTabs,
+  ForgeAnimatedOtp,
+  emitForgeNotify,
+} from '@/src/components/ui';
+import {
   Building2,
   Users,
   UserCheck,
@@ -379,6 +384,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         password: showPasswordFields && profileForm.newPassword ? profileForm.newPassword : undefined,
       });
       setProfileSuccessMsg('Vos informations personnelles et identifiants ont été enregistrés sur le serveur.');
+      emitForgeNotify({
+        type: 'success',
+        title: 'Profil mis à jour',
+        description: 'Vos informations ont été enregistrées sur le serveur.',
+      });
       setShowPasswordFields(false);
       setProfileForm((prev) => ({
         ...prev,
@@ -734,15 +744,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               {effectiveSection === 'system' ? 'Paramètres Système' : 'Paramètres Utilisateurs'}
             </h1>
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border max-w-full break-words ${
               isAdmin
                 ? 'bg-purple-100 text-purple-800 border-purple-200'
                 : isTechnician
@@ -767,77 +777,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
-        {effectiveSection === 'system' && isAdmin && (
-          <>
-            <button
-              type="button"
-              onClick={() => setActiveTab('company')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-                activeTab === 'company'
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              <Building2 className="w-4 h-4" />
-              <span>Informations Entreprise &amp; Logo</span>
-            </button>
+      {effectiveSection === 'system' && isAdmin && (
+        <ForgeUnderlineTabs
+          layoutId="settings-system-tabs"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            {
+              value: 'company',
+              label: 'Informations Entreprise & Logo',
+              icon: <Building2 className="w-4 h-4" />,
+            },
+            {
+              value: 'payments',
+              label: `Moyens de Paiement (${paymentMethods.filter((m) => m.enabled).length})`,
+              icon: <CreditCard className="w-4 h-4" />,
+            },
+          ]}
+        />
+      )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('payments')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-                activeTab === 'payments'
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              <CreditCard className="w-4 h-4" />
-              <span>Moyens de Paiement ({paymentMethods.filter((m) => m.enabled).length})</span>
-            </button>
-          </>
-        )}
-
-        {effectiveSection === 'users' && (
-          <>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('users')}
-                className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-                  activeTab === 'users'
-                    ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                <Users className="w-4 h-4" />
-                <span>Gestion des Utilisateurs ({usersList.length})</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
-                activeTab === 'profile'
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/50'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>
-                {isTechnician ? 'Mes Infos Personnelles & Connexion (Technicien)' : 'Mon Profil & Identifiants'}
-              </span>
-            </button>
-          </>
-        )}
-      </div>
+      {effectiveSection === 'users' && (
+        <ForgeUnderlineTabs
+          layoutId="settings-users-tabs"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            ...(isAdmin
+              ? [
+                  {
+                    value: 'users' as const,
+                    label: `Gestion des Utilisateurs (${usersList.length})`,
+                    icon: <Users className="w-4 h-4" />,
+                  },
+                ]
+              : []),
+            {
+              value: 'profile' as const,
+              label: isTechnician
+                ? 'Mes Infos Personnelles & Connexion (Technicien)'
+                : 'Mon Profil & Identifiants',
+              icon: <UserCheck className="w-4 h-4" />,
+            },
+          ]}
+        />
+      )}
 
       {/* =========================================================================
           TAB 1: INFORMATIONS DE L'ENTREPRISE (ADMIN ONLY)
       ========================================================================= */}
       {activeTab === 'company' && isAdmin && (
-        <form onSubmit={handleSaveCompany} className="space-y-6">
+        <form onSubmit={handleSaveCompany} className="space-y-6 w-full">
           {/* Notifications */}
           {shopSuccessMsg && (
             <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs flex items-center justify-between">
@@ -872,17 +862,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
+              <div className="min-w-0 flex-1">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600" />
-                  <span>Identité Légale & Coordonnées de l'Atelier</span>
+                  <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="break-words">Identité Légale & Coordonnées de l'Atelier</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 break-words">
                   Ces informations apparaissent automatiquement sur les reçus thermiques 80mm, les devis clients et les factures normalisées (Factur-X).
                 </p>
               </div>
-              <span className="text-xs font-mono bg-slate-100 px-2.5 py-1 rounded-md text-slate-600 font-semibold">
+              <span className="text-xs font-mono bg-slate-100 px-2.5 py-1 rounded-md text-slate-600 font-semibold self-start sm:self-auto shrink-0">
                 NF525 & BOFIP Conforme
               </span>
             </div>
@@ -2207,7 +2197,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           TAB 3: PROFIL PERSONNEL & CONNEXION (ALL USERS & TECHNICIANS)
       ========================================================================= */}
       {activeTab === 'profile' && (
-        <form onSubmit={handleSaveProfile} className="space-y-6 max-w-4xl">
+        <form onSubmit={handleSaveProfile} className="space-y-6 w-full">
           {/* Notifications */}
           {profileSuccessMsg && (
             <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs flex items-center justify-between">
@@ -2243,18 +2233,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Profile Card */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
+              <div className="min-w-0 flex-1">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-blue-600" />
-                  <span>Mes Informations Personnelles</span>
+                  <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="break-words">Mes Informations Personnelles</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 break-words">
                   Modifiez vos coordonnées de profil. Ces informations vous identifient sur les fiches d'intervention et signatures de devis.
                 </p>
               </div>
 
-              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border self-start sm:self-auto shrink-0 ${
                 currentUser.role === 'admin'
                   ? 'bg-purple-50 text-purple-700 border-purple-200'
                   : currentUser.role === 'technician'
@@ -2321,13 +2311,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Connection Credentials & Password Section */}
             <div className="pt-4 border-t border-slate-100 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
                   <h4 className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-                    <KeyRound className="w-4 h-4 text-slate-700" />
+                    <KeyRound className="w-4 h-4 text-slate-700 shrink-0" />
                     <span>Identifiants & Mot de Passe de Connexion</span>
                   </h4>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-slate-500 block mt-0.5">
                     Gérez votre mot de passe pour vous connecter à SAV.IO
                   </span>
                 </div>
@@ -2335,7 +2325,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPasswordFields(!showPasswordFields)}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-800"
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 self-start sm:self-auto shrink-0"
                 >
                   {showPasswordFields ? 'Annuler le changement de mot de passe' : 'Modifier mon mot de passe'}
                 </button>
@@ -2561,17 +2551,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {totpSetupData.secret}
                         </code>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
+                      <div className="flex flex-wrap items-center gap-3">
+                        <ForgeAnimatedOtp
                           value={totpVerifyCode}
-                          onChange={(e) => setTotpVerifyCode(e.target.value)}
-                          placeholder="Code à 6 chiffres"
-                          className="w-40 text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white text-center tracking-widest"
+                          onChange={(val) => setTotpVerifyCode(val)}
+                          length={6}
+                          variant="light"
+                          disabled={totpBusy}
                         />
                         <button
                           type="button"
-                          disabled={totpBusy}
+                          disabled={totpBusy || totpVerifyCode.length < 6}
                           onClick={handleConfirm2FAVerify}
                           className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
                         >

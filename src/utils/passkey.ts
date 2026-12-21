@@ -6,6 +6,7 @@
 import { User } from '@/src/types';
 import { api } from '@/src/services/api';
 import { httpClient } from '@/src/services/httpClient';
+import { emitForgeNotify } from '@/src/components/ui';
 
 function bufToBase64Url(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -151,14 +152,25 @@ export async function registerPasskeyForUser(
     api.updateUser(user.id, { hasPasskey: true });
     window.dispatchEvent(new CustomEvent('passkeyRegistered'));
     api.logAudit('AUTH_WEBAUTHN_SUCCESS', 'rgpd', user.id, `Clé FIDO2 enregistrée pour ${user.name}`);
+    emitForgeNotify({
+      type: 'success',
+      title: 'Passkey enregistrée',
+      description: 'Votre clé biométrique FIDO2 est active sur ce compte.',
+    });
     return {
       success: true,
       message: 'Passkey FIDO2 créée et enregistrée sur le serveur !',
     };
   } catch (e: any) {
+    const message = formatPasskeyError(e, isPasskeyInIframe());
+    emitForgeNotify({
+      type: 'error',
+      title: 'Passkey non enregistrée',
+      description: message,
+    });
     return {
       success: false,
-      message: formatPasskeyError(e, isPasskeyInIframe()),
+      message,
     };
   }
 }
@@ -174,6 +186,11 @@ export async function removePasskeyForCurrentUser(
     }
     api.updateUser(userId, { hasPasskey: false });
     window.dispatchEvent(new CustomEvent('passkeyRegistered'));
+    emitForgeNotify({
+      type: 'info',
+      title: 'Passkey supprimée',
+      description: 'La clé FIDO2 a été retirée de votre compte.',
+    });
     return { success: true, message: 'Passkey supprimée de votre compte.' };
   } catch (e: any) {
     return {

@@ -1,42 +1,250 @@
 @import "tailwindcss";
 
+:root {
+  --forge-accent: #2563eb;
+  --forge-accent-soft: rgba(37, 99, 235, 0.12);
+  --forge-accent-ring: rgba(37, 99, 235, 0.38);
+  --forge-glow-light: rgba(37, 99, 235, 0.14);
+  --forge-glow-dark: rgba(59, 130, 246, 0.24);
+}
+
 @layer base {
+  html,
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    max-width: 100vw;
+    overflow-x: hidden;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     color: #0f172a;
     background-color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--forge-accent-ring);
+    outline-offset: 2px;
   }
 }
 
-/* SAV.IO Design System Tokens & Components */
+/* ForgeUI Keyframes: Text Shimmer & Global Modal Entrance */
+@keyframes forge-shimmer-sweep {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+@keyframes forge-modal-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes forge-modal-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* SAV.IO Design System Tokens & Components (ForgeUI-inspired motion & surface clarity) */
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors min-h-[40px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 active:scale-[0.985] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.08)] transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl shadow-2xs transition-colors min-h-[40px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 active:scale-[0.985] text-slate-700 border border-slate-200/90 text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0;
   }
 
   .btn-tertiary {
-    @apply inline-flex items-center justify-center gap-2 px-3 py-2 bg-transparent hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-xs font-medium rounded-lg transition-colors cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 bg-transparent hover:bg-slate-100/80 active:scale-[0.985] text-slate-600 hover:text-slate-900 text-xs font-medium rounded-lg transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors min-h-[40px] cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-[0.985] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(225,29,72,0.2)] transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0;
   }
 
   .card-base {
-    @apply bg-white rounded-2xl border border-slate-200 shadow-2xs p-5;
+    @apply bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-5 transition-all duration-200;
+  }
+
+  .forge-card-interactive {
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  .forge-card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px -12px rgba(15, 23, 42, 0.16),
+      0 0 0 1px var(--forge-accent-ring, rgba(37, 99, 235, 0.28));
   }
 
   .heading-section {
-    @apply text-base font-extrabold text-slate-900 tracking-tight;
+    @apply text-base font-bold text-slate-900 tracking-tight;
+  }
+
+  .forge-dot-grid {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  .forge-canvas-light {
+    background-color: #f8fafc;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -20%, var(--forge-accent-soft), transparent);
+  }
+
+  .forge-text-shimmer {
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: forge-shimmer-sweep 4.2s linear infinite;
+  }
+
+  .forge-text-shimmer-light {
+    background-image: linear-gradient(110deg, #0f172a 30%, var(--forge-accent, #2563eb) 50%, #0f172a 70%);
+  }
+
+  .forge-text-shimmer-dark {
+    background-image: linear-gradient(110deg, #e2e8f0 30%, #ffffff 50%, #94a3b8 70%);
+  }
+}
+
+@keyframes forge-form-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Global smooth entrance for every modal overlay, dialog card & form section */
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) {
+  animation: forge-modal-backdrop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div {
+  animation: forge-modal-panel-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *,
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > * {
+  animation: forge-form-section-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(1),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(1) { animation-delay: 40ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(2),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(2) { animation-delay: 80ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(3),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(3) { animation-delay: 120ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(4),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(4) { animation-delay: 160ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(5),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(5) { animation-delay: 200ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(6),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(6) { animation-delay: 240ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(7),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(7) { animation-delay: 280ms; }
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(n+8),
+div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(n+8) { animation-delay: 310ms; }
+
+/* Smooth interactive transitions on all form fields & modal action buttons */
+form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+form textarea {
+  transition: border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover:not(:disabled),
+form textarea:hover:not(:disabled) {
+  border-color: rgba(100, 116, 139, 0.55);
+}
+
+form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus:not(:disabled),
+form textarea:focus:not(:disabled) {
+  border-color: var(--forge-accent, #2563eb);
+  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(37, 99, 235, 0.14));
+  outline: none;
+}
+
+form button {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, border-color 150ms ease, box-shadow 160ms ease, color 150ms ease;
+}
+
+form button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forge-text-shimmer {
+    animation: none;
+    -webkit-text-fill-color: currentColor;
+    background: none;
+  }
+  div.fixed.inset-0[class*="backdrop-blur"],
+  div.fixed.inset-0[class*="backdrop-blur"] > div,
+  div.fixed.inset-0[class*="backdrop-blur"] > div > form > *,
+  div.fixed.inset-0[class*="backdrop-blur"] > div > form > div:first-child > * {
+    animation: none;
+  }
+  .forge-card-interactive:hover {
+    transform: none;
+  }
+  form button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Global polish for animated Forge <select> controls */
+select:not([multiple]):not([data-native-select="true"]) {
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+select[data-forge-select-open="true"] {
+  border-color: var(--forge-accent, #2563eb) !important;
+  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(37, 99, 235, 0.14)) !important;
+  background-color: #ffffff !important;
+}
+
+select:not([multiple]) + svg {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+select[data-forge-select-open="true"] + svg {
+  transform: rotate(180deg);
+  color: var(--forge-accent, #2563eb);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  select:not([multiple]) + svg {
+    transition: none;
   }
 }
 
 .font-mono {
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .tabular-nums {

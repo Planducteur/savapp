@@ -1127,13 +1127,13 @@ export const DatabaseManagerView: React.FC = () => {
         <div className="space-y-6">
           {/* Live Connection & Sync Status Banner */}
           <div
-            className={`p-5 rounded-2xl border shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+            className={`p-5 rounded-2xl border shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0 ${
               dbConfig.isConnected
                 ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
                 : 'bg-amber-50/80 border-amber-200 text-amber-950'
             }`}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 min-w-0 max-w-full flex-1">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                   dbConfig.isConnected ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
@@ -1141,15 +1141,15 @@ export const DatabaseManagerView: React.FC = () => {
               >
                 <Database className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-sm">
+                  <span className="font-bold text-sm break-all sm:break-normal">
                     {dbConfig.isConnected
                       ? `Connecté à ${dbConfig.database} (${dbConfig.host}:${dbConfig.port})`
                       : 'Aucune base de données SQL connectée'}
                   </span>
                   {dbConfig.isConnected && (
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
                       {dbConfig.syncStatus === 'syncing'
                         ? 'Synchronisation...'
                         : dbConfig.syncStatus === 'error'
@@ -1158,7 +1158,7 @@ export const DatabaseManagerView: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-xs opacity-80 mt-0.5">
+                <p className="text-xs opacity-80 mt-0.5 break-words">
                   {dbConfig.isConnected
                     ? `Moteur : ${dbConfig.version || dbConfig.engine} · Dernière synchro : ${
                         dbConfig.lastSyncAt
@@ -1170,7 +1170,7 @@ export const DatabaseManagerView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 max-w-full">
               {dbConfig.isConnected && (
                 <>
                   <button
@@ -1211,7 +1211,7 @@ export const DatabaseManagerView: React.FC = () => {
                       <span>Réinitialiser la BDD</span>
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5 bg-rose-100 border border-rose-300 px-2.5 py-1.5 rounded-lg text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 bg-rose-100 border border-rose-300 px-2.5 py-1.5 rounded-lg text-xs max-w-full">
                       <span className="font-semibold text-rose-900">Tout effacer dans Supabase/SQL ?</span>
                       <button
                         type="button"

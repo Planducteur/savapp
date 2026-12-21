@@ -9,6 +9,11 @@ import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from './CompanySearchBox';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
 import {
+  ForgeTextShimmer,
+  ForgeSegmentedTabs,
+  ForgeReveal,
+} from '@/src/components/ui';
+import {
   Users,
   Search,
   Plus,
@@ -643,8 +648,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           {/* Header Row: Title & Top Action Buttons */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-bold text-slate-800 tracking-tight">
-                Gérez vos clients
+              <h1 className="text-xl font-bold tracking-tight">
+                <ForgeTextShimmer>Gérez vos clients</ForgeTextShimmer>
               </h1>
             </div>
 
@@ -682,46 +687,39 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           </div>
 
           {/* Filter Bar: Actifs / Archivés Pills + Search Input */}
-          <div className="bg-white rounded-xl border border-slate-200 p-2.5 shadow-2xs flex flex-col md:flex-row md:items-center gap-3">
+          <ForgeReveal delay={0.04} className="bg-white rounded-xl border border-slate-200 p-2.5 shadow-2xs flex flex-col md:flex-row md:items-center gap-3">
             {/* Status Pills */}
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Actifs Pill */}
-              <button
-                type="button"
-                onClick={() => setStatusFilter('active')}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  statusFilter === 'active'
-                    ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent'
-                }`}
-              >
-                <span>Actifs</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    statusFilter === 'active' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  {activeClients.length}
-                </span>
-              </button>
-
-              {/* Archivés Pill */}
-              <button
-                type="button"
-                onClick={() => setStatusFilter('archived')}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  statusFilter === 'archived'
-                    ? 'bg-slate-200 text-slate-900 border border-slate-300 shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent'
-                }`}
-              >
-                <Trash2 className="w-3.5 h-3.5 text-slate-500" />
-                <span>Archivés</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[11px] font-mono bg-slate-200 text-slate-600">
-                  {archivedClients.length}
-                </span>
-              </button>
-            </div>
+            <ForgeSegmentedTabs
+              layoutId="clients-status-tabs"
+              value={statusFilter}
+              onChange={(next) => setStatusFilter(next)}
+              className="shrink-0"
+              options={[
+                {
+                  value: 'active',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Actifs</span>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800">
+                        {activeClients.length}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  value: 'archived',
+                  icon: <Trash2 className="w-3.5 h-3.5 text-slate-500" />,
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Archivés</span>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-200 text-slate-600">
+                        {archivedClients.length}
+                      </span>
+                    </span>
+                  ),
+                },
+              ]}
+            />
 
             {/* Search Input */}
             <div className="relative flex-1">
@@ -743,7 +741,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
               )}
             </div>
-          </div>
+          </ForgeReveal>
 
           {/* Table Container */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">

@@ -16,7 +16,6 @@ import {
   Check,
   Grid3X3,
   KeyRound,
-  Tablet,
   AlertCircle,
 } from 'lucide-react';
 
@@ -296,17 +295,6 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
             backToSearchLabel="← Choisir un client existant"
             submitMode="parent"
             autoFocusSearch
-            headerExtra={
-              <button
-                type="button"
-                onClick={() => window.open(window.location.pathname + '?mode=client', 'SAVIO_CUSTOMER_DISPLAY', 'width=1024,height=768,noopener,noreferrer')}
-                className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1"
-                title="Ouvrir la saisie sur la tablette client"
-              >
-                <Tablet className="w-3.5 h-3.5 text-blue-600" />
-                <span>Saisie sur Écran Client</span>
-              </button>
-            }
           />
 
           {/* Section 2: Device with Linked Cascading Dropdowns (Catégorie -> Marque -> Modèle) */}

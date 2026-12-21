@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { SAVTicket } from '@/src/types';
 import { X, Code, Check, Tag, ReceiptText, Plus, Minus } from 'lucide-react';
 import { api } from '@/src/services/api';
+import { ForgeSegmentedTabs } from '@/src/components/ui';
 import { QrCodeSvg } from './QrCodeSvg';
 import { BarcodeSvg } from './BarcodeSvg';
 import { PatternPreviewSvg } from './PatternPreviewSvg';
@@ -336,41 +337,23 @@ Garantie pièces & MO : 90 jours.
 
         {/* Mode Switcher Bar: Reçu Client vs Étiquettes Produit & Accessoires */}
         <div className="px-6 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setActiveTab('receipt')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                activeTab === 'receipt'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ReceiptText className="w-3.5 h-3.5" />
-              <span>Reçu Client</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('labels')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                activeTab === 'labels'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span>Étiquettes Produit & Accessoires</span>
-              <span
-                className={`ml-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
-                  activeTab === 'labels'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200 text-slate-800'
-                }`}
-              >
-                {totalLabelsCount}
-              </span>
-            </button>
-          </div>
+          <ForgeSegmentedTabs
+            layoutId="thermal-modal-tabs"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'receipt',
+                label: 'Reçu Client',
+                icon: <ReceiptText className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'labels',
+                label: `Étiquettes (${totalLabelsCount})`,
+                icon: <Tag className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
 
           {activeTab === 'receipt' ? (
             <button

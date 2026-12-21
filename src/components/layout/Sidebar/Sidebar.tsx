@@ -6,6 +6,7 @@
 import React from 'react';
 import { User } from '@/src/types';
 import { api } from '@/src/services/api';
+import { motion } from 'motion/react';
 import {
   Wrench,
   Package,
@@ -276,19 +277,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           key={item.id}
-          onClick={() => onTabChange(item.id)}
+          onClick={() => {
+            onTabChange(item.id);
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              _onClose();
+            }
+          }}
           aria-current={isActive ? 'page' : undefined}
           aria-label={item.label}
-          className={`w-10 h-10 mx-auto rounded-xl transition-all flex items-center justify-center group relative ${
+          className={`w-10 h-10 mx-auto rounded-xl transition-colors flex items-center justify-center group relative cursor-pointer ${
             isActive
-              ? 'bg-slate-900 text-white shadow-xs font-semibold'
-              : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              ? 'text-white font-semibold'
+              : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
           title={item.label}
         >
-          <IconComponent className="w-4 h-4" />
+          {isActive && (
+            <motion.span
+              layoutId="sidebar-active-rail"
+              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              className="absolute inset-0 bg-slate-900 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.2)]"
+            />
+          )}
+          <IconComponent className="w-4 h-4 relative z-10" />
           {pendingTicketsCount > 0 && (
-            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 bg-rose-600 text-white text-[9px] font-mono font-bold rounded-full">
+            <span className="absolute -top-1 -right-1 z-20 px-1.5 py-0.2 bg-rose-600 text-white text-[9px] font-mono font-bold rounded-full tabular-nums">
               {pendingTicketsCount}
             </span>
           )}
@@ -300,26 +313,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <button
         type="button"
         key={item.id}
-        onClick={() => onTabChange(item.id)}
+        onClick={() => {
+          onTabChange(item.id);
+          if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+            _onClose();
+          }
+        }}
         aria-current={isActive ? 'page' : undefined}
         aria-label={item.label}
-        className={`w-full text-left p-2.5 rounded-xl transition-all flex items-center gap-3 group relative ${
+        className={`w-full text-left p-2.5 rounded-xl transition-colors flex items-center gap-3 group relative cursor-pointer ${
           isActive
-            ? 'bg-slate-900 text-white shadow-xs font-semibold'
-            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+            ? 'text-white font-semibold'
+            : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
         }`}
       >
+        {isActive && (
+          <motion.span
+            layoutId="sidebar-active-bg"
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+            className="absolute inset-0 bg-slate-900 rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.08)]"
+          />
+        )}
         <div
-          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+          className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
             isActive
               ? 'bg-white/15 text-white'
-              : 'bg-slate-100 text-slate-600 group-hover:bg-slate-200 group-hover:text-slate-900'
+              : 'bg-slate-100/90 text-slate-600 group-hover:bg-slate-200/80 group-hover:text-slate-900'
           }`}
         >
           <IconComponent className="w-3.5 h-3.5" />
         </div>
 
-        <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+        <div className="relative z-10 flex-1 min-w-0 flex items-center justify-between gap-2">
           <span className="text-xs truncate font-medium">{item.label}</span>
           {pendingTicketsCount > 0 && (
             <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
@@ -333,19 +358,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   };
 
+  const shopInfo = api.getShopInfo();
+
   return (
-    <aside className={`${isRail ? 'w-16' : 'w-64'} shrink-0 bg-white border-r border-slate-200 flex flex-col transition-all duration-200 z-30 select-none shadow-xs`}>
-      {/* Navigation Links (Scrollable) */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
-        {/* Section 1 : Atelier & Vente */}
-        <div className="space-y-1">
-          {!isRail && (
-            <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-              Principal
+    <>
+      {/* Mobile Drawer Backdrop on < lg */}
+      <div
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+        onClick={_onClose}
+        aria-hidden="true"
+      />
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-30 ${
+          isRail ? 'w-16' : 'w-72 max-w-[85vw]'
+        } shrink-0 bg-white/98 lg:bg-white/90 backdrop-blur-md border-r border-slate-200/80 flex flex-col transition-all duration-200 select-none shadow-2xl lg:shadow-none`}
+      >
+        {/* Mobile Header in Drawer with Close button */}
+        <div className="flex lg:hidden items-center justify-between p-3.5 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+              {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
             </div>
-          )}
-          {mainItems.map(renderNavItem)}
+            <span className="font-bold text-xs text-slate-800 truncate max-w-[170px]">
+              {shopInfo.name || 'Menu Atelier'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={_onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+            title="Fermer le menu"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
         </div>
+
+        {/* Navigation Links (Scrollable) */}
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
+          {/* Section 1 : Atelier & Vente */}
+          <div className="space-y-1">
+            {!isRail && (
+              <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Principal
+              </div>
+            )}
+            {mainItems.map(renderNavItem)}
+          </div>
 
         {/* Section 2 : Documents & Suivi Opérations */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
@@ -389,5 +448,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };
