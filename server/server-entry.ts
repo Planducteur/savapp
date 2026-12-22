@@ -8,7 +8,7 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { enforceConfigSecretPermissions, ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
-import { autoConnectFromEnv } from './classes/DatabaseManager';
+import { autoConnectFromEnv, reencryptConnectedDatabase } from './classes/DatabaseManager';
 import {
   apiCompressionMiddleware,
   assertSafeProductionConfig,
@@ -69,6 +69,23 @@ export async function startServer() {
   assertSafeProductionConfig(isProduction);
 
   await autoConnectFromEnv();
+  await reencryptConnectedDatabase();
+
+  // Periodically check automatic key rotation (default every 90 days) and re-encrypt DB fields seamlessly
+  const rotationCheckIntervalMs = 6 * 60 * 60 * 1000;
+  const rotationTimer = setInterval(async () => {
+    try {
+      const rotated = ensureKeyringAutoRotation();
+      if (rotated.includes('db_kek')) {
+        await reencryptConnectedDatabase();
+      }
+    } catch (err) {
+      console.warn('[SAV.IO] Periodic key rotation/re-encryption failed:', err);
+    }
+  }, rotationCheckIntervalMs);
+  if (typeof rotationTimer.unref === 'function') {
+    rotationTimer.unref();
+  }
 
   app.disable('x-powered-by');
   app.use(

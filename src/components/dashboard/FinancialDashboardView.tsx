@@ -12,7 +12,6 @@ import {
   ForgeAnimatedNumber,
   ForgeSegmentedTabs,
   ForgeTextShimmer,
-  ForgeInsightPicker,
   FORGE_EASE,
 } from '@/src/components/ui';
 import {
@@ -571,54 +570,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
           </div>
           <span className="text-xs font-mono text-slate-400">Comptes PCG Classe 7</span>
         </div>
-
-        <ForgeInsightPicker
-          layoutId="dashboard-pole-picker"
-          selectedId={selectedPole}
-          onSelect={setSelectedPole}
-          items={[
-            {
-              id: 'sav',
-              title: 'Atelier & SAV',
-              subtitle: '706000',
-              value: `${savTotalRevenueTTC.toFixed(2)} €`,
-              meta: `${savTicketCount} dossier(s) · Panier ${savAverageBasket.toFixed(2)} €`,
-              icon: <Wrench className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'boutique',
-              title: 'Caisse Boutique',
-              subtitle: '707000',
-              value: `${boutiqueSalesTTC.toFixed(2)} €`,
-              meta: `${boutiqueSalesCount} vente(s) · Panier ${boutiqueAverageBasket.toFixed(2)} €`,
-              icon: <ShoppingCart className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'b2b',
-              title: 'Factures B2B',
-              subtitle: '411000',
-              value: `${invoicesTotalTTC.toFixed(2)} €`,
-              meta: `${invoicesPaid.length} payée(s) · ${invoicesPending.length} en attente`,
-              icon: <FileText className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'interventions',
-              title: 'Interventions',
-              subtitle: '706100',
-              value: `${interventionsRevenueTTC.toFixed(2)} €`,
-              meta: `${filteredInterventions.length} sortie(s) · Dépl. ${interventionsTravelFeesTTC.toFixed(0)} €`,
-              icon: <Truck className="w-3.5 h-3.5" />,
-            },
-            {
-              id: 'police',
-              title: 'Occasion',
-              subtitle: '707500',
-              value: `${policeSoldTotal.toFixed(2)} €`,
-              meta: `${policeSoldEntries.length} vente(s) · Marge ${policeMargin.toFixed(2)} €`,
-              icon: <Scale className="w-3.5 h-3.5" />,
-            },
-          ]}
-        />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2">
           {/* Pôle 1: Atelier SAV */}

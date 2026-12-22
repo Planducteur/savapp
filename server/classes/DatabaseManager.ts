@@ -16,14 +16,17 @@ import {
   extractAccessTokenFromRequest,
   extractClientIp,
   generateTrackingToken,
+  getCurrentDbKekKid,
   hasInstallLockFile,
   hashPassword,
   hashSecretToken,
   hashTrackingToken,
+  isEncryptedDbValue,
   isSessionIdRevokedInMemory,
   pickAllowedFields,
   publicErrorMessage,
   recordRbacRejection,
+  reencryptDbField,
   removeInstallLock,
   stripPrototypePollution,
   verifyAuthToken,
@@ -672,7 +675,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `CREATE TABLE IF NOT EXISTS "${p}auth_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "purpose" VARCHAR(32) NOT NULL, "token_hash" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "used_at" VARCHAR(64) DEFAULT NULL, "created_ip" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS "${p}revoked_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) DEFAULT NULL, "sid" VARCHAR(64) DEFAULT NULL, "jti" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "revoked_at" VARCHAR(64) NOT NULL, "created_at" VARCHAR(64) NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}api_keys" ("id_key" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "key_prefix" VARCHAR(32) NOT NULL, "key_hash" VARCHAR(128) NOT NULL UNIQUE, "id_user" VARCHAR(64) NOT NULL, "role" VARCHAR(32) NOT NULL, "scopes_json" TEXT NOT NULL, "last_used_at" VARCHAR(64) DEFAULT NULL, "expires_at" VARCHAR(64) DEFAULT NULL, "revoked_at" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
-      `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" VARCHAR(128) NOT NULL, "lastname" VARCHAR(128) NOT NULL, "company" VARCHAR(191) DEFAULT NULL, "email" VARCHAR(191) NOT NULL DEFAULT '', "phone" VARCHAR(64) NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" VARCHAR(32) DEFAULT NULL, "city" VARCHAR(128) DEFAULT NULL, "siret" VARCHAR(64) DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL, "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL, "extra_json" TEXT DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" TEXT NOT NULL DEFAULT '', "lastname" TEXT NOT NULL DEFAULT '', "company" TEXT DEFAULT NULL, "email" TEXT NOT NULL DEFAULT '', "phone" TEXT NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" TEXT DEFAULT NULL, "city" TEXT DEFAULT NULL, "siret" TEXT DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL, "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL, "extra_json" TEXT DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}tickets" ("id_ticket" VARCHAR(64) PRIMARY KEY, "code" VARCHAR(64) NOT NULL UNIQUE, "id_client" VARCHAR(64) NOT NULL, "client_json" TEXT DEFAULT NULL, "status" VARCHAR(32) NOT NULL, "urgency" VARCHAR(32) NOT NULL, "assigned_technician_id" VARCHAR(64) DEFAULT NULL, "assigned_technician_name" VARCHAR(128) DEFAULT NULL, "device_json" TEXT NOT NULL, "reported_problem" TEXT NOT NULL, "symptoms_json" TEXT NOT NULL, "diagnostic_notes_json" TEXT NOT NULL, "allocated_parts_json" TEXT NOT NULL, "labor_items_json" TEXT NOT NULL, "intake_fee" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "qualirepar_bonus" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "deposit_paid" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_tva" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "balance_due" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "devis_json" TEXT DEFAULT NULL, "tiime_invoice_json" TEXT DEFAULT NULL, "invoice_id" VARCHAR(64) DEFAULT NULL, "invoice_number" VARCHAR(64) DEFAULT NULL, "applied_credits_json" TEXT DEFAULT NULL, "history_json" TEXT NOT NULL, "origin_intervention_id" VARCHAR(64) DEFAULT NULL, "origin_intervention_number" VARCHAR(64) DEFAULT NULL, "tracking_token_hash" VARCHAR(128) DEFAULT NULL, "tracking_token_created_at" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL, "updated_at" VARCHAR(64) DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}inventory" ("id_item" VARCHAR(64) PRIMARY KEY, "sku" VARCHAR(128) NOT NULL UNIQUE, "barcode" VARCHAR(64) DEFAULT NULL, "name" VARCHAR(191) NOT NULL, "category" VARCHAR(128) NOT NULL, "sub_category" VARCHAR(128) DEFAULT NULL, "brand" VARCHAR(128) DEFAULT NULL, "model" VARCHAR(128) DEFAULT NULL, "stock_type" VARCHAR(32) NOT NULL DEFAULT 'atelier', "quantity" INTEGER NOT NULL DEFAULT 0, "min_threshold" INTEGER NOT NULL DEFAULT 2, "buy_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "sell_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "tva_rate" NUMERIC(5,2) NOT NULL DEFAULT 20.00, "sell_price_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "shelf_location" VARCHAR(128) DEFAULT NULL, "supplier" VARCHAR(128) DEFAULT NULL, "compatibility_json" TEXT DEFAULT NULL, "warranty_months" INTEGER DEFAULT NULL, "warranty_terms" TEXT DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}catalog_services" ("id_service" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
@@ -704,13 +707,22 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "password_updated_at" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "sso_subject" VARCHAR(191) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
-      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "company" VARCHAR(191) DEFAULT NULL`,
-      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "postal_code" VARCHAR(32) DEFAULT NULL`,
-      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "city" VARCHAR(128) DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "company" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "postal_code" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "city" TEXT DEFAULT NULL`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "internal_notes" TEXT DEFAULT NULL`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "archived" BOOLEAN NOT NULL DEFAULT FALSE`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "created_at" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}clients" ADD COLUMN IF NOT EXISTS "extra_json" TEXT DEFAULT NULL`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "firstname" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "lastname" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "company" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "email" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "phone" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "address" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "postal_code" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "city" TYPE TEXT`,
+      `ALTER TABLE "${p}clients" ALTER COLUMN "siret" TYPE TEXT`,
       `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "client_json" TEXT DEFAULT NULL`,
       `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "assigned_technician_id" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}tickets" ADD COLUMN IF NOT EXISTS "assigned_technician_name" VARCHAR(128) DEFAULT NULL`,
@@ -762,7 +774,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `CREATE TABLE IF NOT EXISTS \`${p}auth_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`purpose\` VARCHAR(32) NOT NULL, \`token_hash\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`used_at\` VARCHAR(64) DEFAULT NULL, \`created_ip\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_token_hash\` (\`token_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}revoked_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) DEFAULT NULL, \`sid\` VARCHAR(64) DEFAULT NULL, \`jti\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_jti\` (\`jti\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}api_keys\` (\`id_key\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`key_prefix\` VARCHAR(32) NOT NULL, \`key_hash\` VARCHAR(128) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`role\` VARCHAR(32) NOT NULL, \`scopes_json\` TEXT NOT NULL, \`last_used_at\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) DEFAULT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_key\`), UNIQUE KEY \`uniq_key_hash\` (\`key_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` VARCHAR(128) NOT NULL, \`lastname\` VARCHAR(128) NOT NULL, \`company\` VARCHAR(191) DEFAULT NULL, \`email\` VARCHAR(191) NOT NULL DEFAULT '', \`phone\` VARCHAR(64) NOT NULL DEFAULT '', \`address\` TEXT DEFAULT NULL, \`postal_code\` VARCHAR(32) DEFAULT NULL, \`city\` VARCHAR(128) DEFAULT NULL, \`siret\` VARCHAR(64) DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` TEXT NOT NULL, \`lastname\` TEXT NOT NULL, \`company\` TEXT DEFAULT NULL, \`email\` TEXT NOT NULL, \`phone\` TEXT NOT NULL, \`address\` TEXT DEFAULT NULL, \`postal_code\` TEXT DEFAULT NULL, \`city\` TEXT DEFAULT NULL, \`siret\` TEXT DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`tracking_token_hash\` VARCHAR(128) DEFAULT NULL, \`tracking_token_created_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`), INDEX \`idx_tickets_status_created\` (\`status\`, \`created_at\`), INDEX \`idx_tickets_assigned\` (\`assigned_technician_id\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` ENUM('atelier','boutique') NOT NULL, \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}catalog_services\` (\`id_service\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_service\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -795,13 +807,22 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `ALTER TABLE \`${p}users\` ADD COLUMN \`password_updated_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`sso_subject\` VARCHAR(191) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
-    `ALTER TABLE \`${p}clients\` ADD COLUMN \`company\` VARCHAR(191) DEFAULT NULL`,
-    `ALTER TABLE \`${p}clients\` ADD COLUMN \`postal_code\` VARCHAR(32) DEFAULT NULL`,
-    `ALTER TABLE \`${p}clients\` ADD COLUMN \`city\` VARCHAR(128) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`company\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`postal_code\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`city\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`internal_notes\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`archived\` TINYINT(1) NOT NULL DEFAULT 0`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`extra_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`firstname\` TEXT NOT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`lastname\` TEXT NOT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`company\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`email\` TEXT NOT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`phone\` TEXT NOT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`address\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`postal_code\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`city\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`siret\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`client_json\` LONGTEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL`,
@@ -919,6 +940,9 @@ export async function dropAllSavioTables(db: DbAdapter, prefix: string): Promise
 }
 
 const SENSITIVE_CLIENT_JSON_KEYS = [
+  'firstName',
+  'lastName',
+  'company',
   'address',
   'postalCode',
   'city',
@@ -960,9 +984,9 @@ export function mapClientRow(c: any) {
     ...extra,
     id: c.id_client,
     civility: c.civility || 'M.',
-    firstName: c.firstname,
-    lastName: c.lastname,
-    company: c.company || undefined,
+    firstName: decryptDbField(c.firstname || ''),
+    lastName: decryptDbField(c.lastname || ''),
+    company: c.company ? decryptDbField(c.company) : undefined,
     email: decryptDbField(c.email || ''),
     phone: decryptDbField(c.phone || ''),
     address: decryptDbField(c.address || ''),
@@ -1307,15 +1331,15 @@ export async function upsertClientRecord(db: DbAdapter, prefix: string, c: any) 
   const params = [
     String(c.id).slice(0, 64),
     String(c.civility || 'M.').slice(0, 16),
-    String(c.firstName || '').slice(0, 128),
-    String(c.lastName || '').slice(0, 128),
-    c.company ? String(c.company).slice(0, 191) : null,
-    String(c.email || '').slice(0, 191),
-    String(c.phone || '').slice(0, 64),
+    c.firstName ? encryptDbField(String(c.firstName)) : '',
+    c.lastName ? encryptDbField(String(c.lastName)) : '',
+    c.company ? encryptDbField(String(c.company)) : null,
+    c.email ? encryptDbField(String(c.email)) : '',
+    c.phone ? encryptDbField(String(c.phone)) : '',
     c.address ? encryptDbField(String(c.address)) : '',
-    c.postalCode ? String(c.postalCode).slice(0, 32) : null,
-    c.city ? String(c.city).slice(0, 128) : null,
-    c.siret ? String(c.siret).slice(0, 64) : null,
+    c.postalCode ? encryptDbField(String(c.postalCode)) : null,
+    c.city ? encryptDbField(String(c.city)) : null,
+    c.siret ? encryptDbField(String(c.siret)) : null,
     Number(c.loyaltyPoints || 0),
     c.internalNotes ? encryptDbField(String(c.internalNotes)) : null,
     c.rgpdConsentDate || new Date().toISOString(),
@@ -2401,4 +2425,279 @@ export async function autoConnectFromEnv() {
       console.warn('[SAV.IO] Auto-connect test via .env failed:', err);
     }
   }
+}
+
+export interface ReencryptionStats {
+  clientsUpdated: number;
+  ticketsUpdated: number;
+  usersUpdated: number;
+  configUpdated: number;
+  failedFields: number;
+  currentKid: string;
+}
+
+let activeReencryptionPromise: Promise<ReencryptionStats> | null = null;
+
+async function ensureClientsPiiColumnsAreText(db: DbAdapter, p: string): Promise<void> {
+  const isPg = db.engine === 'postgresql';
+  const alters = isPg
+    ? [
+        `ALTER TABLE "${p}clients" ALTER COLUMN "firstname" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "lastname" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "company" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "email" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "phone" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "address" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "postal_code" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "city" TYPE TEXT`,
+        `ALTER TABLE "${p}clients" ALTER COLUMN "siret" TYPE TEXT`,
+      ]
+    : [
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`firstname\` TEXT NOT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`lastname\` TEXT NOT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`company\` TEXT DEFAULT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`email\` TEXT NOT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`phone\` TEXT NOT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`address\` TEXT DEFAULT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`postal_code\` TEXT DEFAULT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`city\` TEXT DEFAULT NULL`,
+        `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`siret\` TEXT DEFAULT NULL`,
+      ];
+  for (const sql of alters) {
+    await safeAlterColumn(db, sql);
+  }
+}
+
+/**
+ * Decrypts every encrypted value using the current or previous DB KEK and
+ * re-encrypts it with the active DB KEK. Also encrypts any plaintext client PII.
+ */
+export async function reencryptAllDatabaseSecrets(
+  db: DbAdapter,
+  prefix: string
+): Promise<ReencryptionStats> {
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  const q = (tbl: string) => qId(db.engine, `${p}${tbl}`);
+  const stats: ReencryptionStats = {
+    clientsUpdated: 0,
+    ticketsUpdated: 0,
+    usersUpdated: 0,
+    configUpdated: 0,
+    failedFields: 0,
+    currentKid: getCurrentDbKekKid(),
+  };
+
+  await ensureClientsPiiColumnsAreText(db, p);
+
+  // 1. Clients: all personal fields
+  try {
+    const clientRows = await db.query(
+      `SELECT ${qId(db.engine, 'id_client')}, ${qId(db.engine, 'firstname')}, ${qId(db.engine, 'lastname')}, ${qId(db.engine, 'company')}, ${qId(db.engine, 'email')}, ${qId(db.engine, 'phone')}, ${qId(db.engine, 'address')}, ${qId(db.engine, 'postal_code')}, ${qId(db.engine, 'city')}, ${qId(db.engine, 'siret')}, ${qId(db.engine, 'internal_notes')}, ${qId(db.engine, 'extra_json')} FROM ${q('clients')}`
+    );
+    const clientPiiCols: Array<{ key: string; nullable: boolean }> = [
+      { key: 'firstname', nullable: false },
+      { key: 'lastname', nullable: false },
+      { key: 'company', nullable: true },
+      { key: 'email', nullable: false },
+      { key: 'phone', nullable: false },
+      { key: 'address', nullable: false },
+      { key: 'postal_code', nullable: true },
+      { key: 'city', nullable: true },
+      { key: 'siret', nullable: true },
+      { key: 'internal_notes', nullable: true },
+      { key: 'extra_json', nullable: true },
+    ];
+    for (const row of clientRows) {
+      let rowChanged = false;
+      const nextVals: any[] = [];
+      for (const col of clientPiiCols) {
+        const raw = row[col.key];
+        if (raw === null || raw === undefined || String(raw) === '') {
+          nextVals.push(col.nullable ? null : '');
+          continue;
+        }
+        const res = reencryptDbField(String(raw), { encryptPlaintext: true });
+        if (res.changed) rowChanged = true;
+        if (res.failed) stats.failedFields++;
+        nextVals.push(res.value);
+      }
+      if (rowChanged) {
+        nextVals.push(row.id_client);
+        if (isPg) {
+          await db.query(
+            `UPDATE "${p}clients" SET "firstname" = $1, "lastname" = $2, "company" = $3, "email" = $4, "phone" = $5, "address" = $6, "postal_code" = $7, "city" = $8, "siret" = $9, "internal_notes" = $10, "extra_json" = $11 WHERE "id_client" = $12`,
+            nextVals
+          );
+        } else {
+          await db.query(
+            `UPDATE \`${p}clients\` SET \`firstname\` = ?, \`lastname\` = ?, \`company\` = ?, \`email\` = ?, \`phone\` = ?, \`address\` = ?, \`postal_code\` = ?, \`city\` = ?, \`siret\` = ?, \`internal_notes\` = ?, \`extra_json\` = ? WHERE \`id_client\` = ?`,
+            nextVals
+          );
+        }
+        stats.clientsUpdated++;
+      }
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Re-encryption skipped for clients:', err);
+  }
+
+  // 2. Tickets: client_json snapshot (all SENSITIVE_CLIENT_JSON_KEYS)
+  try {
+    const ticketRows = await db.query(
+      `SELECT ${qId(db.engine, 'id_ticket')}, ${qId(db.engine, 'client_json')} FROM ${q('tickets')}`
+    );
+    for (const row of ticketRows) {
+      if (!row.client_json) continue;
+      const parsed = safeJsonParse<Record<string, any> | null>(row.client_json, null);
+      if (!parsed || typeof parsed !== 'object') continue;
+      let rowChanged = false;
+      const clone: Record<string, any> = { ...parsed };
+      for (const key of SENSITIVE_CLIENT_JSON_KEYS) {
+        if (typeof clone[key] === 'string' && clone[key]) {
+          const res = reencryptDbField(clone[key], { encryptPlaintext: true });
+          if (res.changed) {
+            clone[key] = res.value;
+            rowChanged = true;
+          }
+          if (res.failed) stats.failedFields++;
+        }
+      }
+      if (rowChanged) {
+        const nextJson = JSON.stringify(clone);
+        if (isPg) {
+          await db.query(`UPDATE "${p}tickets" SET "client_json" = $1 WHERE "id_ticket" = $2`, [nextJson, row.id_ticket]);
+        } else {
+          await db.query(`UPDATE \`${p}tickets\` SET \`client_json\` = ? WHERE \`id_ticket\` = ?`, [nextJson, row.id_ticket]);
+        }
+        stats.ticketsUpdated++;
+      }
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Re-encryption skipped for tickets:', err);
+  }
+
+  // 3. Users: 2FA secrets & backup codes
+  try {
+    const userRows = await db.query(
+      `SELECT ${qId(db.engine, 'id_user')}, ${qId(db.engine, 'totp_secret_enc')}, ${qId(db.engine, 'totp_backup_codes_json')} FROM ${q('users')}`
+    );
+    for (const row of userRows) {
+      let rowChanged = false;
+      let nextSecret = row.totp_secret_enc;
+      let nextCodes = row.totp_backup_codes_json;
+      if (row.totp_secret_enc) {
+        const res = reencryptDbField(String(row.totp_secret_enc), { encryptPlaintext: false });
+        if (res.changed) {
+          nextSecret = res.value;
+          rowChanged = true;
+        }
+        if (res.failed) stats.failedFields++;
+      }
+      if (row.totp_backup_codes_json) {
+        const res = reencryptDbField(String(row.totp_backup_codes_json), { encryptPlaintext: false });
+        if (res.changed) {
+          nextCodes = res.value;
+          rowChanged = true;
+        }
+        if (res.failed) stats.failedFields++;
+      }
+      if (rowChanged) {
+        if (isPg) {
+          await db.query(
+            `UPDATE "${p}users" SET "totp_secret_enc" = $1, "totp_backup_codes_json" = $2 WHERE "id_user" = $3`,
+            [nextSecret, nextCodes, row.id_user]
+          );
+        } else {
+          await db.query(
+            `UPDATE \`${p}users\` SET \`totp_secret_enc\` = ?, \`totp_backup_codes_json\` = ? WHERE \`id_user\` = ?`,
+            [nextSecret, nextCodes, row.id_user]
+          );
+        }
+        stats.usersUpdated++;
+      }
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Re-encryption skipped for users:', err);
+  }
+
+  // 4. Config: encrypted secrets & embedded encrypted API keys (e.g. SAV_TIIME_CONFIG)
+  try {
+    const configRows = await db.query(
+      `SELECT ${qId(db.engine, 'name')}, ${qId(db.engine, 'value')} FROM ${q('config')}`
+    );
+    for (const row of configRows) {
+      const rawVal = row.value === null || row.value === undefined ? '' : String(row.value);
+      if (!rawVal) continue;
+      let nextVal = rawVal;
+      let rowChanged = false;
+      if (isEncryptedDbValue(rawVal)) {
+        const res = reencryptDbField(rawVal, { encryptPlaintext: false });
+        if (res.changed) {
+          nextVal = res.value;
+          rowChanged = true;
+        }
+        if (res.failed) stats.failedFields++;
+      } else if (row.name === 'SAV_TIIME_CONFIG') {
+        const parsed = safeJsonParse<Record<string, any> | null>(rawVal, null);
+        if (parsed && typeof parsed === 'object' && typeof parsed.apiKey === 'string' && parsed.apiKey) {
+          const res = reencryptDbField(parsed.apiKey, { encryptPlaintext: true });
+          if (res.changed) {
+            parsed.apiKey = res.value;
+            nextVal = JSON.stringify(parsed);
+            rowChanged = true;
+          }
+          if (res.failed) stats.failedFields++;
+        }
+      }
+      if (rowChanged) {
+        if (isPg) {
+          await db.query(`UPDATE "${p}config" SET "value" = $1 WHERE "name" = $2`, [nextVal, row.name]);
+        } else {
+          await db.query(`UPDATE \`${p}config\` SET \`value\` = ? WHERE \`name\` = ?`, [nextVal, row.name]);
+        }
+        stats.configUpdated++;
+      }
+    }
+  } catch (err) {
+    console.warn('[SAV.IO] Re-encryption skipped for config:', err);
+  }
+
+  const totalUpdated = stats.clientsUpdated + stats.ticketsUpdated + stats.usersUpdated + stats.configUpdated;
+  if (totalUpdated > 0 || stats.failedFields > 0) {
+    logger.security(
+      stats.failedFields > 0 ? 'WARN' : 'SECURITY',
+      'DB_REENCRYPTED',
+      `Rechiffrement BDD (${stats.currentKid}) : ${stats.clientsUpdated} client(s), ${stats.ticketsUpdated} ticket(s), ${stats.usersUpdated} utilisateur(s), ${stats.configUpdated} config(s)` +
+        (stats.failedFields > 0 ? ` (${stats.failedFields} champ(s) verrouillé(s) par une ancienne clé introuvable)` : ''),
+      { status: stats.failedFields > 0 ? 'warn' : 'ok' }
+    );
+  }
+
+  return stats;
+}
+
+export async function reencryptConnectedDatabase(): Promise<ReencryptionStats | null> {
+  if (!currentDbConfig.connected) return null;
+  if (activeReencryptionPromise) return activeReencryptionPromise;
+  activeReencryptionPromise = (async () => {
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      return await reencryptAllDatabaseSecrets(db, currentDbConfig.prefix);
+    } catch (err) {
+      console.warn('[SAV.IO] Connected DB re-encryption failed:', err);
+      return null as any;
+    } finally {
+      if (db) {
+        try {
+          await db.end();
+        } catch {
+          // ignore
+        }
+      }
+      activeReencryptionPromise = null;
+    }
+  })();
+  return activeReencryptionPromise;
 }

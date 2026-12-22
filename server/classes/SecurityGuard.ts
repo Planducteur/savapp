@@ -705,6 +705,40 @@ export function decryptDbField(value: string | null | undefined): string {
   return decrypted !== null ? decrypted : s;
 }
 
+export function isEncryptedWithCurrentDbKek(value: string | null | undefined): boolean {
+  const s = String(value ?? '');
+  if (!s) return true;
+  const expectedPrefix = `${DB_FIELD_ENC_V2_PREFIX}${activeKeyring.dbKek.current.kid}:aes256gcm:`;
+  return s.startsWith(expectedPrefix);
+}
+
+export function reencryptDbField(
+  value: string | null | undefined,
+  opts?: { encryptPlaintext?: boolean }
+): { value: string; changed: boolean; failed: boolean } {
+  const s = String(value ?? '');
+  if (!s) return { value: '', changed: false, failed: false };
+  if (isEncryptedDbValue(s)) {
+    if (isEncryptedWithCurrentDbKek(s)) {
+      return { value: s, changed: false, failed: false };
+    }
+    const decrypted = decryptSecret(s);
+    if (decrypted === null) {
+      // Unknown old key: preserve original ciphertext untouched
+      return { value: s, changed: false, failed: true };
+    }
+    return { value: encryptSecret(decrypted), changed: true, failed: false };
+  }
+  if (opts?.encryptPlaintext) {
+    return { value: encryptSecret(s), changed: true, failed: false };
+  }
+  return { value: s, changed: false, failed: false };
+}
+
+export function getCurrentDbKekKid(): string {
+  return activeKeyring.dbKek.current.kid;
+}
+
 // ============================================================================
 // 4. Double Authentification (2FA TOTP RFC 6238) + Codes de secours
 // ============================================================================

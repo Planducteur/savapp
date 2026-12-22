@@ -884,31 +884,40 @@ export function registerDatabaseRoutes(app: Express) {
         clauses.push(db.engine === 'postgresql' ? `"archived" = FALSE` : `\`archived\` = 0`);
       }
 
-      if (search) {
-        const likeVal = `%${search.toLowerCase()}%`;
-        const p1 = pushParam(likeVal);
-        const p2 = pushParam(likeVal);
-        const p3 = pushParam(likeVal);
-        const p4 = pushParam(likeVal);
-        clauses.push(
-          `(LOWER(${qId(db.engine, 'firstname')}) LIKE ${p1} OR LOWER(${qId(db.engine, 'lastname')}) LIKE ${p2} OR LOWER(COALESCE(${qId(db.engine, 'company')}, '')) LIKE ${p3} OR LOWER(${qId(db.engine, 'phone')}) LIKE ${p4})`
-        );
-      }
-
       const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-      const countRows = await db.query(`SELECT COUNT(*) as cnt FROM ${tbl} ${whereSql}`, params);
-      const total = Number(countRows[0]?.cnt || 0);
-      const offset = (page - 1) * limit;
-      const limitPh = pushParam(limit);
-      const offsetPh = pushParam(offset);
-      const rows = await db.query(
-        `SELECT * FROM ${tbl} ${whereSql} ORDER BY ${qId(db.engine, 'created_at')} DESC LIMIT ${limitPh} OFFSET ${offsetPh}`,
-        params
-      );
+      let items: any[];
+      let total: number;
+      if (search) {
+        const needle = search.toLowerCase();
+        const allRows = await db.query(
+          `SELECT * FROM ${tbl} ${whereSql} ORDER BY ${qId(db.engine, 'created_at')} DESC`,
+          params
+        );
+        const matched = allRows
+          .map((r) => mapClientRow(r))
+          .filter((c) => {
+            const fields = [c.firstName, c.lastName, c.company, c.phone, c.email, c.address, c.postalCode, c.city, c.siret];
+            return fields.some((f) => typeof f === 'string' && f.toLowerCase().includes(needle));
+          });
+        total = matched.length;
+        const offset = (page - 1) * limit;
+        items = matched.slice(offset, offset + limit).map((c) => redactClientForActor(actor, c));
+      } else {
+        const countRows = await db.query(`SELECT COUNT(*) as cnt FROM ${tbl} ${whereSql}`, params);
+        total = Number(countRows[0]?.cnt || 0);
+        const offset = (page - 1) * limit;
+        const limitPh = pushParam(limit);
+        const offsetPh = pushParam(offset);
+        const rows = await db.query(
+          `SELECT * FROM ${tbl} ${whereSql} ORDER BY ${qId(db.engine, 'created_at')} DESC LIMIT ${limitPh} OFFSET ${offsetPh}`,
+          params
+        );
+        items = rows.map((r) => redactClientForActor(actor, mapClientRow(r)));
+      }
 
       const payload = {
         success: true,
-        items: rows.map((r) => redactClientForActor(actor, mapClientRow(r))),
+        items,
         total,
         page,
         limit,

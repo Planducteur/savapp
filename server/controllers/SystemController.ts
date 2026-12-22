@@ -26,7 +26,7 @@ import { logger, LogChannel, LogLevel } from '../classes/Logger';
 import { buildAndSaveIntegrityBaseline, runIntegrityCheck } from '../classes/IntegrityChecker';
 import { isPathWritable, readFilesystemModules } from '../classes/ZipUtils';
 import { validatePrefix } from '../config/constants';
-import { currentDbConfig, DbAdapter, openConnection, qId, requireAuthIfDbUsersExistOptional, requireDbAuthIfUsersExist, requireRole } from '../classes/DatabaseManager';
+import { currentDbConfig, DbAdapter, openConnection, qId, reencryptConnectedDatabase, requireAuthIfDbUsersExistOptional, requireDbAuthIfUsersExist, requireRole } from '../classes/DatabaseManager';
 import {
   extractClientIp,
   getSecurityPostureSummary,
@@ -373,12 +373,17 @@ export function registerSystemRoutes(app: Express) {
 
       const revokeImmediately = Boolean(body.revokeImmediately);
       const result = rotateApplicationSecrets(targets, { revokeImmediately });
+      const reencryption = result.rotated.includes('db_kek') ? await reencryptConnectedDatabase() : null;
+      const reencryptSummary = reencryption
+        ? ` Rechiffrement automatique : ${reencryption.clientsUpdated} client(s), ${reencryption.ticketsUpdated} ticket(s), ${reencryption.usersUpdated} utilisateur(s), ${reencryption.configUpdated} config(s)` +
+          (reencryption.failedFields > 0 ? ` (${reencryption.failedFields} champ(s) verrouillé(s) par une ancienne clé introuvable).` : '.')
+        : '';
       logger.security(
         revokeImmediately ? 'SECURITY' : 'WARN',
         revokeImmediately ? 'SECRETS_REVOKED_AND_ROTATED' : 'SECRETS_ROTATED',
         revokeImmediately
-          ? `Révocation immédiate et rotation des secrets effectuées (${result.rotated.join(', ')})`
-          : `Rotation à chaud des secrets effectuée (${result.rotated.join(', ')})`,
+          ? `Révocation immédiate et rotation des secrets effectuées (${result.rotated.join(', ')})${reencryptSummary}`
+          : `Rotation à chaud des secrets effectuée (${result.rotated.join(', ')})${reencryptSummary}`,
         {
           actorId: (req as any).sessionUser?.sub,
           actorRole: (req as any).sessionUser?.role,
@@ -391,10 +396,11 @@ export function registerSystemRoutes(app: Express) {
         success: true,
         rotated: result.rotated,
         revokedPreviousKeys: result.revokedPreviousKeys,
+        reencryption,
         security: await buildLiveSecurityPayload(),
         message: revokeImmediately
-          ? `Révocation immédiate et rotation effectuées sur : ${result.rotated.join(', ')}.`
-          : `Rotation effectuée sur : ${result.rotated.join(', ')} (anciennes clés conservées en grâce pour zéro coupure).`,
+          ? `Révocation immédiate et rotation effectuées sur : ${result.rotated.join(', ')}.${reencryptSummary}`
+          : `Rotation effectuée sur : ${result.rotated.join(', ')} (anciennes clés conservées en grâce pour zéro coupure).${reencryptSummary}`,
       });
     }
   );
