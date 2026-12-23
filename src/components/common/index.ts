@@ -9,3 +9,10 @@ export { BarcodeSvg } from './BarcodeSvg';
 export { OperationalAlertsButton } from './OperationalAlertsButton';
 export { ThermalReceiptModal } from './ThermalReceiptModal';
 export { WebAuthnModal } from './WebAuthnModal';
+export {
+  PageHeader,
+  PAGE_NAV_LABELS,
+  GLOBAL_PAGE_HEADER_HOOK,
+  getPageHeaderHookName,
+} from './PageHeader';
+export type { PageHeaderProps } from './PageHeader';

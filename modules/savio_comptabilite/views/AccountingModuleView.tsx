@@ -23,6 +23,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import { AccountingIntegrityReport, ExpensePaymentMethod } from '@/src/types';
 import {
   computeAccountingPeriodDataset,
@@ -247,17 +248,17 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
   return (
     <div className="space-y-5">
       {/* En-tête compact + Barre de filtre période */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Comptabilité & Dossier Expert-Comptable</h1>
-        </div>
-        {exportNotice && (
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{exportNotice}</span>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        tab="comptabilite"
+        actions={
+          exportNotice ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{exportNotice}</span>
+            </div>
+          ) : undefined
+        }
+      />
 
       {/* 1. Barre de sélection de période */}
       <div className="bg-white rounded-xl border border-slate-200 p-4">
@@ -364,7 +365,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
 
         <div className="bg-white rounded-xl border border-slate-200 p-5">
           <div className="text-xs font-medium text-slate-500">Total TTC encaissé</div>
-          <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1.5">
+          <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
             {formatEuro(dataset.totalTTCEncaisse)}
           </div>
           <div className="text-[11px] text-slate-500 mt-1.5">Factures + ventes comptoir</div>
@@ -445,9 +446,9 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
               <span
                 className={`font-semibold ${
                   integrityReport.overallStatus === 'valid'
-                    ? 'text-emerald-700'
+                    ? 'text-slate-900'
                     : integrityReport.overallStatus === 'warning'
-                    ? 'text-amber-700'
+                    ? 'text-slate-900'
                     : 'text-rose-700'
                 }`}
               >
@@ -465,9 +466,9 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
                   className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/60 flex items-start gap-2.5 text-xs"
                 >
                   {chk.status === 'ok' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   ) : chk.status === 'warning' ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   ) : (
                     <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   )}
@@ -583,7 +584,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
             </div>
             <div className="flex justify-between py-2">
               <span className="text-slate-600">TVA déductible sur biens & services (Ligne 20)</span>
-              <span className="font-mono tabular-nums font-medium text-emerald-700">
+              <span className="font-mono tabular-nums font-medium text-slate-900">
                 -{formatEuro(dataset.tvaDeductible)}
               </span>
             </div>
@@ -593,7 +594,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
               </span>
               <span
                 className={`font-mono tabular-nums ${
-                  dataset.tvaNetAPayer >= 0 ? 'text-slate-900' : 'text-emerald-700'
+                  dataset.tvaNetAPayer >= 0 ? 'text-slate-900' : 'text-slate-900'
                 }`}
               >
                 {formatEuro(Math.abs(dataset.tvaNetAPayer))}
@@ -618,9 +619,9 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
               >
                 <div className="flex items-start gap-2">
                   {item.ok ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                   )}
                   <div>
                     <div className="font-medium text-slate-800">{item.label}</div>
@@ -763,7 +764,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-900 text-white text-xs font-semibold transition-colors"
               >
                 Enregistrer
               </button>
@@ -1006,7 +1007,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
           <span className="text-sm font-bold text-slate-900">Résultat de la période</span>
           <span
             className={`text-base font-bold font-mono tabular-nums ${
-              dataset.resultatHT >= 0 ? 'text-emerald-700' : 'text-rose-700'
+              dataset.resultatHT >= 0 ? 'text-slate-900' : 'text-rose-700'
             }`}
           >
             {formatEuro(dataset.resultatHT)}
@@ -1081,10 +1082,10 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
                         <span
                           className={`text-[11px] font-semibold ${
                             inv.paymentStatus === 'paid'
-                              ? 'text-emerald-700'
+                              ? 'text-slate-900'
                               : inv.paymentStatus === 'cancelled'
                               ? 'text-rose-700'
-                              : 'text-amber-700'
+                              : 'text-slate-900'
                           }`}
                         >
                           {inv.paymentStatus === 'paid'

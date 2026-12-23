@@ -2621,10 +2621,10 @@ export async function reencryptAllDatabaseSecrets(
     console.warn('[SAV.IO] Re-encryption skipped for users:', err);
   }
 
-  // 4. Config: encrypted secrets & embedded encrypted API keys (e.g. SAV_TIIME_CONFIG)
+  // 4. Configuration: encrypted secrets & embedded encrypted API keys (e.g. SAV_TIIME_CONFIG_JSON)
   try {
     const configRows = await db.query(
-      `SELECT ${qId(db.engine, 'name')}, ${qId(db.engine, 'value')} FROM ${q('config')}`
+      `SELECT ${qId(db.engine, 'name')}, ${qId(db.engine, 'value')} FROM ${q('configuration')}`
     );
     for (const row of configRows) {
       const rawVal = row.value === null || row.value === undefined ? '' : String(row.value);
@@ -2638,7 +2638,7 @@ export async function reencryptAllDatabaseSecrets(
           rowChanged = true;
         }
         if (res.failed) stats.failedFields++;
-      } else if (row.name === 'SAV_TIIME_CONFIG') {
+      } else if (row.name === 'SAV_TIIME_CONFIG_JSON' || row.name === 'SAV_TIIME_CONFIG') {
         const parsed = safeJsonParse<Record<string, any> | null>(rawVal, null);
         if (parsed && typeof parsed === 'object' && typeof parsed.apiKey === 'string' && parsed.apiKey) {
           const res = reencryptDbField(parsed.apiKey, { encryptPlaintext: true });
@@ -2652,15 +2652,15 @@ export async function reencryptAllDatabaseSecrets(
       }
       if (rowChanged) {
         if (isPg) {
-          await db.query(`UPDATE "${p}config" SET "value" = $1 WHERE "name" = $2`, [nextVal, row.name]);
+          await db.query(`UPDATE "${p}configuration" SET "value" = $1 WHERE "name" = $2`, [nextVal, row.name]);
         } else {
-          await db.query(`UPDATE \`${p}config\` SET \`value\` = ? WHERE \`name\` = ?`, [nextVal, row.name]);
+          await db.query(`UPDATE \`${p}configuration\` SET \`value\` = ? WHERE \`name\` = ?`, [nextVal, row.name]);
         }
         stats.configUpdated++;
       }
     }
   } catch (err) {
-    console.warn('[SAV.IO] Re-encryption skipped for config:', err);
+    console.warn('[SAV.IO] Re-encryption skipped for configuration:', err);
   }
 
   const totalUpdated = stats.clientsUpdated + stats.ticketsUpdated + stats.usersUpdated + stats.configUpdated;

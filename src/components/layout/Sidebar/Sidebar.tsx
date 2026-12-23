@@ -6,6 +6,7 @@
 import React from 'react';
 import { User } from '@/src/types';
 import { api } from '@/src/services/api';
+import { PAGE_NAV_LABELS } from '@/src/components/common/PageHeader';
 import { motion } from 'motion/react';
 import {
   Wrench,
@@ -91,6 +92,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         m.technicalName === 'savio_comptabilite' ||
         m.hooks.includes('displayComptabiliteModule'))
   );
+  const isInterventionsModuleActive = allModules.some(
+    (m) =>
+      m.enabled &&
+      (m.id === 'mod_interventions' ||
+        m.technicalName === 'savio_interventions' ||
+        m.hooks.includes('displayInterventionsModule'))
+  );
 
   // Collapsible section states persisted in localStorage
   const [isOperationsOpen, setIsOperationsOpen] = React.useState(() => {
@@ -133,22 +141,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }> = [
     {
       id: 'dashboard',
-      label: 'Revenus',
+      label: PAGE_NAV_LABELS.dashboard,
       icon: LayoutDashboard,
     },
     {
       id: 'tickets',
-      label: 'Atelier & SAV',
+      label: PAGE_NAV_LABELS.tickets,
       icon: Wrench,
     },
     {
       id: 'inventory',
-      label: 'Double Stock',
+      label: PAGE_NAV_LABELS.inventory,
       icon: Package,
     },
     {
       id: 'pos',
-      label: 'Caisse Boutique',
+      label: PAGE_NAV_LABELS.pos,
       icon: ShoppingCart,
     },
   ];
@@ -161,37 +169,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }> = [
     {
       id: 'invoices',
-      label: 'Factures',
+      label: PAGE_NAV_LABELS.invoices,
       icon: FileText,
     },
     {
       id: 'devis',
-      label: 'Devis',
+      label: PAGE_NAV_LABELS.devis,
       icon: FileSignature,
     },
     {
       id: 'credit_notes',
-      label: 'Avoirs & Bons',
+      label: PAGE_NAV_LABELS.credit_notes,
       icon: CreditCard,
     },
     {
       id: 'agenda',
-      label: 'Agenda & Planning',
+      label: PAGE_NAV_LABELS.agenda,
       icon: Calendar,
     },
-    {
-      id: 'interventions',
-      label: 'Interventions Extérieures',
-      icon: Truck,
-    },
+    ...(isInterventionsModuleActive
+      ? [
+          {
+            id: 'interventions' as DashboardTab,
+            label: PAGE_NAV_LABELS.interventions,
+            icon: Truck,
+          },
+        ]
+      : []),
     {
       id: 'warranties',
-      label: 'SAV & Garanties',
+      label: PAGE_NAV_LABELS.warranties,
       icon: ShieldCheck,
     },
     {
       id: 'police_register',
-      label: 'Rachat (Livre Police)',
+      label: PAGE_NAV_LABELS.police_register,
       icon: Scale,
     },
   ];
@@ -205,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }> = [
     {
       id: 'clients',
-      label: 'Clients',
+      label: PAGE_NAV_LABELS.clients,
       icon: Users,
       adminOnly: true,
     },
@@ -213,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? [
           {
             id: 'comptabilite' as DashboardTab,
-            label: 'Comptabilité',
+            label: PAGE_NAV_LABELS.comptabilite,
             icon: Calculator,
           },
         ]
@@ -222,37 +234,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? [
           {
             id: 'accounting' as DashboardTab,
-            label: 'Synchronisation',
+            label: PAGE_NAV_LABELS.accounting,
             icon: FileSpreadsheet,
           },
         ]
       : []),
     {
       id: 'settings_system',
-      label: 'Paramètres Système',
+      label: PAGE_NAV_LABELS.settings_system,
       icon: Settings,
       adminOnly: true,
     },
     {
       id: 'settings_users',
-      label: 'Paramètres Utilisateurs',
+      label: PAGE_NAV_LABELS.settings_users,
       icon: Users,
     },
     {
       id: 'database',
-      label: 'Base de Données',
+      label: PAGE_NAV_LABELS.database,
       icon: Database,
       adminOnly: true,
     },
     {
       id: 'modules',
-      label: 'Modules',
+      label: PAGE_NAV_LABELS.modules,
       icon: Blocks,
       adminOnly: true,
     },
     {
       id: 'updates',
-      label: 'Mises à jour & Sécurité',
+      label: PAGE_NAV_LABELS.updates,
       icon: Sparkles,
       adminOnly: true,
     },
@@ -348,7 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="text-xs truncate font-medium">{item.label}</span>
           {pendingTicketsCount > 0 && (
             <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
-              isActive ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-700 border border-blue-200'
+              isActive ? 'bg-white/20 text-white' : 'bg-slate-50 text-slate-900 border border-slate-200'
             }`}>
               {pendingTicketsCount}
             </span>
@@ -377,7 +389,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Mobile Header in Drawer with Close button */}
         <div className="flex lg:hidden items-center justify-between p-3.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0">
               {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
             </div>
             <span className="font-bold text-xs text-slate-800 truncate max-w-[170px]">

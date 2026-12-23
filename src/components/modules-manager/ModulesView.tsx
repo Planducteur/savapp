@@ -11,10 +11,10 @@ import { SyncStorePanel } from './SyncStorePanel';
 import {
   FORGE_EASE,
   ForgeModalShell,
-  ForgeTextShimmer,
   ForgeSegmentedTabs,
   ForgeSpotlightCard,
 } from '@/src/components/ui';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   Sliders,
   Puzzle,
@@ -39,6 +39,7 @@ import {
 interface ModulesViewProps {
   onModulesUpdated: () => void;
   onOpenComptabilite?: () => void;
+  onOpenInterventions?: () => void;
 }
 
 const CONFIG_KEY_LABELS: Record<string, string> = {
@@ -53,6 +54,10 @@ const CONFIG_KEY_LABELS: Record<string, string> = {
   defaultChargeTva: 'Taux TVA par défaut sur charges (%)',
   includePosInSalesJournal: 'Inclure les ventes comptoir dans le journal',
   autoVerifyIntegrityOnZip: 'Contrôle intégrité auto sur export ZIP',
+  defaultSlot: 'Créneau horaire par défaut',
+  baseLaborFeeTTC: 'Forfait main-d’œuvre de base (€ TTC)',
+  defaultIntakeFeeTTC: 'Frais prise en charge transfert SAV (€ TTC)',
+  autoCalculateDistance: 'Calcul automatique de la distance routière',
   paperWidth: 'Largeur papier thermique',
   density: 'Densité impression',
   autoCut: 'Coupe automatique',
@@ -73,7 +78,7 @@ const CONFIG_KEY_LABELS: Record<string, string> = {
   notifyOnInvoice: 'Notifier lors de la facturation',
 };
 
-export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOpenComptabilite }) => {
+export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOpenComptabilite, onOpenInterventions }) => {
   const [modules, setModules] = useState<SAVModule[]>(api.getModules());
   const [hookLogs, setHookLogs] = useState<HookExecutionLog[]>(api.getHookLogs());
   const [activeTab, setActiveTab] = useState<'installed' | 'store' | 'updates' | 'hooks'>('installed');
@@ -223,17 +228,17 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
   const getModuleIcon = (category: SAVModule['category']) => {
     switch (category) {
       case 'accounting':
-        return <ShieldCheck className="w-5 h-5 text-emerald-600" />;
+        return <ShieldCheck className="w-5 h-5 text-slate-700" />;
       case 'hardware':
-        return <Printer className="w-5 h-5 text-blue-600" />;
+        return <Printer className="w-5 h-5 text-slate-700" />;
       case 'compliance':
-        return <Sparkles className="w-5 h-5 text-purple-600" />;
+        return <Sparkles className="w-5 h-5 text-slate-700" />;
       case 'security':
-        return <KeyRound className="w-5 h-5 text-amber-600" />;
+        return <KeyRound className="w-5 h-5 text-slate-700" />;
       case 'notification':
-        return <MessageSquare className="w-5 h-5 text-sky-600" />;
+        return <MessageSquare className="w-5 h-5 text-slate-700" />;
       default:
-        return <Puzzle className="w-5 h-5 text-indigo-600" />;
+        return <Puzzle className="w-5 h-5 text-slate-700" />;
     }
   };
 
@@ -242,59 +247,54 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold tracking-tight">
-              <ForgeTextShimmer>Gestionnaire de modules</ForgeTextShimmer>
-            </h1>
-          </div>
-        </div>
+      <PageHeader
+        tab="modules"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setZipFeedback(null);
+                setSelectedZipFile(null);
+                setZipInspection(null);
+                setShowZipModal(true);
+              }}
+              className="btn-primary"
+            >
+              <PackagePlus className="w-4 h-4" />
+              <span>Installer un module (.zip)</span>
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setZipFeedback(null);
-              setSelectedZipFile(null);
-              setZipInspection(null);
-              setShowZipModal(true);
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-          >
-            <PackagePlus className="w-4 h-4" />
-            <span>Installer un module (.zip)</span>
-          </button>
-
-          {/* Tab switcher */}
-          <ForgeSegmentedTabs
-            layoutId="modules-view-tabs"
-            value={activeTab === 'updates' ? 'store' : activeTab}
-            onChange={(next) => {
-              if (next === 'hooks') refreshHookLogs();
-              setActiveTab(next);
-            }}
-            options={[
-              { value: 'installed', label: `Modules (${modules.length})` },
-              { value: 'store', label: 'Boutique & Recherche' },
-              { value: 'hooks', label: `Hooks (${allHooks.length})` },
-            ]}
-          />
-        </div>
-      </div>
+            {/* Tab switcher */}
+            <ForgeSegmentedTabs
+              layoutId="modules-view-tabs"
+              value={activeTab === 'updates' ? 'store' : activeTab}
+              onChange={(next) => {
+                if (next === 'hooks') refreshHookLogs();
+                setActiveTab(next);
+              }}
+              options={[
+                { value: 'installed', label: `Modules (${modules.length})` },
+                { value: 'store', label: 'Boutique & Recherche' },
+                { value: 'hooks', label: `Hooks (${allHooks.length})` },
+              ]}
+            />
+          </>
+        }
+      />
 
       {/* Feedback Banner */}
       {bannerMessage && (
         <div
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
             bannerMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-slate-50 border-slate-200 text-slate-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
           }`}
         >
           <div className="flex items-center gap-2">
             {bannerMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
             ) : (
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             )}
@@ -351,7 +351,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                           v{mod.version}
                         </span>
                         {isZipModule ? (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
                             ZIP Installé
                           </span>
                         ) : mod.isCore ? (
@@ -359,7 +359,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                             Core
                           </span>
                         ) : (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
                             Module
                           </span>
                         )}
@@ -413,7 +413,22 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                         <button
                           type="button"
                           onClick={onOpenComptabilite}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-900 hover:text-slate-900"
+                        >
+                          <PackagePlus className="w-3 h-3" />
+                          <span>Ouvrir</span>
+                        </button>
+                      )}
+
+                    {mod.enabled &&
+                      onOpenInterventions &&
+                      (mod.id === 'mod_interventions' ||
+                        mod.technicalName === 'savio_interventions' ||
+                        mod.hooks.includes('displayInterventionsModule')) && (
+                        <button
+                          type="button"
+                          onClick={onOpenInterventions}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-900 hover:text-slate-900"
                         >
                           <PackagePlus className="w-3 h-3" />
                           <span>Ouvrir</span>
@@ -423,7 +438,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     <button
                       type="button"
                       onClick={() => openConfigModal(mod)}
-                      className="flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-800"
+                      className="flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-slate-900"
                     >
                       <Sliders className="w-3 h-3" />
                       <span>Configurer</span>
@@ -517,7 +532,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-blue-600" />
+                <Activity className="w-4 h-4 text-slate-700" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
                     Journal d'Exécution des Hooks (Hook::exec)
@@ -554,7 +569,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                   >
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-blue-700">{log.hookName}</span>
+                        <span className="font-mono font-bold text-slate-900">{log.hookName}</span>
                         <span className="text-slate-400">→</span>
                         <span className="font-semibold text-slate-900">{log.moduleName}</span>
                       </div>
@@ -577,7 +592,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                   <FolderArchive className="w-4 h-4" />
                 </div>
                 <div>
@@ -629,11 +644,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                 onClick={() => zipInputRef.current?.click()}
                 className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
                   isDragging
-                    ? 'border-blue-500 bg-blue-50'
+                    ? 'border-slate-900 bg-slate-50'
                     : 'border-slate-300 bg-slate-50 hover:bg-slate-100/70'
                 }`}
               >
-                <Upload className="w-7 h-7 text-blue-600 mx-auto mb-2" />
+                <Upload className="w-7 h-7 text-slate-700 mx-auto mb-2" />
                 <div className="font-semibold text-slate-800">
                   {selectedZipFile
                     ? selectedZipFile.name
@@ -654,7 +669,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900 text-sm">{zipInspection.name}</span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-900">
                       v{zipInspection.version}
                     </span>
                   </div>
@@ -683,25 +698,25 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                 <div
                   className={`p-3 rounded-xl border space-y-1 ${
                     zipFeedback.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      ? 'bg-slate-50 border-slate-200 text-slate-900'
                       : 'bg-rose-50 border-rose-200 text-rose-900'
                   }`}
                 >
                   <div className="font-semibold flex items-center gap-1.5">
                     {zipFeedback.type === 'success' ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
                     ) : (
                       <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     )}
                     <span>{zipFeedback.message}</span>
                   </div>
                   {zipFeedback.unpackDir && (
-                    <div className="text-[11px] font-mono text-emerald-700 pl-5">
+                    <div className="text-[11px] font-mono text-slate-900 pl-5">
                       Sas de décompression : {zipFeedback.unpackDir}/
                     </div>
                   )}
                   {zipFeedback.files && zipFeedback.files.length > 0 && (
-                    <div className="text-[11px] font-mono text-emerald-800 pl-5">
+                    <div className="text-[11px] font-mono text-slate-900 pl-5">
                       Fichiers extraits : {zipFeedback.files.join(', ')}
                     </div>
                   )}
@@ -712,7 +727,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                 <button
                   type="button"
                   onClick={handleDownloadSampleZip}
-                  className="text-blue-600 hover:text-blue-800 font-medium underline"
+                  className="text-slate-700 hover:text-slate-900 font-medium underline"
                 >
                   Télécharger un module exemple .zip
                 </button>
@@ -729,7 +744,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     type="button"
                     disabled={!selectedZipFile || !zipInspection || zipInstalling}
                     onClick={handleInstallZip}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg font-semibold flex items-center gap-1.5"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>{zipInstalling ? 'Installation...' : 'Installer le module'}</span>

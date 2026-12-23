@@ -398,7 +398,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
               onClick={() => setStockTypeTab('boutique')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                 stockTypeTab === 'boutique'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  ? 'bg-slate-900 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -410,7 +410,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
               onClick={() => setStockTypeTab('atelier')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                 stockTypeTab === 'atelier'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  ? 'bg-slate-900 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -426,7 +426,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
           {/* Header Banner */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
                 <Layers className="w-5 h-5" />
               </div>
               <div>
@@ -440,10 +440,10 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                     {totals.categoriesCount} catégories
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-900">
                     {totals.brandsCount} marques liées
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-900">
                     {totals.modelsCount} modèles
                   </span>
                 </div>
@@ -452,12 +452,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
 
             <div className="flex items-center gap-2 self-start md:self-center shrink-0">
               {confirmReset ? (
-                <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg text-xs">
-                  <span className="text-amber-900 font-medium">Réinitialiser tout ?</span>
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg text-xs">
+                  <span className="text-slate-900 font-medium">Réinitialiser tout ?</span>
                   <button
                     type="button"
                     onClick={handleResetDefaults}
-                    className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded font-semibold"
+                    className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded font-semibold"
                   >
                     Oui
                   </button>
@@ -504,12 +504,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   placeholder="Nouvelle catégorie (ex: Drone)..."
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 outline-none"
+                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!newCategoryName.trim()}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ajouter</span>
@@ -531,7 +531,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                       <div
                         key={cat.name}
                         className={`px-3 py-2.5 flex items-center justify-between gap-2 transition-colors ${
-                          isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                          isSelected ? 'bg-slate-50/90' : 'hover:bg-slate-50'
                         }`}
                       >
                         {isEditing ? (
@@ -549,12 +549,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 }
                               }}
                               autoFocus
-                              className="flex-1 text-xs p-1.5 rounded border border-blue-400 bg-white outline-none"
+                              className="flex-1 text-xs p-1.5 rounded border border-slate-400 bg-white outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveCategoryRename(cat.name)}
-                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              className="p-1.5 bg-slate-900 text-white rounded hover:bg-slate-800"
                               title="Valider"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -582,7 +582,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                             >
                               <span
                                 className={`text-xs truncate ${
-                                  isSelected ? 'font-bold text-blue-800' : 'font-medium text-slate-800'
+                                  isSelected ? 'font-bold text-slate-900' : 'font-medium text-slate-800'
                                 }`}
                               >
                                 {cat.name}
@@ -590,7 +590,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
-                                    ? 'bg-blue-100 text-blue-800'
+                                    ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
                                 }`}
                               >
@@ -624,7 +624,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                       setEditingCat(cat.name);
                                       setEditingCatValue(cat.name);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
                                     title="Renommer"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
@@ -639,7 +639,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   </button>
                                   <ChevronRight
                                     className={`w-3.5 h-3.5 ${
-                                      isSelected ? 'text-blue-600' : 'text-slate-300'
+                                      isSelected ? 'text-slate-700' : 'text-slate-300'
                                     }`}
                                   />
                                 </>
@@ -658,7 +658,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Tag className="w-4 h-4 text-blue-600 shrink-0" />
+                  <Tag className="w-4 h-4 text-slate-700 shrink-0" />
                   <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide truncate">
                     2. Marques {activeCategoryNode ? `(${activeCategoryNode.name})` : ''}
                   </h4>
@@ -679,12 +679,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   }
                   value={newBrandName}
                   onChange={(e) => setNewBrandName(e.target.value)}
-                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 outline-none disabled:bg-slate-50"
+                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none disabled:bg-slate-50"
                 />
                 <button
                   type="submit"
                   disabled={!activeCategoryNode || !newBrandName.trim()}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ajouter</span>
@@ -710,7 +710,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                       <div
                         key={br.name}
                         className={`px-3 py-2.5 flex items-center justify-between gap-2 transition-colors ${
-                          isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                          isSelected ? 'bg-slate-50/90' : 'hover:bg-slate-50'
                         }`}
                       >
                         {isEditing ? (
@@ -728,12 +728,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 }
                               }}
                               autoFocus
-                              className="flex-1 text-xs p-1.5 rounded border border-blue-400 bg-white outline-none"
+                              className="flex-1 text-xs p-1.5 rounded border border-slate-400 bg-white outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveBrandRename(br.name)}
-                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              className="p-1.5 bg-slate-900 text-white rounded hover:bg-slate-800"
                               title="Valider"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -759,7 +759,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                             >
                               <span
                                 className={`text-xs truncate ${
-                                  isSelected ? 'font-bold text-blue-800' : 'font-medium text-slate-800'
+                                  isSelected ? 'font-bold text-slate-900' : 'font-medium text-slate-800'
                                 }`}
                               >
                                 {br.name}
@@ -767,7 +767,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
-                                    ? 'bg-blue-100 text-blue-800'
+                                    ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
                                 }`}
                               >
@@ -801,7 +801,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                       setEditingBrand(br.name);
                                       setEditingBrandValue(br.name);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
                                     title="Renommer"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
@@ -816,7 +816,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   </button>
                                   <ChevronRight
                                     className={`w-3.5 h-3.5 ${
-                                      isSelected ? 'text-blue-600' : 'text-slate-300'
+                                      isSelected ? 'text-slate-700' : 'text-slate-300'
                                     }`}
                                   />
                                 </>
@@ -835,7 +835,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <Smartphone className="w-4 h-4 text-slate-700 shrink-0" />
                   <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide truncate">
                     3. Modèles {activeBrandNode ? `(${activeBrandNode.name})` : ''}
                   </h4>
@@ -856,12 +856,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   }
                   value={newModelName}
                   onChange={(e) => setNewModelName(e.target.value)}
-                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 outline-none disabled:bg-slate-50"
+                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none disabled:bg-slate-50"
                 />
                 <button
                   type="submit"
                   disabled={!activeBrandNode || !newModelName.trim()}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ajouter</span>
@@ -900,12 +900,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 }
                               }}
                               autoFocus
-                              className="flex-1 text-xs p-1.5 rounded border border-blue-400 bg-white outline-none"
+                              className="flex-1 text-xs p-1.5 rounded border border-slate-400 bg-white outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveModelRename(mod)}
-                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              className="p-1.5 bg-slate-900 text-white rounded hover:bg-slate-800"
                               title="Valider"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -931,7 +931,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   setEditingModel(mod);
                                   setEditingModelValue(mod);
                                 }}
-                                className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                                className="p-1 text-slate-400 hover:text-slate-700 rounded"
                                 title="Renommer"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
@@ -963,8 +963,8 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
               <div
                 className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
                   stockTypeTab === 'boutique'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-                    : 'bg-indigo-50 border-indigo-200 text-indigo-600'
+                    ? 'bg-slate-50 border-slate-200 text-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
                 }`}
               >
                 {stockTypeTab === 'boutique' ? (
@@ -988,7 +988,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                     {stockTotals.categoriesCount} catégories
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-900">
                     {stockTotals.subCategoriesCount} sous-catégories
                   </span>
                 </div>
@@ -1022,12 +1022,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   }
                   value={newStockCategoryName}
                   onChange={(e) => setNewStockCategoryName(e.target.value)}
-                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none"
+                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!newStockCategoryName.trim()}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ajouter</span>
@@ -1049,7 +1049,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                       <div
                         key={cat.name}
                         className={`px-3 py-2.5 flex items-center justify-between gap-2 transition-colors ${
-                          isSelected ? 'bg-emerald-50/80' : 'hover:bg-slate-50'
+                          isSelected ? 'bg-slate-50/80' : 'hover:bg-slate-50'
                         }`}
                       >
                         {isEditing ? (
@@ -1067,12 +1067,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 }
                               }}
                               autoFocus
-                              className="flex-1 text-xs p-1.5 rounded border border-emerald-400 bg-white outline-none"
+                              className="flex-1 text-xs p-1.5 rounded border border-slate-400 bg-white outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveStockCategoryRename(cat.name)}
-                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              className="p-1.5 bg-slate-900 text-white rounded hover:bg-slate-800"
                               title="Valider"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -1098,7 +1098,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                             >
                               <span
                                 className={`text-xs truncate ${
-                                  isSelected ? 'font-bold text-emerald-800' : 'font-medium text-slate-800'
+                                  isSelected ? 'font-bold text-slate-900' : 'font-medium text-slate-800'
                                 }`}
                               >
                                 {cat.name}
@@ -1106,7 +1106,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
-                                    ? 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
                                 }`}
                               >
@@ -1140,7 +1140,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                       setEditingStockCat(cat.name);
                                       setEditingStockCatValue(cat.name);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                                    className="p-1 text-slate-400 hover:text-slate-700 rounded"
                                     title="Renommer"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
@@ -1155,7 +1155,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   </button>
                                   <ChevronRight
                                     className={`w-3.5 h-3.5 ${
-                                      isSelected ? 'text-emerald-600' : 'text-slate-300'
+                                      isSelected ? 'text-slate-700' : 'text-slate-300'
                                     }`}
                                   />
                                 </>
@@ -1174,7 +1174,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <Layers className="w-4 h-4 text-slate-700 shrink-0" />
                   <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide truncate">
                     2. Sous-catégories {activeStockCategoryNode ? `(${activeStockCategoryNode.name})` : ''}
                   </h4>
@@ -1195,12 +1195,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                   }
                   value={newStockSubCategoryName}
                   onChange={(e) => setNewStockSubCategoryName(e.target.value)}
-                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none disabled:bg-slate-50"
+                  className="flex-1 text-xs p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 outline-none disabled:bg-slate-50"
                 />
                 <button
                   type="submit"
                   disabled={!activeStockCategoryNode || !newStockSubCategoryName.trim()}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ajouter</span>
@@ -1239,12 +1239,12 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 }
                               }}
                               autoFocus
-                              className="flex-1 text-xs p-1.5 rounded border border-emerald-400 bg-white outline-none"
+                              className="flex-1 text-xs p-1.5 rounded border border-slate-400 bg-white outline-none"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveStockSubCategoryRename(sub)}
-                              className="p-1.5 bg-emerald-600 text-white rounded hover:bg-emerald-700"
+                              className="p-1.5 bg-slate-900 text-white rounded hover:bg-slate-800"
                               title="Valider"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -1270,7 +1270,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   setEditingStockSub(sub);
                                   setEditingStockSubValue(sub);
                                 }}
-                                className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                                className="p-1 text-slate-400 hover:text-slate-700 rounded"
                                 title="Renommer"
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
@@ -1298,7 +1298,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
 
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white border border-slate-700 px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <Check className="w-4 h-4 text-slate-500 shrink-0" />
           <span>{toast}</span>
         </div>
       )}

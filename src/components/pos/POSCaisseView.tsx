@@ -17,6 +17,7 @@ import {
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 import { PrintDocumentButton } from '@/src/components/common/PrintDocument';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   ShoppingCart,
   Search,
@@ -838,16 +839,16 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         <div
           className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold transition-all ${
             toast.type === 'success'
-              ? 'bg-emerald-950 text-emerald-50 border-emerald-700'
+              ? 'bg-slate-900 text-slate-200 border-slate-900'
               : toast.type === 'error'
               ? 'bg-rose-950 text-rose-50 border-rose-700'
               : 'bg-slate-900 text-white border-slate-700'
           }`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
           )}
           <span>{toast.message}</span>
           <button
@@ -860,168 +861,167 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         </div>
       )}
 
-      {/* Top Register Bar & Actions (Adapted from Reference POS Layout) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Caisse Status + Live Drawer + Shop/Cashier */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2 pr-1">
-              <div className="p-2 rounded-lg bg-slate-900 text-white">
-                <Monitor className="w-4 h-4" />
-              </div>
-              <span className="text-base font-bold text-slate-900 tracking-tight">Caisse</span>
-            </div>
+      {/* Top Header */}
+      <PageHeader
+        tab="pos"
+        icon={
+          <div className="p-2 rounded-lg bg-slate-900 text-white">
+            <Monitor className="w-4 h-4" />
+          </div>
+        }
+      />
 
-            {zReport.status === 'open' ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Session ouverte
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                <Lock className="w-3 h-3" />
-                Session fermée
-              </span>
-            )}
+      {/* Register Status & Action Toolbar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {zReport.status === 'open' ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50/70 text-emerald-800 border border-emerald-200/70">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Session ouverte
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50/60 text-rose-800 border border-rose-200/70">
+              <Lock className="w-3 h-3 text-rose-500" />
+              Session fermée
+            </span>
+          )}
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600/10 text-emerald-800 border border-emerald-300 font-mono text-xs font-bold tabular-nums">
-              <Banknote className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Caisse : {zReport.cashClosingExpected.toFixed(2)} €</span>
-            </div>
-
-            <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 pl-2 border-l border-slate-200">
-              <span className="font-medium text-slate-700">{shopInfo.name || 'Boutique SAV'}</span>
-              <span>·</span>
-              <span>{currentUser.name}</span>
-            </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-50/70 text-sky-900 border border-sky-200/70 font-mono text-xs font-bold tabular-nums">
+            <Banknote className="w-3.5 h-3.5 text-sky-600" />
+            <span>Caisse : {zReport.cashClosingExpected.toFixed(2)} €</span>
           </div>
 
-          {/* Right Action Toolbar */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={zReport.status === 'closed'}
-              onClick={() => {
-                setMovementType('in');
-                setMovementAmount('');
-                setMovementReason('');
-                setShowMovementModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium disabled:opacity-40"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
-              <span>Mouvement</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={cart.length === 0 || zReport.status === 'closed'}
-              onClick={() => setShowHoldModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-amber-800 text-xs font-medium disabled:opacity-40"
-            >
-              <PauseCircle className="w-3.5 h-3.5" />
-              <span>Mettre en attente</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowHeldListModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium"
-            >
-              <Layers className="w-3.5 h-3.5 text-slate-500" />
-              <span>En attente</span>
-              {heldCarts.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold">
-                  {heldCarts.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              disabled={sessionSales.length === 0}
-              onClick={() => {
-                if (sessionSales.length === 1) {
-                  setReceiptSale(sessionSales[0]);
-                } else {
-                  setShowReprintModal(true);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium disabled:opacity-40"
-            >
-              <Printer className="w-3.5 h-3.5 text-slate-500" />
-              <span>Réimprimer</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={zReport.status === 'closed'}
-              onClick={() => {
-                setRefundSaleId(sessionSales[0]?.id || '');
-                setRefundAmountInput(sessionSales[0] ? String(sessionSales[0].totalTTC) : '');
-                setShowRefundModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-100/70 text-rose-700 text-xs font-medium disabled:opacity-40"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Rembourser</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={zReport.status === 'closed'}
-              onClick={() => {
-                setBankDepositAmount('');
-                setShowBankDepositModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50/70 hover:bg-teal-100/70 text-teal-800 text-xs font-medium disabled:opacity-40"
-            >
-              <Landmark className="w-3.5 h-3.5" />
-              <span>Dépôt banque</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowXReportModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50/70 hover:bg-sky-100/70 text-sky-800 text-xs font-medium"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>X-Report</span>
-            </button>
-
-            {zReport.status === 'open' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setActualCashInput(zReport.cashClosingExpected);
-                  setBankDepositAtCloseInput(0);
-                  setShowZReportModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-2xs"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Clôturer</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleOpenSession}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Ouvrir la caisse</span>
-              </button>
-            )}
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 pl-2 border-l border-slate-200">
+            <span className="font-medium text-slate-700">{shopInfo.name || 'Boutique SAV'}</span>
+            <span>·</span>
+            <span>{currentUser.name}</span>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={zReport.status === 'closed'}
+            onClick={() => {
+              setMovementType('in');
+              setMovementAmount('');
+              setMovementReason('');
+              setShowMovementModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-200/60 bg-teal-50/50 hover:bg-teal-100/60 text-teal-800 text-xs font-medium transition-colors disabled:opacity-40"
+          >
+            <ArrowUpDown className="w-3.5 h-3.5 text-teal-600" />
+            <span>Mouvement</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={cart.length === 0 || zReport.status === 'closed'}
+            onClick={() => setShowHoldModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200/60 bg-amber-50/50 hover:bg-amber-100/60 text-amber-800 text-xs font-medium transition-colors disabled:opacity-40"
+          >
+            <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+            <span>Mettre en attente</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHeldListModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200/60 bg-orange-50/50 hover:bg-orange-100/60 text-orange-800 text-xs font-medium transition-colors"
+          >
+            <Layers className="w-3.5 h-3.5 text-orange-600" />
+            <span>En attente</span>
+            {heldCarts.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-orange-500 text-white text-[10px] font-bold">
+                {heldCarts.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={sessionSales.length === 0}
+            onClick={() => {
+              if (sessionSales.length === 1) {
+                setReceiptSale(sessionSales[0]);
+              } else {
+                setShowReprintModal(true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-violet-200/60 bg-violet-50/50 hover:bg-violet-100/60 text-violet-800 text-xs font-medium transition-colors disabled:opacity-40"
+          >
+            <Printer className="w-3.5 h-3.5 text-violet-600" />
+            <span>Réimprimer</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={zReport.status === 'closed'}
+            onClick={() => {
+              setRefundSaleId(sessionSales[0]?.id || '');
+              setRefundAmountInput(sessionSales[0] ? String(sessionSales[0].totalTTC) : '');
+              setShowRefundModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200/60 bg-rose-50/50 hover:bg-rose-100/60 text-rose-700 text-xs font-medium transition-colors disabled:opacity-40"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
+            <span>Rembourser</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={zReport.status === 'closed'}
+            onClick={() => {
+              setBankDepositAmount('');
+              setShowBankDepositModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200/60 bg-blue-50/50 hover:bg-blue-100/60 text-blue-800 text-xs font-medium transition-colors disabled:opacity-40"
+          >
+            <Landmark className="w-3.5 h-3.5 text-blue-600" />
+            <span>Dépôt banque</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowXReportModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200/60 bg-indigo-50/50 hover:bg-indigo-100/60 text-indigo-800 text-xs font-medium transition-colors"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
+            <span>X-Report</span>
+          </button>
+
+          {zReport.status === 'open' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActualCashInput(zReport.cashClosingExpected);
+                setBankDepositAtCloseInput(0);
+                setShowZReportModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-200/70 bg-purple-50/60 hover:bg-purple-100/70 text-purple-800 text-xs font-semibold transition-colors shadow-2xs"
+            >
+              <Lock className="w-3.5 h-3.5 text-purple-600" />
+              <span>Clôturer</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleOpenSession}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200/70 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-800 text-xs font-semibold transition-colors shadow-2xs"
+            >
+              <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Ouvrir la caisse</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Closed Register Opening Prompt (Automatic Previous Closing Float Carryover) */}
       {zReport.status === 'closed' && (
-        <div className="bg-white rounded-xl border-2 border-amber-300 shadow-sm p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="bg-gradient-to-r from-rose-50/40 via-white to-emerald-50/40 rounded-xl border border-rose-200/70 shadow-2xs p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
-              <Lock className="w-3.5 h-3.5" />
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50/80 text-rose-800 border border-rose-200/70 text-xs font-semibold">
+              <Lock className="w-3.5 h-3.5 text-rose-500" />
               <span>
                 {zReport.closedAt
                   ? `Session clôturée le ${new Date(zReport.closedAt).toLocaleString('fr-FR')}`
@@ -1037,7 +1037,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               {zReport.closedAt ? (
                 <>
                   Le montant laissé en caisse lors de la clôture précédente (
-                  <span className="font-bold font-mono text-slate-900">
+                  <span className="font-bold font-mono text-sky-800">
                     {previousClosingFloat.toFixed(2)} €
                   </span>
                   ) est automatiquement repris comme fond initial pour la nouvelle session.
@@ -1048,9 +1048,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             </p>
           </div>
 
-          <div className="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <div className="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-3 bg-emerald-50/40 p-4 rounded-xl border border-emerald-200/60">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="block text-[11px] font-semibold text-emerald-900/80 mb-1">
                 Fond de caisse d'ouverture (€)
               </label>
               <input
@@ -1059,15 +1059,15 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 min="0"
                 value={openingFloatInput}
                 onChange={(e) => setOpeningFloatInput(Number(e.target.value))}
-                className="w-full sm:w-44 px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono font-bold text-sm text-slate-900"
+                className="w-full sm:w-44 px-3 py-2 rounded-lg border border-emerald-200/80 bg-white font-mono font-bold text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-200/60 focus:border-emerald-300"
               />
             </div>
             <button
               type="button"
               onClick={handleOpenSession}
-              className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs whitespace-nowrap"
+              className="px-5 py-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 font-semibold text-xs flex items-center justify-center gap-2 shadow-2xs transition-colors whitespace-nowrap"
             >
-              <Unlock className="w-4 h-4" />
+              <Unlock className="w-4 h-4 text-emerald-600" />
               <span>Ouvrir la caisse ({Number(openingFloatInput || 0).toFixed(2)} €)</span>
             </button>
           </div>
@@ -1127,7 +1127,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     onClick={() => setOnlyInStock((v) => !v)}
                     className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                       onlyInStock
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        ? 'bg-slate-50 text-slate-900 border-slate-300'
                         : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -1171,7 +1171,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                   tactileMode
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
+                    ? 'bg-slate-50 text-slate-900 border-slate-300'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -1318,7 +1318,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           <span
                             className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold shrink-0 ${
                               item.quantity <= 3
-                                ? 'bg-amber-100 text-amber-800'
+                                ? 'bg-slate-100 text-slate-900'
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
@@ -1366,7 +1366,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded">
+                          <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-1.5 py-0.5 rounded">
                             {srv.category}
                           </span>
                           {srv.brand && (
@@ -1443,7 +1443,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     <div className="flex items-center gap-1.5">
                       <span className="font-semibold text-slate-900 truncate">{line.name}</span>
                       {line.kind !== 'stock' && (
-                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700 shrink-0">
+                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 shrink-0">
                           {line.kind === 'service'
                             ? 'Service'
                             : line.kind === 'giftcard'
@@ -1495,7 +1495,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           {(discountAmount > 0 || appliedCreditNote || appliedVoucher) && (
             <div className="flex flex-wrap gap-1.5">
               {discountAmount > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-800 text-xs font-medium">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 text-xs font-medium">
                   <Percent className="w-3.5 h-3.5" />
                   <span>
                     Remise {discountPercent}% (-{discountAmount.toFixed(2)} €)
@@ -1503,14 +1503,14 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <button
                     type="button"
                     onClick={() => setDiscountPercent(0)}
-                    className="text-violet-600 hover:text-violet-950"
+                    className="text-slate-700 hover:text-slate-900"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </span>
               )}
               {appliedCreditNote && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 text-xs font-medium">
                   <FileText className="w-3.5 h-3.5" />
                   <span>
                     Avoir {appliedCreditNote.code} (-{creditNoteDiscount.toFixed(2)} €)
@@ -1518,14 +1518,14 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <button
                     type="button"
                     onClick={() => setAppliedCreditNote(null)}
-                    className="text-emerald-600 hover:text-emerald-950"
+                    className="text-slate-700 hover:text-slate-900"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </span>
               )}
               {appliedVoucher && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 text-xs font-medium">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 text-xs font-medium">
                   <Ticket className="w-3.5 h-3.5" />
                   <span>
                     Bon {appliedVoucher.code} (-{voucherDiscount.toFixed(2)} €)
@@ -1533,7 +1533,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <button
                     type="button"
                     onClick={() => setAppliedVoucher(null)}
-                    className="text-sky-600 hover:text-sky-950"
+                    className="text-slate-700 hover:text-slate-900"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1554,19 +1554,19 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <span>{totalTVA.toFixed(2)} €</span>
               </div>
               {discountAmount > 0 && (
-                <div className="flex justify-between text-violet-700 font-semibold">
+                <div className="flex justify-between text-slate-900 font-semibold">
                   <span>Réduction ({discountPercent}%) :</span>
                   <span>-{discountAmount.toFixed(2)} €</span>
                 </div>
               )}
               {creditNoteDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700 font-semibold">
+                <div className="flex justify-between text-slate-900 font-semibold">
                   <span>Avoir ({appliedCreditNote?.code}) :</span>
                   <span>-{creditNoteDiscount.toFixed(2)} €</span>
                 </div>
               )}
               {voucherDiscount > 0 && (
-                <div className="flex justify-between text-sky-700 font-semibold">
+                <div className="flex justify-between text-slate-900 font-semibold">
                   <span>Bon d'achat ({appliedVoucher?.code}) :</span>
                   <span>-{voucherDiscount.toFixed(2)} €</span>
                 </div>
@@ -1586,7 +1586,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     }
                     className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition-colors ${
                       activeAdjustmentPanel === 'avoir' || appliedCreditNote
-                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -1603,7 +1603,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     }
                     className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition-colors ${
                       activeAdjustmentPanel === 'bon_achat' || appliedVoucher
-                        ? 'bg-sky-600 text-white border-sky-600'
+                        ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -1620,7 +1620,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     }
                     className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition-colors ${
                       activeAdjustmentPanel === 'reduction' || discountPercent > 0
-                        ? 'bg-violet-600 text-white border-violet-600'
+                        ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -1630,7 +1630,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </div>
 
                 {activeAdjustmentPanel === 'avoir' && (
-                  <div className="p-2.5 bg-white rounded-lg border border-emerald-200 space-y-2">
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -1642,7 +1642,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       <button
                         type="button"
                         onClick={() => handleApplyCreditNote(creditNoteCodeInput)}
-                        className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
+                        className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0"
                       >
                         Appliquer
                       </button>
@@ -1654,13 +1654,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                             type="button"
                             key={cn.id}
                             onClick={() => handleApplyCreditNote(cn.id)}
-                            className="w-full px-2 py-1.5 rounded border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 flex items-center justify-between text-left text-[11px]"
+                            className="w-full px-2 py-1.5 rounded border border-slate-200 hover:border-slate-400 hover:bg-slate-50/50 flex items-center justify-between text-left text-[11px]"
                           >
                             <span className="truncate">
                               <strong className="font-mono">{cn.creditNumber}</strong> ·{' '}
                               {cn.clientName}
                             </span>
-                            <span className="font-mono font-bold text-emerald-700 shrink-0 ml-2">
+                            <span className="font-mono font-bold text-slate-900 shrink-0 ml-2">
                               {cn.remainingAmountTTC.toFixed(2)} €
                             </span>
                           </button>
@@ -1675,7 +1675,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 )}
 
                 {activeAdjustmentPanel === 'bon_achat' && (
-                  <div className="p-2.5 bg-white rounded-lg border border-sky-200 space-y-2">
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -1687,7 +1687,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       <button
                         type="button"
                         onClick={() => handleApplyVoucherCode(voucherCodeInput)}
-                        className="px-2.5 py-1.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shrink-0"
+                        className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0"
                       >
                         Appliquer
                       </button>
@@ -1699,13 +1699,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                             type="button"
                             key={v.id}
                             onClick={() => handleApplyVoucherCode(v.code)}
-                            className="w-full px-2 py-1.5 rounded border border-slate-200 hover:border-sky-400 hover:bg-sky-50/50 flex items-center justify-between text-left text-[11px]"
+                            className="w-full px-2 py-1.5 rounded border border-slate-200 hover:border-slate-400 hover:bg-slate-50/50 flex items-center justify-between text-left text-[11px]"
                           >
                             <span className="truncate">
                               <strong className="font-mono">{v.code}</strong> ·{' '}
                               {v.clientName || 'Client'}
                             </span>
-                            <span className="font-mono font-bold text-sky-700 shrink-0 ml-2">
+                            <span className="font-mono font-bold text-slate-900 shrink-0 ml-2">
                               {v.remainingAmount.toFixed(2)} €
                             </span>
                           </button>
@@ -1720,7 +1720,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 )}
 
                 {activeAdjustmentPanel === 'reduction' && (
-                  <div className="p-2.5 bg-white rounded-lg border border-violet-200 space-y-2">
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
                     <div className="grid grid-cols-5 gap-1">
                       {[5, 10, 15, 20, 0].map((pct) => (
                         <button
@@ -1729,8 +1729,8 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           onClick={() => handleApplyDiscountPercent(pct)}
                           className={`py-1 rounded border text-[11px] font-bold font-mono ${
                             discountPercent === pct
-                              ? 'bg-violet-600 text-white border-violet-600'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-violet-50'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-50'
                           }`}
                         >
                           {pct === 0 ? '0%' : `-${pct}%`}
@@ -1751,7 +1751,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       <button
                         type="button"
                         onClick={() => handleApplyDiscountPercent(Number(discountPercentInput))}
-                        className="px-2.5 py-1.5 rounded bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shrink-0"
+                        className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0"
                       >
                         Appliquer %
                       </button>
@@ -1765,18 +1765,18 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           {/* Bottom Client Selector Bar (Search + + + Comptoir) */}
           <div className="pt-2 border-t border-slate-100 space-y-2.5 relative">
             {selectedClient && (
-              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
-                <div className="flex items-center gap-1.5 text-emerald-900 font-medium truncate">
-                  <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <div className="flex items-center gap-1.5 text-slate-900 font-medium truncate">
+                  <UserCheck className="w-3.5 h-3.5 text-slate-900 shrink-0" />
                   <span className="truncate">{getClientDisplayName(selectedClient)}</span>
-                  <span className="text-emerald-700 font-mono text-[11px] shrink-0">
+                  <span className="text-slate-900 font-mono text-[11px] shrink-0">
                     {selectedClient.phone}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedClient(null)}
-                  className="text-emerald-700 hover:text-emerald-950 ml-1"
+                  className="text-slate-900 hover:text-slate-900 ml-1"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1903,17 +1903,17 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   {netPayableTTC.toFixed(2)} €
                 </span>
                 {discountAmount > 0 && (
-                  <span className="text-[11px] text-violet-700 block mt-1 font-sans">
+                  <span className="text-[11px] text-slate-900 block mt-1 font-sans">
                     Réduction {discountPercent}% : -{discountAmount.toFixed(2)} €
                   </span>
                 )}
                 {creditNoteDiscount > 0 && (
-                  <span className="text-[11px] text-emerald-700 block mt-0.5 font-sans">
+                  <span className="text-[11px] text-slate-900 block mt-0.5 font-sans">
                     Avoir ({appliedCreditNote?.code}) déduit : -{creditNoteDiscount.toFixed(2)} €
                   </span>
                 )}
                 {voucherDiscount > 0 && (
-                  <span className="text-[11px] text-sky-700 block mt-0.5 font-sans">
+                  <span className="text-[11px] text-slate-900 block mt-0.5 font-sans">
                     Bon d'achat ({appliedVoucher?.code}) déduit : -{voucherDiscount.toFixed(2)} €
                   </span>
                 )}
@@ -1977,9 +1977,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               )}
 
               {netPayableTTC > 0 && activePaymentMethod?.family === 'cash' && (
-                <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2.5">
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2.5">
                   <div>
-                    <label className="block text-amber-900 font-medium mb-1">
+                    <label className="block text-slate-900 font-medium mb-1">
                       Espèces remises par le client (€)
                     </label>
                     <input
@@ -1988,7 +1988,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       min={netPayableTTC}
                       value={cashGiven}
                       onChange={(e) => setCashGiven(Number(e.target.value))}
-                      className="w-full p-2 text-base font-bold font-mono tabular-nums rounded border border-amber-300 bg-white text-slate-900"
+                      className="w-full p-2 text-base font-bold font-mono tabular-nums rounded border border-slate-300 bg-white text-slate-900"
                     />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -2003,13 +2003,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                         type="button"
                         key={preset.label}
                         onClick={() => setCashGiven(preset.val)}
-                        className="px-2 py-1 rounded bg-white border border-amber-300 text-amber-900 text-[11px] font-semibold hover:bg-amber-100"
+                        className="px-2 py-1 rounded bg-white border border-slate-300 text-slate-900 text-[11px] font-semibold hover:bg-slate-100"
                       >
                         {preset.label}
                       </button>
                     ))}
                   </div>
-                  <div className="flex justify-between font-bold text-amber-950 font-mono text-sm pt-1 border-t border-amber-200">
+                  <div className="flex justify-between font-bold text-slate-900 font-mono text-sm pt-1 border-t border-slate-200">
                     <span>Monnaie à rendre :</span>
                     <span>{changeDue.toFixed(2)} €</span>
                   </div>
@@ -2035,7 +2035,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div id="pos-print-receipt" className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm my-8 p-6 space-y-4 text-xs font-mono">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
-              <div className="flex items-center gap-2 text-emerald-600 font-bold">
+              <div className="flex items-center gap-2 text-slate-700 font-bold">
                 <CheckCircle2 className="w-5 h-5" />
                 <span className="font-sans">Ticket de Caisse</span>
               </div>
@@ -2087,19 +2087,19 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <span>{receiptSale.totalTVA.toFixed(2)} €</span>
               </div>
               {receiptSale.discountAmount ? (
-                <div className="flex justify-between text-violet-700">
+                <div className="flex justify-between text-slate-900">
                   <span>Remise ({receiptSale.discountPercent}%) :</span>
                   <span>-{receiptSale.discountAmount.toFixed(2)} €</span>
                 </div>
               ) : null}
               {receiptSale.creditNoteDiscount ? (
-                <div className="flex justify-between text-emerald-700">
+                <div className="flex justify-between text-slate-900">
                   <span>Avoir ({receiptSale.creditNoteCode}) :</span>
                   <span>-{receiptSale.creditNoteDiscount.toFixed(2)} €</span>
                 </div>
               ) : null}
               {receiptSale.voucherDiscount ? (
-                <div className="flex justify-between text-sky-700">
+                <div className="flex justify-between text-slate-900">
                   <span>Bon d'achat ({receiptSale.voucherCode}) :</span>
                   <span>-{receiptSale.voucherDiscount.toFixed(2)} €</span>
                 </div>
@@ -2113,7 +2113,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <span>{receiptSale.paymentMethodLabel || receiptSale.paymentMethod.toUpperCase()}</span>
               </div>
               {receiptSale.changeGiven ? (
-                <div className="flex justify-between text-emerald-700 font-semibold">
+                <div className="flex justify-between text-slate-900 font-semibold">
                   <span>Monnaie rendue :</span>
                   <span>{receiptSale.changeGiven.toFixed(2)} €</span>
                 </div>
@@ -2165,7 +2165,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   onClick={() => setMovementType('in')}
                   className={`py-2.5 rounded-lg border font-bold ${
                     movementType === 'in'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
@@ -2236,7 +2236,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
-                <Landmark className="w-4 h-4 text-teal-700" />
+                <Landmark className="w-4 h-4 text-slate-900" />
                 <h2 className="text-base font-semibold text-slate-900">Dépôt d'espèces en banque</h2>
               </div>
               <button
@@ -2291,7 +2291,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-900 text-white rounded-lg font-semibold"
                 >
                   Valider le dépôt
                 </button>
@@ -2427,7 +2427,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold"
+                  className="px-4 py-2 bg-slate-500 hover:bg-slate-800 text-white rounded-lg font-bold"
                 >
                   Mettre en attente
                 </button>
@@ -2670,7 +2670,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4 text-sky-700" />
+                <FileSpreadsheet className="w-4 h-4 text-slate-900" />
                 <h2 className="text-base font-semibold text-slate-900">
                   X-Report — Situation Intermédiaire (Sans Clôture)
                 </h2>
@@ -2744,13 +2744,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   </div>
                 </div>
 
-                <div className="p-3 rounded-lg border border-sky-200 bg-sky-50/70 space-y-1">
-                  <div className="font-sans font-bold text-sky-900 mb-1">Tiroir Espèces</div>
+                <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+                  <div className="font-sans font-bold text-slate-900 mb-1">Tiroir Espèces</div>
                   <div className="flex justify-between">
                     <span>Fond initial :</span>
                     <span>{zReport.cashOpeningDrawer.toFixed(2)} €</span>
                   </div>
-                  <div className="flex justify-between text-emerald-700">
+                  <div className="flex justify-between text-slate-900">
                     <span>Entrées :</span>
                     <span>+{(zReport.cashInTotal || 0).toFixed(2)} €</span>
                   </div>
@@ -2765,7 +2765,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       €
                     </span>
                   </div>
-                  <div className="flex justify-between font-bold text-sky-950 pt-1 border-t border-sky-200">
+                  <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
                     <span>Solde attendu :</span>
                     <span>{zReport.cashClosingExpected.toFixed(2)} €</span>
                   </div>
@@ -2783,7 +2783,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       <span className="truncate text-slate-600">{m.reason}</span>
                       <span
                         className={`font-mono font-bold ${
-                          m.type === 'in' ? 'text-emerald-700' : 'text-rose-700'
+                          m.type === 'in' ? 'text-slate-900' : 'text-rose-700'
                         }`}
                       >
                         {m.type === 'in' ? '+' : '-'}
@@ -2822,7 +2822,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-amber-600" />
+                <Lock className="w-4 h-4 text-slate-700" />
                 <h2 className="text-base font-semibold text-slate-900">
                   Rapport Z — Clôture de Caisse
                 </h2>
@@ -2858,19 +2858,19 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </div>
               </div>
 
-              <div className="p-3.5 bg-blue-50 rounded-lg border border-blue-200 space-y-2.5 font-mono">
-                <div className="flex justify-between text-blue-900">
+              <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200 space-y-2.5 font-mono">
+                <div className="flex justify-between text-slate-900">
                   <span>Fond d'ouverture :</span>
                   <span>{zReport.cashOpeningDrawer.toFixed(2)} €</span>
                 </div>
-                <div className="flex justify-between font-bold text-blue-950">
+                <div className="flex justify-between font-bold text-slate-900">
                   <span>Espèces théoriques attendues :</span>
                   <span>{zReport.cashClosingExpected.toFixed(2)} €</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-blue-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                   <div>
-                    <label className="block text-blue-900 font-sans font-medium mb-1">
+                    <label className="block text-slate-900 font-sans font-medium mb-1">
                       Comptage physique total (€)
                     </label>
                     <input
@@ -2879,11 +2879,11 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       min="0"
                       value={actualCashInput}
                       onChange={(e) => setActualCashInput(Number(e.target.value))}
-                      className="w-full p-2 font-bold text-sm rounded border border-blue-300 bg-white text-slate-900 font-mono"
+                      className="w-full p-2 font-bold text-sm rounded border border-slate-300 bg-white text-slate-900 font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-blue-900 font-sans font-medium mb-1">
+                    <label className="block text-slate-900 font-sans font-medium mb-1">
                       Dépôt banque à la clôture (€)
                     </label>
                     <input
@@ -2893,17 +2893,17 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       max={actualCashInput}
                       value={bankDepositAtCloseInput}
                       onChange={(e) => setBankDepositAtCloseInput(Number(e.target.value))}
-                      className="w-full p-2 font-bold text-sm rounded border border-blue-300 bg-white text-slate-900 font-mono"
+                      className="w-full p-2 font-bold text-sm rounded border border-slate-300 bg-white text-slate-900 font-mono"
                     />
                   </div>
                 </div>
 
-                <div className="flex justify-between text-[11px] text-blue-800">
+                <div className="flex justify-between text-[11px] text-slate-900">
                   <span>Écart de caisse constaté :</span>
                   <span
                     className={`font-bold ${
                       Math.abs(actualCashInput - zReport.cashClosingExpected) < 0.01
-                        ? 'text-emerald-700'
+                        ? 'text-slate-900'
                         : 'text-rose-700'
                     }`}
                   >
@@ -2911,11 +2911,11 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex justify-between items-center font-sans">
-                  <span className="font-semibold text-emerald-900">
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center font-sans">
+                  <span className="font-semibold text-slate-900">
                     Fond conservé pour prochaine ouverture :
                   </span>
-                  <span className="font-mono font-bold text-sm text-emerald-800">
+                  <span className="font-mono font-bold text-sm text-slate-900">
                     {nextOpeningCarryoverPreview.toFixed(2)} €
                   </span>
                 </div>
@@ -3001,7 +3001,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     }
                     className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
                       newClientForm.clientType === 'professionnel'
-                        ? 'bg-white text-blue-700 shadow-2xs'
+                        ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >

@@ -23,6 +23,7 @@ import {
   ForgeAnimatedOtp,
   emitForgeNotify,
 } from '@/src/components/ui';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   Building2,
   Users,
@@ -44,6 +45,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  AlertTriangle,
   Clock,
   Globe,
   Fingerprint,
@@ -62,6 +64,7 @@ import {
   Send,
   Loader2,
   CheckCircle2,
+  Lightbulb,
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -101,15 +104,15 @@ const PRESET_LOGOS = [
 const getSettingsFamilyBadge = (family: PaymentMethodFamily) => {
   switch (family) {
     case 'card':
-      return 'bg-blue-100 text-blue-700 border-blue-200';
+      return 'bg-slate-100 text-slate-900 border-slate-200';
     case 'cash':
-      return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+      return 'bg-slate-100 text-slate-900 border-slate-200';
     case 'cheque':
-      return 'bg-amber-100 text-amber-700 border-amber-200';
+      return 'bg-slate-100 text-slate-900 border-slate-200';
     case 'transfer':
-      return 'bg-purple-100 text-purple-700 border-purple-200';
+      return 'bg-slate-100 text-slate-900 border-slate-200';
     case 'finance':
-      return 'bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200';
+      return 'bg-slate-100 text-slate-900 border-slate-200';
     case 'other':
     default:
       return 'bg-slate-100 text-slate-700 border-slate-200';
@@ -119,15 +122,15 @@ const getSettingsFamilyBadge = (family: PaymentMethodFamily) => {
 const getSettingsFamilyIcon = (family: PaymentMethodFamily) => {
   switch (family) {
     case 'card':
-      return <CreditCard className="w-4 h-4 text-blue-600 shrink-0" />;
+      return <CreditCard className="w-4 h-4 text-slate-700 shrink-0" />;
     case 'cash':
-      return <Banknote className="w-4 h-4 text-emerald-600 shrink-0" />;
+      return <Banknote className="w-4 h-4 text-slate-700 shrink-0" />;
     case 'cheque':
-      return <FileCheck className="w-4 h-4 text-amber-600 shrink-0" />;
+      return <FileCheck className="w-4 h-4 text-slate-700 shrink-0" />;
     case 'transfer':
-      return <ArrowLeftRight className="w-4 h-4 text-purple-600 shrink-0" />;
+      return <ArrowLeftRight className="w-4 h-4 text-slate-700 shrink-0" />;
     case 'finance':
-      return <CalendarClock className="w-4 h-4 text-fuchsia-600 shrink-0" />;
+      return <CalendarClock className="w-4 h-4 text-slate-700 shrink-0" />;
     case 'other':
     default:
       return <Wallet className="w-4 h-4 text-slate-600 shrink-0" />;
@@ -144,7 +147,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const effectiveSection: 'system' | 'users' = !isAdmin || section === 'profile' ? 'users' : section;
 
   // Navigation tab within Settings
-  const [activeTab, setActiveTab] = useState<'profile' | 'company' | 'users' | 'payments'>(() => {
+  const [activeTab, setActiveTab] = useState<'profile' | 'company' | 'email' | 'users' | 'payments'>(() => {
     if (section === 'profile') return 'profile';
     if (effectiveSection === 'system') return 'company';
     return isAdmin ? 'users' : 'profile';
@@ -231,6 +234,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [shopForm, setShopForm] = useState<ShopInfo>(() => api.getShopInfo());
   const [shopSuccessMsg, setShopSuccessMsg] = useState<string | null>(null);
   const [shopErrorMsg, setShopErrorMsg] = useState<string | null>(null);
+  const [showCompanyConfirmModal, setShowCompanyConfirmModal] = useState(false);
 
   // 2a. Email / SMTP Settings State (Admin only)
   const [selectedEmailPreset, setSelectedEmailPreset] = useState<string>('brevo');
@@ -474,6 +478,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       return;
     }
 
+    setShowCompanyConfirmModal(true);
+  };
+
+  const handleConfirmSaveCompany = () => {
+    setShowCompanyConfirmModal(false);
+    setShopSuccessMsg(null);
+    setShopErrorMsg(null);
     try {
       api.updateShopInfo(shopForm);
       setShopSuccessMsg('Les informations de l\'entreprise ont été enregistrées avec succès !');
@@ -746,35 +757,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-6 w-full">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              {effectiveSection === 'system' ? 'Paramètres Système' : 'Paramètres Utilisateurs'}
-            </h1>
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border max-w-full break-words ${
-              isAdmin
-                ? 'bg-purple-100 text-purple-800 border-purple-200'
-                : isTechnician
-                ? 'bg-blue-100 text-blue-800 border-blue-200'
-                : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-            }`}>
-              Session : {currentUser.role === 'admin' ? 'Administrateur' : currentUser.role === 'technician' ? 'Technicien' : 'Réceptionniste'} ({currentUser.name})
-            </span>
-          </div>
-        </div>
-
-        {isAdmin && effectiveSection === 'users' && (
-          <button
-            type="button"
-            onClick={() => setShowNewUserModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Ajouter un Utilisateur</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        tab={effectiveSection === 'system' ? 'settings_system' : 'settings_users'}
+        meta={
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border max-w-full break-words bg-slate-100 text-slate-900 border-slate-200">
+            Session : {currentUser.role === 'admin' ? 'Administrateur' : currentUser.role === 'technician' ? 'Technicien' : 'Réceptionniste'} ({currentUser.name})
+          </span>
+        }
+        actions={
+          isAdmin && effectiveSection === 'users' ? (
+            <button
+              type="button"
+              onClick={() => setShowNewUserModal(true)}
+              className="btn-primary"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Ajouter un Utilisateur</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Navigation Tabs */}
       {effectiveSection === 'system' && isAdmin && (
@@ -792,6 +794,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value: 'payments',
               label: `Moyens de Paiement (${paymentMethods.filter((m) => m.enabled).length})`,
               icon: <CreditCard className="w-4 h-4" />,
+            },
+            {
+              value: 'email',
+              label: 'Messagerie E-mail',
+              icon: <Mail className="w-4 h-4" />,
             },
           ]}
         />
@@ -830,9 +837,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <form onSubmit={handleSaveCompany} className="space-y-6 w-full">
           {/* Notifications */}
           {shopSuccessMsg && (
-            <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs flex items-center justify-between">
+            <div className="p-4 rounded-xl border bg-slate-50 border-slate-200 text-slate-900 text-xs flex items-center justify-between">
               <div className="flex items-center gap-2 font-semibold">
-                <Check className="w-4 h-4 text-emerald-600" />
+                <Check className="w-4 h-4 text-slate-700" />
                 <span>{shopSuccessMsg}</span>
               </div>
               <button
@@ -865,95 +872,85 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
               <div className="min-w-0 flex-1">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span className="break-words">Identité Légale & Coordonnées de l'Atelier</span>
+                  <Building2 className="w-4 h-4 text-slate-700 shrink-0" />
+                  <span className="break-words">Coordonnées de l'atelier</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5 break-words">
-                  Ces informations apparaissent automatiquement sur les reçus thermiques 80mm, les devis clients et les factures normalisées (Factur-X).
-                </p>
               </div>
-              <span className="text-xs font-mono bg-slate-100 px-2.5 py-1 rounded-md text-slate-600 font-semibold self-start sm:self-auto shrink-0">
-                NF525 & BOFIP Conforme
-              </span>
             </div>
 
             {/* Logo de l'Atelier / Enseigne */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row items-center gap-4">
-              <div className="w-20 h-20 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-2 relative overflow-hidden shrink-0 shadow-2xs">
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50/70 via-white to-sky-50/30 border border-dashed border-slate-300/90 hover:border-sky-300/80 transition-colors flex flex-col sm:flex-row sm:items-center gap-5">
+              <input
+                id="shop-logo-upload"
+                type="file"
+                accept="image/png, image/jpeg, image/svg+xml, image/webp"
+                onChange={handleLogoUpload}
+                className="sr-only"
+              />
+
+              <label
+                htmlFor="shop-logo-upload"
+                title={shopForm.logoUrl ? 'Cliquer pour changer le logo' : 'Cliquer pour téléverser un logo'}
+                className="group w-24 h-24 rounded-2xl bg-white border border-slate-200/90 hover:border-sky-300/80 flex items-center justify-center p-2.5 relative overflow-hidden shrink-0 shadow-xs cursor-pointer transition-all self-start sm:self-center"
+              >
                 {shopForm.logoUrl ? (
-                  <img
-                    src={shopForm.logoUrl}
-                    alt="Logo Enseigne"
-                    className="max-w-full max-h-full object-contain"
-                  />
+                  <>
+                    <img
+                      src={shopForm.logoUrl}
+                      alt="Logo Enseigne"
+                      className="max-w-full max-h-full object-contain transition-transform duration-200 group-hover:scale-105"
+                    />
+                    <span className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all">
+                      <Upload className="w-5 h-5 text-white drop-shadow-xs" />
+                    </span>
+                  </>
                 ) : (
-                  <div className="flex flex-col items-center justify-center text-slate-400 text-center">
-                    <ImageIcon className="w-6 h-6 text-slate-400 mb-0.5" />
-                    <span className="text-[10px]">Aucun logo</span>
+                  <div className="flex flex-col items-center justify-center text-slate-400 group-hover:text-sky-600 transition-colors text-center gap-1">
+                    <div className="w-9 h-9 rounded-xl bg-slate-100/80 group-hover:bg-sky-50/80 flex items-center justify-center transition-colors">
+                      <ImageIcon className="w-5 h-5" />
+                    </div>
+                    <span className="text-[10px] font-medium">Aucun logo</span>
                   </div>
                 )}
-              </div>
+              </label>
 
-              <div className="flex-1 space-y-2 text-xs w-full">
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
-                    <span>Logo Officiel de l'Enseigne</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium">
-                      Apparaît en haut des devis, factures & navbar
-                    </span>
-                  </h4>
-                  <p className="text-slate-500 text-[11px] mt-0.5">
-                    Téléversez une image de votre enseigne (PNG, JPG, SVG) ou choisissez parmi nos emblèmes professionnels.
-                  </p>
-                </div>
-
+              <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 shadow-2xs transition-colors">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Téléverser une image</span>
-                    <input
-                      type="file"
-                      accept="image/png, image/jpeg, image/svg+xml, image/webp"
-                      onChange={handleLogoUpload}
-                      className="hidden"
-                    />
-                  </label>
-
+                  <h4 className="text-sm font-bold text-slate-900">Logo de l'enseigne</h4>
                   {shopForm.logoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setShopForm((prev) => ({ ...prev, logoUrl: '' }))}
-                      className="px-3 py-1.5 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-600 rounded-lg text-xs font-medium border border-slate-200 transition-colors flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                      <span>Supprimer le logo</span>
-                    </button>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50/60 text-emerald-700 border border-emerald-200/60">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Configuré</span>
+                    </span>
                   )}
                 </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Affiché sur vos devis, factures, tickets thermiques et l'écran client.
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  PNG, JPG, SVG ou WebP · Max 2 Mo · Format carré ou horizontal conseillé
+                </p>
+              </div>
 
-                {/* Presets in Settings */}
-                <div className="pt-1">
-                  <span className="text-[11px] font-semibold text-slate-600 block mb-1">
-                    Ou sélectionner un modèle rapide :
-                  </span>
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                    {PRESET_LOGOS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setShopForm((prev) => ({ ...prev, logoUrl: preset.svg }))}
-                        className={`px-2 py-1 rounded-lg border text-xs flex items-center gap-1.5 transition-all ${
-                          shopForm.logoUrl === preset.svg
-                            ? 'bg-blue-50 border-blue-500 text-blue-700 font-bold'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <img src={preset.svg} alt={preset.label} className="w-4 h-4 object-contain rounded" />
-                        <span className="text-[10px] whitespace-nowrap">{preset.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label
+                  htmlFor="shop-logo-upload"
+                  className="px-3.5 py-2 bg-sky-50/60 hover:bg-sky-100/70 text-sky-900 rounded-xl text-xs font-semibold border border-sky-200/70 cursor-pointer inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-sky-700" />
+                  <span>{shopForm.logoUrl ? 'Changer le logo' : 'Téléverser une image'}</span>
+                </label>
+
+                {shopForm.logoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setShopForm((prev) => ({ ...prev, logoUrl: '' }))}
+                    className="px-3 py-2 bg-rose-50/50 hover:bg-rose-100/60 text-rose-700 rounded-xl text-xs font-semibold border border-rose-200/60 shadow-2xs transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Supprimer</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -987,7 +984,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.name}
                   onChange={(e) => setShopForm({ ...shopForm, name: e.target.value })}
                   placeholder="ex: SAV.IO Atelier Électronique & Réparation"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1001,7 +998,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.legalForm || ''}
                   onChange={(e) => setShopForm({ ...shopForm, legalForm: e.target.value })}
                   placeholder="ex: SAS au capital de 10 000 €"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1017,7 +1014,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.email}
                   onChange={(e) => setShopForm({ ...shopForm, email: e.target.value })}
                   placeholder="contact@votre-atelier.fr"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1033,7 +1030,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.phone}
                   onChange={(e) => setShopForm({ ...shopForm, phone: e.target.value })}
                   placeholder="01 42 68 00 12"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1048,7 +1045,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.website || ''}
                   onChange={(e) => setShopForm({ ...shopForm, website: e.target.value })}
                   placeholder="https://votre-atelier.fr"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1064,7 +1061,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.address}
                   onChange={(e) => setShopForm({ ...shopForm, address: e.target.value })}
                   placeholder="Adresse de l'atelier"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1080,7 +1077,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={shopForm.postalCode}
                     onChange={(e) => setShopForm({ ...shopForm, postalCode: e.target.value })}
                     placeholder="75011"
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                 </div>
                 <div>
@@ -1093,7 +1090,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={shopForm.city}
                     onChange={(e) => setShopForm({ ...shopForm, city: e.target.value })}
                     placeholder="Paris"
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                 </div>
               </div>
@@ -1110,7 +1107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.siret}
                   onChange={(e) => setShopForm({ ...shopForm, siret: e.target.value })}
                   placeholder="123 456 789 00012"
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1124,7 +1121,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.tvaIntracom || ''}
                   onChange={(e) => setShopForm({ ...shopForm, tvaIntracom: e.target.value })}
                   placeholder="FR 00 123456789"
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1138,7 +1135,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.rcsCity || ''}
                   onChange={(e) => setShopForm({ ...shopForm, rcsCity: e.target.value })}
                   placeholder="RCS Ville B 123 456 789"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1153,7 +1150,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   step="0.1"
                   value={shopForm.defaultTvaRate}
                   onChange={(e) => setShopForm({ ...shopForm, defaultTvaRate: parseFloat(e.target.value) || 20 })}
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1168,7 +1165,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   step="1"
                   value={shopForm.intakeFeeDefault}
                   onChange={(e) => setShopForm({ ...shopForm, intakeFeeDefault: parseFloat(e.target.value) || 20 })}
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1183,7 +1180,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={shopForm.openingHours || ''}
                   onChange={(e) => setShopForm({ ...shopForm, openingHours: e.target.value })}
                   placeholder="Lundi - Samedi : 09h00 - 19h00"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
             </div>
@@ -1199,12 +1196,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Truck className="w-4 h-4 text-blue-600" />
+                      <Truck className="w-4 h-4 text-slate-700" />
                       <h4 className="text-xs font-bold text-slate-800">
                         Tarification des déplacements sur site (à partir de la boutique)
                       </h4>
                     </div>
-                    <span className="text-[11px] font-mono text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md font-semibold">
+                    <span className="text-[11px] font-mono text-slate-900 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-md font-semibold">
                       Ex. {zoneKm + 10} km : {sample20.totalTTC.toFixed(2)} € TTC
                     </span>
                   </div>
@@ -1225,7 +1222,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             travelBaseZoneKm: Math.max(0, parseFloat(e.target.value) || 0),
                           })
                         }
-                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                       />
                     </div>
                     <div>
@@ -1243,7 +1240,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             travelBaseFeeTTC: Math.max(0, parseFloat(e.target.value) || 0),
                           })
                         }
-                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                       />
                     </div>
                     <div>
@@ -1261,7 +1258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             travelExtraFeeTTC: Math.max(0, parseFloat(e.target.value) || 0),
                           })
                         }
-                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                       />
                     </div>
                     <div>
@@ -1279,7 +1276,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             travelExtraStepKm: Math.max(1, parseFloat(e.target.value) || 1),
                           })
                         }
-                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                        className="w-full text-xs font-mono p-2 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                       />
                     </div>
                   </div>
@@ -1297,7 +1294,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex justify-end pt-4 border-t border-slate-100">
               <button
                 type="submit"
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+                className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
               >
                 <Save className="w-4 h-4" />
                 <span>Enregistrer les Informations Entreprise</span>
@@ -1307,11 +1304,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </form>
       )}
 
-      {activeTab === 'company' && isAdmin && (
+      {activeTab === 'email' && isAdmin && (
         <form onSubmit={handleSaveSmtp} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
                 <Mail className="w-4 h-4" />
               </div>
               <div>
@@ -1324,7 +1321,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
             {smtpStatusInfo.configured && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-50 text-slate-900 border border-slate-200">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>
                   Actif ({smtpStatusInfo.mode === 'sendmail' ? 'Sendmail' : smtpStatusInfo.mode.toUpperCase()})
@@ -1337,12 +1334,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div
               className={`p-3 rounded-xl border text-xs flex items-start gap-2 font-medium ${
                 smtpMsg.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  ? 'bg-slate-50 border-slate-200 text-slate-900'
                   : 'bg-rose-50 border-rose-200 text-rose-800'
               }`}
             >
               {smtpMsg.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
               ) : (
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               )}
@@ -1363,7 +1360,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => handleSelectEmailPreset(preset.id)}
                     className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors ${
                       isSelected
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
@@ -1383,7 +1380,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs">
               <strong>Sendmail non détecté sur ce serveur cloud.</strong> Lorsque vous déployez l'application sur Hostinger, OVH ou un VPS Linux équipé de sendmail, il s'active automatiquement comme PrestaShop. Ici, utilisez{' '}
               <strong>Brevo API</strong>, <strong>Resend API</strong>, <strong>Hostinger/OVH SMTP</strong>, ou le bouton « Ouvrir ma messagerie » dans les devis et factures.
             </div>
@@ -1445,7 +1442,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       checked={smtpForm.secure}
                       disabled={smtpForm.port === '465' || smtpForm.port === '587'}
                       onChange={(e) => setSmtpForm({ ...smtpForm, secure: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 text-slate-700"
                     />
                     <span>
                       SSL / TLS ({smtpForm.port === '465' ? 'auto' : smtpForm.port === '587' ? 'STARTTLS auto' : 'Port 465'})
@@ -1532,7 +1529,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="submit"
               disabled={smtpSaving || (smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable)}
-              className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+              className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
             >
               {smtpSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               <span>Vérifier & Enregistrer la Messagerie</span>
@@ -1548,7 +1545,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Top Banner Card */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-start gap-4">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
               <Wallet className="w-5 h-5" />
             </div>
             <div className="flex-1">
@@ -1556,7 +1553,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   SECTION ACTIVE
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-50 text-slate-900 border border-slate-200 font-semibold">
                   Personnalisable
                 </span>
               </div>
@@ -1570,7 +1567,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* Main Card: Encaissement Client */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex items-start gap-3 border-b border-slate-100 pb-3">
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0 mt-0.5">
                 <CreditCard className="w-4 h-4" />
               </div>
               <div>
@@ -1634,7 +1631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         type="button"
                         onClick={() => handleTogglePaymentMethod(method.id)}
                         className={`w-10 h-5 rounded-full p-0.5 transition-colors relative flex items-center cursor-pointer ${
-                          method.enabled ? 'bg-emerald-600' : 'bg-slate-300'
+                          method.enabled ? 'bg-slate-900' : 'bg-slate-300'
                         }`}
                         title={method.enabled ? 'Désactiver' : 'Activer'}
                       >
@@ -1676,13 +1673,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                   }}
                   placeholder="+ Ex : SumUp, PayPal, Alma 3x, Stripe..."
-                  className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
+                  className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
               <select
                 value={newPaymentFamily}
                 onChange={(e) => setNewPaymentFamily(e.target.value as PaymentMethodFamily)}
-                className="text-xs p-2.5 bg-white border border-slate-300 rounded-xl text-slate-700 font-medium focus:border-indigo-600 shrink-0"
+                className="text-xs p-2.5 bg-white border border-slate-300 rounded-xl text-slate-700 font-medium focus:border-slate-900 shrink-0"
               >
                 <option value="card">Carte (TPE / Stripe / SumUp)</option>
                 <option value="cash">Espèces (Caisse)</option>
@@ -1695,7 +1692,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={handleAddPaymentMethod}
                 disabled={!newPaymentLabel.trim()}
-                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0 cursor-pointer"
+                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Ajouter</span>
@@ -1703,8 +1700,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Tip note */}
-            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/60 text-xs text-amber-900 flex items-start gap-2.5 mt-2">
-              <span className="shrink-0 text-base leading-none mt-0.5">💡</span>
+            <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/60 text-xs text-slate-900 flex items-start gap-2.5 mt-2">
+              <Lightbulb className="w-4 h-4 text-slate-900 shrink-0 mt-0.5" />
               <span className="text-[11px] leading-relaxed">
                 <strong>La famille</strong> détermine le comportement en caisse (NF525), le rapport Z et la comptabilité. Pour les prestataires qui vous reversent les fonds (Alma, Stripe, PayPal...), choisissez <em>Financement</em> ou <em>Virement</em>.
               </span>
@@ -1720,9 +1717,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6">
           {/* Notifications */}
           {userSuccessMsg && (
-            <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs flex items-center justify-between">
+            <div className="p-4 rounded-xl border bg-slate-50 border-slate-200 text-slate-900 text-xs flex items-center justify-between">
               <div className="flex items-center gap-2 font-semibold">
-                <Check className="w-4 h-4 text-emerald-600" />
+                <Check className="w-4 h-4 text-slate-700" />
                 <span>{userSuccessMsg}</span>
               </div>
               <button
@@ -1752,7 +1749,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
 
           {adminResetLinkInfo && (
-            <div className="p-4 rounded-xl border bg-amber-50 border-amber-200 text-amber-950 text-xs space-y-2">
+            <div className="p-4 rounded-xl border bg-slate-50 border-slate-200 text-slate-900 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2 font-semibold">
                 <span>Lien unique de réinitialisation généré pour {adminResetLinkInfo.email} (valide 20 min) :</span>
                 <button
@@ -1768,7 +1765,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   readOnly
                   value={adminResetLinkInfo.url}
-                  className="flex-1 px-2.5 py-1.5 rounded border border-amber-300 bg-white font-mono text-[11px]"
+                  className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-[11px]"
                 />
                 <button
                   type="button"
@@ -1783,27 +1780,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Users Table Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Users className="w-4 h-4 text-blue-600" />
-                  <span>Personnel de l'Atelier & Rôles d'Accès</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Ajoutez des techniciens, réceptionnistes ou administrateurs. Chaque rôle dispose d'interfaces et de permissions adaptées.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowNewUserModal(true)}
-                className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Nouveau Collaborateur</span>
-              </button>
-            </div>
-
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
@@ -1825,10 +1801,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <div className="flex items-center gap-3">
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
                               user.role === 'admin'
-                                ? 'bg-purple-100 text-purple-700'
+                                ? 'bg-slate-100 text-slate-900'
                                 : user.role === 'technician'
-                                ? 'bg-blue-100 text-blue-700'
-                                : 'bg-emerald-100 text-emerald-700'
+                                ? 'bg-slate-100 text-slate-900'
+                                : 'bg-slate-100 text-slate-900'
                             }`}>
                               {user.name.slice(0, 2).toUpperCase()}
                             </div>
@@ -1854,10 +1830,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <td className="py-3 px-4">
                           <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
                             user.role === 'admin'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              ? 'bg-slate-50 text-slate-900 border-slate-200'
                               : user.role === 'technician'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-slate-50 text-slate-900 border-slate-200'
+                              : 'bg-slate-50 text-slate-900 border-slate-200'
                           }`}>
                             {user.role === 'admin' ? (
                               <Shield className="w-3 h-3" />
@@ -1879,13 +1855,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </span>
                             )}
                             {user.hasPasskey && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold border border-blue-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[10px] font-semibold border border-slate-200">
                                 <Fingerprint className="w-3 h-3" />
                                 <span>Passkey</span>
                               </span>
                             )}
                             {user.has2FA && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[10px] font-semibold border border-slate-200">
                                 <KeyRound className="w-3 h-3" />
                                 <span>2FA</span>
                               </span>
@@ -1912,7 +1888,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               type="button"
                               disabled={userActionBusyId === user.id}
                               onClick={() => handleCreateAdminResetLink(user)}
-                              className="px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-md transition-colors"
+                              className="px-2 py-1 text-[11px] font-semibold text-slate-900 hover:bg-slate-50 border border-slate-200 rounded-md transition-colors"
                               title="Générer un lien de réinitialisation de mot de passe à usage unique"
                             >
                               Lien Reset
@@ -1951,7 +1927,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <div className="flex items-center gap-2">
-                    <Users className="w-5 h-5 text-blue-600" />
+                    <Users className="w-5 h-5 text-slate-700" />
                     <h3 className="font-bold text-slate-900 text-base">Ajouter un Collaborateur</h3>
                   </div>
                   <button
@@ -1975,7 +1951,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         value={newUserForm.name}
                         onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
                         placeholder="ex: Marc Lefebvre"
-                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600"
+                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                       />
                     </div>
 
@@ -1989,7 +1965,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         value={newUserForm.email}
                         onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                         placeholder="marc@sav.io"
-                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600"
+                        className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                       />
                     </div>
                   </div>
@@ -2081,7 +2057,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs"
+                      className="px-5 py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-xs"
                     >
                       Créer le Compte
                     </button>
@@ -2097,7 +2073,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <div className="flex items-center gap-2">
-                    <UserCheck className="w-5 h-5 text-blue-600" />
+                    <UserCheck className="w-5 h-5 text-slate-700" />
                     <h3 className="font-bold text-slate-900 text-base">
                       Modifier l'Utilisateur : {editingUser.name}
                     </h3>
@@ -2181,7 +2157,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleUpdateUserInList(editingUser)}
-                      className="px-5 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs"
+                      className="px-5 py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-xs"
                     >
                       Enregistrer
                     </button>
@@ -2200,9 +2176,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <form onSubmit={handleSaveProfile} className="space-y-6 w-full">
           {/* Notifications */}
           {profileSuccessMsg && (
-            <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-900 text-xs flex items-center justify-between">
+            <div className="p-4 rounded-xl border bg-slate-50 border-slate-200 text-slate-900 text-xs flex items-center justify-between">
               <div className="flex items-center gap-2 font-semibold">
-                <Check className="w-4 h-4 text-emerald-600" />
+                <Check className="w-4 h-4 text-slate-700" />
                 <span>{profileSuccessMsg}</span>
               </div>
               <button
@@ -2236,7 +2212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
               <div className="min-w-0 flex-1">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                  <UserCheck className="w-4 h-4 text-slate-700 shrink-0" />
                   <span className="break-words">Mes Informations Personnelles</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 break-words">
@@ -2246,10 +2222,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border self-start sm:self-auto shrink-0 ${
                 currentUser.role === 'admin'
-                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                  ? 'bg-slate-50 text-slate-900 border-slate-200'
                   : currentUser.role === 'technician'
-                  ? 'bg-blue-50 text-blue-700 border-blue-200'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  ? 'bg-slate-50 text-slate-900 border-slate-200'
+                  : 'bg-slate-50 text-slate-900 border-slate-200'
               }`}>
                 Rôle : {currentUser.role.toUpperCase()}
               </span>
@@ -2265,7 +2241,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   required
                   value={profileForm.name}
                   onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                 />
               </div>
 
@@ -2278,7 +2254,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   required
                   value={profileForm.email}
                   onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 font-mono"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 font-mono"
                 />
               </div>
 
@@ -2291,7 +2267,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={profileForm.title}
                   onChange={(e) => setProfileForm({ ...profileForm, title: e.target.value })}
                   placeholder="ex: Technicien Micro-Soudure & Consoles"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                 />
               </div>
 
@@ -2304,7 +2280,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={profileForm.phone}
                   onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
                   placeholder="06 12 34 56 78"
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-blue-600"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                 />
               </div>
             </div>
@@ -2325,7 +2301,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPasswordFields(!showPasswordFields)}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 self-start sm:self-auto shrink-0"
+                  className="text-xs font-semibold text-slate-700 hover:text-slate-900 self-start sm:self-auto shrink-0"
                 >
                   {showPasswordFields ? 'Annuler le changement de mot de passe' : 'Modifier mon mot de passe'}
                 </button>
@@ -2385,9 +2361,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {getPasswordRules(profileForm.newPassword).map((rule) => (
                       <div
                         key={rule.key}
-                        className={`flex items-center gap-1.5 ${rule.met ? 'text-emerald-700' : 'text-slate-500'}`}
+                        className={`flex items-center gap-1.5 ${rule.met ? 'text-slate-900' : 'text-slate-500'}`}
                       >
-                        <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${rule.met ? 'text-emerald-600' : 'text-slate-300'}`} />
+                        <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${rule.met ? 'text-slate-700' : 'text-slate-300'}`} />
                         <span>{rule.label}</span>
                       </div>
                     ))}
@@ -2405,7 +2381,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
                   <div className="flex items-start gap-2.5">
-                    <Fingerprint className={`w-4 h-4 mt-0.5 ${profileForm.hasPasskey ? 'text-emerald-600' : 'text-blue-600'}`} />
+                    <Fingerprint className={`w-4 h-4 mt-0.5 ${profileForm.hasPasskey ? 'text-slate-700' : 'text-slate-700'}`} />
                     <div className="flex-1">
                       <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                         <span>Passkey FIDO2 (Empreinte / Touch ID / Face ID)</span>
@@ -2417,7 +2393,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   {profileForm.hasPasskey ? (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-900 bg-slate-50 border border-slate-200 px-3 py-2 rounded-lg">
                         <span className="font-semibold">Passkey FIDO2 active</span>
                         <button
                           type="button"
@@ -2443,7 +2419,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={passkeyBusy}
                       onClick={handleDirectRegisterPasskey}
-                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors disabled:opacity-50"
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors disabled:opacity-50"
                     >
                       <Fingerprint className="w-3.5 h-3.5" />
                       <span>{passkeyBusy ? 'Communication...' : 'Enregistrer une Passkey'}</span>
@@ -2453,12 +2429,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div
                       className={`text-[11px] px-2.5 py-2 rounded-lg border flex items-start gap-1.5 ${
                         passkeyFeedback.type === 'success'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          ? 'bg-slate-50 border-slate-200 text-slate-900'
                           : 'bg-rose-50 border-rose-200 text-rose-800'
                       }`}
                     >
                       {passkeyFeedback.type === 'success' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-slate-700 shrink-0 mt-0.5" />
                       ) : (
                         <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
                       )}
@@ -2469,7 +2445,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <div className="flex flex-col gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
                   <div className="flex items-start gap-2.5">
-                    <Lock className={`w-4 h-4 mt-0.5 ${profileForm.has2FA ? 'text-emerald-600' : 'text-slate-600'}`} />
+                    <Lock className={`w-4 h-4 mt-0.5 ${profileForm.has2FA ? 'text-slate-700' : 'text-slate-600'}`} />
                     <div className="flex-1">
                       <span className="text-xs font-semibold text-slate-800 block">
                         Double Authentification (2FA TOTP)
@@ -2482,7 +2458,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                   {profileForm.has2FA ? (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-900 bg-slate-50 border border-slate-200 px-3 py-2 rounded-lg">
                         <span className="font-semibold">2FA TOTP active</span>
                         <button
                           type="button"
@@ -2534,7 +2510,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {totpSetupData && (
-                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/60 space-y-3">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
                   <div className="text-xs font-bold text-slate-900">
                     Scannez ce QR Code dans votre application d’authentification :
                   </div>
@@ -2563,7 +2539,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type="button"
                           disabled={totpBusy || totpVerifyCode.length < 6}
                           onClick={handleConfirm2FAVerify}
-                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
                         >
                           {totpBusy ? 'Validation...' : 'Activer la 2FA'}
                         </button>
@@ -2581,9 +2557,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
 
               {totpBackupCodes && totpBackupCodes.length > 0 && (
-                <div className="p-4 rounded-xl border border-amber-300 bg-amber-50 space-y-2">
+                <div className="p-4 rounded-xl border border-slate-300 bg-slate-50 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-950">
+                    <span className="text-xs font-bold text-slate-900">
                       Codes de secours 2FA à usage unique (enregistrez-les immédiatement) :
                     </span>
                     <button
@@ -2596,7 +2572,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs text-slate-900">
                     {totpBackupCodes.map((c) => (
-                      <div key={c} className="px-2 py-1 rounded bg-white border border-amber-200 text-center">
+                      <div key={c} className="px-2 py-1 rounded bg-white border border-slate-200 text-center">
                         {c}
                       </div>
                     ))}
@@ -2609,7 +2585,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={profileSaving}
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 <span>{profileSaving ? 'Enregistrement...' : 'Enregistrer mes Modifications'}</span>
@@ -2619,10 +2595,67 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </form>
       )}
 
+      {/* Confirmation Modal: Modification des informations de l'atelier */}
+      {showCompanyConfirmModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowCompanyConfirmModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-company-title"
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-6 space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-50/70 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 id="confirm-company-title" className="text-sm font-bold text-slate-900">
+                    Confirmer la modification de l'atelier ?
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Voulez-vous vraiment enregistrer les nouvelles informations de votre entreprise ?
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/70 text-xs text-amber-900 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-[11px] leading-relaxed">
+                  <strong>Avertissement :</strong> ces informations légales et coordonnées (nom commercial, SIRET, TVA, adresse, logo et tarifs de déplacement) s'appliqueront immédiatement à vos prochains devis, factures, tickets thermiques et à l'affichage client. Vérifiez bien leur exactitude avant de valider.
+                </p>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowCompanyConfirmModal(false)}
+                className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSaveCompany}
+                className="px-4 py-2 bg-amber-50/80 hover:bg-amber-100/80 text-amber-900 border border-amber-200/80 rounded-xl text-xs font-bold shadow-2xs transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 text-amber-700" />
+                <span>Confirmer et enregistrer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Payment Toast Notification */}
       {paymentToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-950/95 text-emerald-200 border border-emerald-600 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold backdrop-blur-md animate-in fade-in slide-in-from-bottom-2">
-          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900/95 text-slate-200 border border-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold backdrop-blur-md animate-in fade-in slide-in-from-bottom-2">
+          <Check className="w-4 h-4 text-slate-500 shrink-0" />
           <span>{paymentToast}</span>
         </div>
       )}

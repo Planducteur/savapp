@@ -1,0 +1,23 @@
+{
+  "id": "mod_interventions",
+  "technicalName": "savio_interventions",
+  "name": "Interventions Extérieures & Sur Site",
+  "version": "1.0.0",
+  "description": "Module autonome de gestion des interventions à domicile et sur site : planification, calcul automatique des frais kilométriques, suivi d'avancement, liens GPS et transfert direct en ticket SAV atelier.",
+  "author": "SAV.IO Extensions",
+  "category": "custom",
+  "enabled": true,
+  "isCore": false,
+  "hooks": [
+    "displayInterventionsModule",
+    "actionInterventionCreated",
+    "actionInterventionCompleted",
+    "actionInterventionConvertedToTicket"
+  ],
+  "config": {
+    "defaultSlot": "14h00 - 16h00",
+    "baseLaborFeeTTC": 60,
+    "autoCalculateDistance": true,
+    "defaultIntakeFeeTTC": 20
+  }
+}

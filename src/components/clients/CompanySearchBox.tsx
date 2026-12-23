@@ -113,14 +113,14 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
       ref={containerRef}
       className={`relative rounded-xl border p-3 ${
         isDark
-          ? 'bg-blue-950/30 border-blue-800/60 text-slate-200'
-          : 'bg-blue-50/70 border-blue-200 text-slate-800'
+          ? 'bg-slate-900/30 border-slate-900/60 text-slate-200'
+          : 'bg-slate-50/70 border-slate-200 text-slate-800'
       }`}
     >
       <div className="flex items-center gap-2 mb-1.5">
         <label
           className={`flex items-center gap-1.5 text-[11px] font-semibold ${
-            isDark ? 'text-blue-300' : 'text-blue-800'
+            isDark ? 'text-slate-300' : 'text-slate-900'
           }`}
         >
           <Building2 className="w-3.5 h-3.5 shrink-0" />
@@ -154,8 +154,8 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
             placeholder={placeholder}
             className={`w-full pl-8 pr-7 py-2 rounded-lg border text-xs outline-none transition-colors ${
               isDark
-                ? 'bg-slate-900 border-slate-700 text-white placeholder-slate-500 focus:border-blue-500'
-                : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-blue-600'
+                ? 'bg-slate-900 border-slate-700 text-white placeholder-slate-500 focus:border-slate-900'
+                : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-slate-900'
             }`}
           />
           {query && (
@@ -184,8 +184,8 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
           disabled={loading || query.trim().length < 2}
           className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50 ${
             isDark
-              ? 'bg-blue-600 hover:bg-blue-500 text-white'
-              : 'bg-blue-600 hover:bg-blue-700 text-white'
+              ? 'bg-slate-900 hover:bg-slate-500 text-white'
+              : 'bg-slate-900 hover:bg-slate-800 text-white'
           }`}
         >
           {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
@@ -196,7 +196,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
       {lastPickedName && (
         <div
           className={`mt-1.5 flex items-center gap-1.5 text-[11px] font-medium ${
-            isDark ? 'text-emerald-300' : 'text-emerald-700'
+            isDark ? 'text-slate-300' : 'text-slate-900'
           }`}
         >
           <Check className="w-3.5 h-3.5 shrink-0" />
@@ -212,7 +212,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
         >
           {loading && results.length === 0 ? (
             <div className="p-3 text-xs flex items-center gap-2 text-slate-400">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+              <Loader2 className="w-4 h-4 animate-spin text-slate-600" />
               <span>Recherche en cours...</span>
             </div>
           ) : error ? (
@@ -229,7 +229,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
                   type="button"
                   onClick={() => handleSelect(item)}
                   className={`w-full text-left px-3 py-2.5 transition-colors flex flex-col gap-0.5 ${
-                    isDark ? 'hover:bg-slate-800/80' : 'hover:bg-blue-50'
+                    isDark ? 'hover:bg-slate-800/80' : 'hover:bg-slate-50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -248,8 +248,8 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
                         className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           item.active
                             ? isDark
-                              ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/60'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              ? 'bg-slate-900/70 text-slate-300 border border-slate-900/60'
+                              : 'bg-slate-50 text-slate-900 border border-slate-200'
                             : isDark
                               ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60'
                               : 'bg-rose-50 text-rose-700 border border-rose-200'

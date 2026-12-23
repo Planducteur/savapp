@@ -114,6 +114,15 @@ const AccountingModuleView = lazyModuleView<{
   'AccountingModuleView',
   'Comptabilité & Dossier Expert-Comptable'
 );
+const InterventionsModuleView = lazyModuleView<{
+  currentUser: User;
+  onDataUpdated: () => void;
+  onSelectTicket?: (ticket: SAVTicket) => void;
+}>(
+  '/modules/savio_interventions/views/InterventionsModuleView.tsx',
+  'InterventionsModuleView',
+  'Interventions Extérieures & Sur Site'
+);
 const UpdatesView = lazyNamed(() => import('./components/updates/UpdatesView'), 'UpdatesView');
 const InstallerWizard = lazyNamed(() => import('@/install/InstallerWizard'), 'InstallerWizard');
 
@@ -554,7 +563,7 @@ export default function App() {
           <POSCaisseView onSaleCompleted={reloadData} />
         )}
 
-        {['invoices', 'devis', 'credit_notes', 'agenda', 'interventions', 'warranties', 'police_register'].includes(currentTab) && (
+        {['invoices', 'devis', 'credit_notes', 'agenda', 'warranties', 'police_register'].includes(currentTab) && (
           <OperationsHubView
             currentUser={currentUser}
             onDataUpdated={reloadData}
@@ -566,6 +575,43 @@ export default function App() {
             }}
           />
         )}
+
+        {currentTab === 'interventions' &&
+          (api
+            .getModules()
+            .some(
+              (m) =>
+                m.enabled &&
+                (m.id === 'mod_interventions' ||
+                  m.technicalName === 'savio_interventions' ||
+                  m.hooks.includes('displayInterventionsModule'))
+            ) ? (
+            <InterventionsModuleView
+              currentUser={currentUser}
+              onDataUpdated={reloadData}
+              onSelectTicket={(t) => {
+                setSelectedTicketDetail(t);
+                setCurrentTab('tickets');
+              }}
+            />
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 space-y-3">
+              <h2 className="text-base font-bold text-slate-900">Module Interventions Extérieures désactivé</h2>
+              <p className="text-xs text-slate-500">
+                Ce module n&apos;est pas activé ou a été désinstallé. Activez ou installez le module{' '}
+                <span className="font-mono font-semibold">savio_interventions</span> dans Modules &amp; Hooks.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentTab(currentUser.role === 'admin' ? 'modules' : 'tickets')
+                }
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold"
+              >
+                {currentUser.role === 'admin' ? 'Ouvrir Modules & Hooks' : "Retour à l'Atelier SAV"}
+              </button>
+            </div>
+          ))}
 
         {currentTab === 'clients' && currentUser.role === 'admin' && (
           <ClientsView
@@ -620,6 +666,7 @@ export default function App() {
           <ModulesView
             onModulesUpdated={reloadData}
             onOpenComptabilite={() => setCurrentTab('comptabilite')}
+            onOpenInterventions={() => setCurrentTab('interventions')}
           />
         )}
 

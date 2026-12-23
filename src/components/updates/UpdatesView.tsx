@@ -7,7 +7,8 @@ import React, { useState } from 'react';
 import { Sparkles, Zap } from 'lucide-react';
 import { SyncStorePanel } from '@/src/components/modules-manager/SyncStorePanel';
 import { SystemPerformanceSecurityPanel } from './SystemPerformanceSecurityPanel';
-import { ForgeUnderlineTabs, ForgeReveal, ForgeTextShimmer } from '@/src/components/ui';
+import { ForgeUnderlineTabs, ForgeReveal } from '@/src/components/ui';
+import { PageHeader } from '@/src/components/common/PageHeader';
 
 interface UpdatesViewProps {
   onModulesChanged: () => void;
@@ -18,11 +19,7 @@ export const UpdatesView: React.FC<UpdatesViewProps> = ({ onModulesChanged }) =>
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-xl font-bold tracking-tight">
-          <ForgeTextShimmer>Mises à jour &amp; Sécurité</ForgeTextShimmer>
-        </h1>
-      </div>
+      <PageHeader tab="updates" />
 
       <ForgeUnderlineTabs
         layoutId="updates-view-tabs"

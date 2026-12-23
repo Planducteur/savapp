@@ -1,0 +1,23 @@
+{
+  "displayInterventionsModule": {
+    "type": "module_view",
+    "handler": "hookDisplayInterventionsModule",
+    "template": "views/dashboard.json",
+    "message": "Module Interventions Extérieures & Sur Site monté dans l'espace de gestion."
+  },
+  "actionInterventionCreated": {
+    "type": "audit",
+    "handler": "hookActionInterventionCreated",
+    "message": "Nouvelle mission d'intervention extérieure planifiée."
+  },
+  "actionInterventionCompleted": {
+    "type": "audit",
+    "handler": "hookActionInterventionCompleted",
+    "message": "Intervention extérieure clôturée et marquée comme terminée."
+  },
+  "actionInterventionConvertedToTicket": {
+    "type": "audit",
+    "handler": "hookActionInterventionConvertedToTicket",
+    "message": "Intervention extérieure transférée vers un dossier Ticket SAV atelier."
+  }
+}

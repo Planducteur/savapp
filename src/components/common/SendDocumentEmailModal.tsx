@@ -395,7 +395,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                isInvoice ? 'bg-blue-50 text-blue-600' : 'bg-purple-50 text-purple-600'
+                isInvoice ? 'bg-slate-50 text-slate-700' : 'bg-slate-50 text-slate-700'
               }`}
             >
               <Mail className="w-4 h-4" />
@@ -421,12 +421,12 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
         <div className="mt-4 space-y-4 text-xs">
           {/* Mail Status Banner */}
           {!loadingStatus && !smtpStatus?.configured && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2.5">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 space-y-2.5">
               <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Envoi automatique serveur non configuré</p>
-                  <p className="text-[11px] text-amber-900 mt-0.5 leading-relaxed">
+                  <p className="text-[11px] text-slate-900 mt-0.5 leading-relaxed">
                     Sur Hostinger/OVH avec <span className="font-mono">sendmail</span>, l'envoi fonctionne automatiquement comme PrestaShop. Sur un serveur cloud sans messagerie locale, utilisez{' '}
                     <strong>Ouvrir ma messagerie</strong> (immédiat avec Outlook, Yahoo, Gmail, Mail + PDF téléchargé) ou activez un relais (Brevo API, Hostinger, OVH...).
                   </p>
@@ -445,7 +445,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowSmtpSetup((prev) => !prev)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1.5"
                   >
                     <Settings className="w-3.5 h-3.5" />
                     <span>{showSmtpSetup ? 'Fermer config' : 'Configurer envoi serveur'}</span>
@@ -456,9 +456,9 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
           )}
 
           {!loadingStatus && smtpStatus?.configured && (
-            <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between gap-2">
+            <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
                 <span className="truncate">
                   Envoi actif (
                   {smtpStatus.mode === 'sendmail'
@@ -475,7 +475,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowSmtpSetup((prev) => !prev)}
-                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 underline shrink-0"
+                  className="text-[11px] font-semibold text-slate-900 hover:text-slate-900 underline shrink-0"
                 >
                   {showSmtpSetup ? 'Masquer' : 'Modifier'}
                 </button>
@@ -506,7 +506,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                 </select>
                 {activePreset && (
                   <p className="mt-1.5 text-[11px] text-slate-600 flex items-start gap-1.5 bg-white border border-slate-200 rounded-lg p-2">
-                    <Info className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                    <Info className="w-3.5 h-3.5 text-slate-700 shrink-0 mt-0.5" />
                     <span>{activePreset.hint}</span>
                   </p>
                 )}
@@ -650,7 +650,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                 <button
                   type="submit"
                   disabled={smtpSaving || (smtpForm.mode === 'sendmail' && !smtpStatus?.sendmailAvailable)}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   {smtpSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Vérifier & Enregistrer</span>
@@ -667,8 +667,8 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
           )}
 
           {successMsg && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
@@ -720,7 +720,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
-                  className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
+                  className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 inline-flex items-center gap-1"
                 >
                   <Download className="w-3 h-3" />
                   <span>Télécharger le PDF</span>
@@ -731,7 +731,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                   type="checkbox"
                   checked={attachPdf}
                   onChange={(e) => setAttachPdf(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 text-slate-700"
                 />
                 <span>
                   Joindre le PDF ({isInvoice ? `Facture_${docNumber}.pdf` : `Devis_${docNumber}.pdf`})
@@ -743,7 +743,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                     type="checkbox"
                     checked={attachXml}
                     onChange={(e) => setAttachXml(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 text-slate-700"
                   />
                   <span>Joindre le XML Factur-X EN 16931</span>
                 </label>
@@ -773,7 +773,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                   type="submit"
                   disabled={sending || loadingStatus}
                   className={`px-4 py-2 text-white rounded-xl font-bold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60 ${
-                    isInvoice ? 'bg-blue-600 hover:bg-blue-700' : 'bg-purple-600 hover:bg-purple-700'
+                    isInvoice ? 'bg-slate-900 hover:bg-slate-800' : 'bg-slate-900 hover:bg-slate-800'
                   }`}
                 >
                   {sending ? (

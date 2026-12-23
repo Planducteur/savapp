@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --forge-accent: #2563eb;
-  --forge-accent-soft: rgba(37, 99, 235, 0.12);
-  --forge-accent-ring: rgba(37, 99, 235, 0.38);
-  --forge-glow-light: rgba(37, 99, 235, 0.14);
-  --forge-glow-dark: rgba(59, 130, 246, 0.24);
+  --forge-accent: #0f172a;
+  --forge-accent-soft: rgba(15, 23, 42, 0.08);
+  --forge-accent-ring: rgba(15, 23, 42, 0.25);
+  --forge-glow-light: rgba(15, 23, 42, 0.06);
+  --forge-glow-dark: rgba(255, 255, 255, 0.14);
 }
 
 @layer base {
@@ -93,7 +93,7 @@
   .forge-card-interactive:hover {
     transform: translateY(-2px);
     box-shadow: 0 12px 24px -12px rgba(15, 23, 42, 0.16),
-      0 0 0 1px var(--forge-accent-ring, rgba(37, 99, 235, 0.28));
+      0 0 0 1px var(--forge-accent-ring, rgba(15, 23, 42, 0.2));
   }
 
   .heading-section {
@@ -119,7 +119,7 @@
   }
 
   .forge-text-shimmer-light {
-    background-image: linear-gradient(110deg, #0f172a 30%, var(--forge-accent, #2563eb) 50%, #0f172a 70%);
+    background-image: linear-gradient(110deg, #0f172a 30%, #475569 50%, #0f172a 70%);
   }
 
   .forge-text-shimmer-dark {
@@ -182,8 +182,8 @@ form textarea:hover:not(:disabled) {
 
 form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus:not(:disabled),
 form textarea:focus:not(:disabled) {
-  border-color: var(--forge-accent, #2563eb);
-  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(37, 99, 235, 0.14));
+  border-color: var(--forge-accent, #0f172a);
+  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(15, 23, 42, 0.08));
   outline: none;
 }
 
@@ -222,8 +222,8 @@ select:not([multiple]):not([data-native-select="true"]) {
 }
 
 select[data-forge-select-open="true"] {
-  border-color: var(--forge-accent, #2563eb) !important;
-  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(37, 99, 235, 0.14)) !important;
+  border-color: var(--forge-accent, #0f172a) !important;
+  box-shadow: 0 0 0 3px var(--forge-accent-soft, rgba(15, 23, 42, 0.08)) !important;
   background-color: #ffffff !important;
 }
 
@@ -233,7 +233,7 @@ select:not([multiple]) + svg {
 
 select[data-forge-select-open="true"] + svg {
   transform: rotate(180deg);
-  color: var(--forge-accent, #2563eb);
+  color: var(--forge-accent, #0f172a);
 }
 
 @media (prefers-reduced-motion: reduce) {

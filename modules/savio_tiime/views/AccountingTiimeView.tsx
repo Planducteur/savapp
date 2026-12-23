@@ -12,6 +12,7 @@ import {
   ModuleDashboardSchema,
 } from '@/src/types';
 import { api } from '@/src/services/api';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   CheckCircle2,
   RefreshCw,
@@ -160,14 +161,14 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Skeleton Header */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-          Facturation Électronique & Synchronisation Plateformes
-        </h1>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-          hook: displayDashboardAccounting
-        </span>
-      </div>
+      <PageHeader
+        tab="accounting"
+        actions={
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+            hook: displayDashboardAccounting
+          </span>
+        }
+      />
 
       {/* Pure Skeleton Slot — empty when no module is attached & active */}
       {loading ? (
@@ -212,8 +213,8 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
           )}
 
           {statusMessage && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
               <span>{statusMessage}</span>
             </div>
           )}
@@ -224,7 +225,7 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
               <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                   <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 flex items-center justify-center shrink-0">
                       <PlugZap className="w-4 h-4" />
                     </div>
                     <div>
@@ -295,7 +296,7 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
                                     [field.key]: e.target.checked,
                                   }))
                                 }
-                                className="rounded border-slate-300 text-blue-600"
+                                className="rounded border-slate-300 text-slate-700"
                               />
                               <span>{field.label}</span>
                             </label>
@@ -378,10 +379,10 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
                                 <td className="py-2.5 px-3 font-sans">
                                   {syncedOnSelected ? (
                                     <span
-                                      className="inline-flex items-center gap-1 text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold"
+                                      className="inline-flex items-center gap-1 text-[10px] text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 font-semibold"
                                       title={`Réf. ${syncedOnSelected.externalId}`}
                                     >
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                      <CheckCircle2 className="w-3 h-3 text-slate-700" />
                                       Synchronisée
                                     </span>
                                   ) : (
@@ -394,7 +395,7 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleDownloadFacturX(inv)}
-                                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md"
+                                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md"
                                         title="Télécharger XML Factur-X EN 16931"
                                       >
                                         <Code className="w-3 h-3" />
@@ -406,7 +407,7 @@ export const AccountingTiimeView: React.FC<AccountingTiimeViewProps> = ({
                                       onClick={() => handleSyncSingleInvoice(inv.id)}
                                       className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border ${
                                         syncedOnSelected
-                                          ? 'text-emerald-800 bg-white border-emerald-300 hover:bg-emerald-50'
+                                          ? 'text-slate-900 bg-white border-slate-300 hover:bg-slate-50'
                                           : 'text-white bg-slate-900 border-slate-900 hover:bg-slate-800'
                                       }`}
                                     >

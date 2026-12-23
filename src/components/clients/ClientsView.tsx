@@ -8,8 +8,8 @@ import { Client, SAVTicket, Invoice, StandaloneDevis } from '@/src/types';
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from './CompanySearchBox';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
-  ForgeTextShimmer,
   ForgeSegmentedTabs,
   ForgeReveal,
 } from '@/src/components/ui';
@@ -55,7 +55,6 @@ interface ClientsViewProps {
 type DetailTab =
   | 'synthese'
   | 'documents'
-  | 'contacts'
   | 'tickets'
   | 'factures'
   | 'devis'
@@ -646,45 +645,39 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {viewMode === 'list' && (
         <div className="space-y-4">
           {/* Header Row: Title & Top Action Buttons */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">
-                <ForgeTextShimmer>Gérez vos clients</ForgeTextShimmer>
-              </h1>
-            </div>
+          <PageHeader
+            tab="clients"
+            actions={
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportAllClientsCSV}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50/50 hover:bg-emerald-100/60 active:scale-[0.985] text-emerald-800 border border-emerald-200/60 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4 text-emerald-600" />
+                  <span>Exporter</span>
+                </button>
 
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {/* Exporter Button (Light green/mint) */}
-              <button
-                type="button"
-                onClick={handleExportAllClientsCSV}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold shadow-2xs transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Exporter</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(true)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-50/50 hover:bg-amber-100/60 active:scale-[0.985] text-amber-800 border border-amber-200/60 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Upload className="w-4 h-4 text-amber-600" />
+                  <span>Importer des clients</span>
+                </button>
 
-              {/* Importer des clients Button (Warm peach/amber) */}
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-lg text-xs font-semibold shadow-2xs transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Importer des clients</span>
-              </button>
-
-              {/* + Nouveau client Button (Royal blue) */}
-              <button
-                type="button"
-                onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Nouveau client</span>
-              </button>
-            </div>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="btn-primary"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nouveau client</span>
+                </button>
+              </>
+            }
+          />
 
           {/* Filter Bar: Actifs / Archivés Pills + Search Input */}
           <ForgeReveal delay={0.04} className="bg-white rounded-xl border border-slate-200 p-2.5 shadow-2xs flex flex-col md:flex-row md:items-center gap-3">
@@ -700,7 +693,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   label: (
                     <span className="inline-flex items-center gap-1.5">
                       <span>Actifs</span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800">
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-900">
                         {activeClients.length}
                       </span>
                     </span>
@@ -729,7 +722,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 placeholder="Rechercher par nom, société, numéro, e-mail, ville..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs pl-9 pr-8 py-2 rounded-lg border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                className="w-full text-xs pl-9 pr-8 py-2 rounded-lg border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900 transition-all"
               />
               {searchQuery && (
                 <button
@@ -754,7 +747,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         type="checkbox"
                         checked={selectedRowIds.length === filteredClients.length && filteredClients.length > 0}
                         onChange={toggleSelectAll}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="rounded border-slate-300 text-slate-700 focus:ring-slate-900 cursor-pointer"
                       />
                     </th>
                     <th className="py-3 px-4">
@@ -788,7 +781,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         <tr
                           key={client.id}
                           onClick={() => handleOpenDetail(client)}
-                          className="hover:bg-blue-50/40 cursor-pointer transition-colors group"
+                          className="hover:bg-slate-50/40 cursor-pointer transition-colors group"
                         >
                           <td
                             className="py-3.5 px-4 text-center"
@@ -798,14 +791,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => {}}
-                              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              className="rounded border-slate-300 text-slate-700 focus:ring-slate-900 cursor-pointer"
                             />
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-slate-900 group-hover:text-blue-600 transition-colors flex items-center gap-2">
+                            <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors flex items-center gap-2">
                               <span>{displayName}</span>
                               {client.anonymized && (
-                                <span className="text-[10px] px-1.5 py-0.2 bg-amber-50 text-amber-800 rounded border border-amber-200">
+                                <span className="text-[10px] px-1.5 py-0.2 bg-slate-50 text-slate-900 rounded border border-slate-200">
                                   Anonymisé
                                 </span>
                               )}
@@ -844,7 +837,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                 e.stopPropagation();
                                 handleOpenDetail(client);
                               }}
-                              className="px-2.5 py-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 rounded-md border border-blue-200 transition-colors"
+                              className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 rounded-md border border-slate-200 transition-colors"
                             >
                               Fiche →
                             </button>
@@ -885,7 +878,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-800 text-xs font-semibold mb-2 transition-colors"
+                className="inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-900 text-xs font-semibold mb-2 transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la liste</span>
@@ -921,7 +914,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenEdit(selectedClient)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
                 >
                   <Edit className="w-3.5 h-3.5" />
                   <span>Modifier</span>
@@ -941,7 +934,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   onClick={handleExportRGPD}
                   className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5 text-blue-600" />
+                  <Download className="w-3.5 h-3.5 text-slate-700" />
                   <span>Export RGPD</span>
                 </button>
 
@@ -950,7 +943,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   onClick={handleAnonymize}
                   className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-amber-600" />
+                  <Trash2 className="w-3.5 h-3.5 text-slate-700" />
                   <span>Effacer données</span>
                 </button>
               </div>
@@ -968,7 +961,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('synthese')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'synthese'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -982,26 +975,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('documents')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'documents'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <FileCheck className="w-4 h-4" />
                 <span>Documents & notes</span>
-              </button>
-
-              {/* Contacts */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('contacts')}
-                className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
-                  activeTab === 'contacts'
-                    ? 'border-blue-600 text-blue-700 font-bold'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Users className="w-4 h-4" />
-                <span>Contacts</span>
               </button>
 
               {/* Tickets */}
@@ -1010,7 +989,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('tickets')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'tickets'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1026,7 +1005,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('factures')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'factures'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1040,7 +1019,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('devis')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'devis'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1054,7 +1033,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onClick={() => setActiveTab('fidelite')}
                 className={`flex items-center gap-1.5 py-2 px-1 border-b-2 whitespace-nowrap transition-colors ${
                   activeTab === 'fidelite'
-                    ? 'border-blue-600 text-blue-700 font-bold'
+                    ? 'border-slate-900 text-slate-900 font-bold'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1067,25 +1046,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           {/* TAB 1: SYNTHÈSE (Main View Framed in Red in Screenshot 2) */}
           {activeTab === 'synthese' && (
             <div className="space-y-6">
-              {/* 4 KPI CARDS (Framed in Red in User Reference Screenshot 2) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* 1. CA Total (Emerald Green) */}
-                <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
-                  <div className="flex items-center gap-2 text-slate-800 text-xs font-semibold">
-                    <TrendingUp className="w-4 h-4 text-slate-600" />
-                    <span>CA Total</span>
-                  </div>
-                  <div className="my-2.5">
-                    <span className="text-2xl font-bold font-mono text-slate-950">
-                      {clientKPIs.caTotal.toFixed(2).replace('.', ',')} €
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-700 font-medium">
-                    {clientKPIs.paidCount} facture{clientKPIs.paidCount > 1 ? 's' : ''} payée{clientKPIs.paidCount > 1 ? 's' : ''}
-                  </div>
-                </div>
-
-                {/* 2. En attente (Peach / Amber) */}
+              {/* 2 KPI CARDS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* 1. En attente (Peach / Amber) */}
                 <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center gap-2 text-slate-800 text-xs font-semibold">
                     <FileText className="w-4 h-4 text-slate-600" />
@@ -1101,7 +1064,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                 </div>
 
-                {/* 3. Tickets actifs (Light Blue) */}
+                {/* 2. Tickets actifs (Light Blue) */}
                 <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center gap-2 text-slate-800 text-xs font-semibold">
                     <FileCheck className="w-4 h-4 text-slate-600" />
@@ -1114,22 +1077,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-700 font-medium">
                     {clientKPIs.totalTicketsCount} ticket(s) au total
-                  </div>
-                </div>
-
-                {/* 4. Montant moyen (Light Purple) */}
-                <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
-                  <div className="flex items-center gap-2 text-slate-800 text-xs font-semibold">
-                    <TrendingUp className="w-4 h-4 text-slate-600" />
-                    <span>Montant moyen</span>
-                  </div>
-                  <div className="my-2.5">
-                    <span className="text-2xl font-bold font-mono text-slate-950">
-                      {clientKPIs.montantMoyen.toFixed(2).replace('.', ',')} €
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-700 font-medium">
-                    par facture
                   </div>
                 </div>
               </div>
@@ -1240,7 +1187,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 {/* RGPD & Notes Internes */}
                 <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <ShieldCheck className="w-4 h-4 text-slate-700" />
                     <span>Consentement RGPD validé le {new Date(selectedClient.rgpdConsentDate).toLocaleDateString('fr-FR')}</span>
                   </div>
                   <div>
@@ -1267,67 +1214,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     onClientUpdated();
                   }}
                   placeholder="Notes, historique relationnel, consignes spéciales ou préférences..."
-                  className="w-full text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  className="w-full text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900"
                 />
               </div>
 
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900">Pièces Jointes & Contrats</h3>
-                <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-xs text-slate-500 hover:border-blue-400 hover:bg-blue-50/20 cursor-pointer transition-colors">
+                <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-xs text-slate-500 hover:border-slate-400 hover:bg-slate-50/20 cursor-pointer transition-colors">
                   <Upload className="w-6 h-6 text-slate-400 mx-auto mb-2" />
                   <p className="font-semibold text-slate-800">Glissez-déposez vos fichiers ici</p>
                   <p className="text-slate-400 mt-1">Devis signé, carte grise, pièce d'identité ou justificatif de domicile (PDF, PNG, JPG)</p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: CONTACTS */}
-          {activeTab === 'contacts' && (
-            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">Coordonnées et Contacts Liés</h3>
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(selectedClient)}
-                  className="px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition-colors"
-                >
-                  Modifier les coordonnées
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                  <div className="font-semibold text-slate-900 flex items-center gap-2">
-                    <UserCheck className="w-4 h-4 text-blue-600" />
-                    <span>Contact Principal</span>
-                  </div>
-                  <div className="text-slate-700">
-                    {selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName}
-                  </div>
-                  <div className="text-slate-500 font-mono">Tél : {selectedClient.phone}</div>
-                  <div className="text-slate-500">Email : {selectedClient.email || 'Aucun'}</div>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                  <div className="font-semibold text-slate-900 flex items-center gap-2">
-                    <Building className="w-4 h-4 text-slate-600" />
-                    <span>Entreprise / Facturation</span>
-                  </div>
-                  <div className="text-slate-700">
-                    {selectedClient.company || 'Particulier'}
-                  </div>
-                  {selectedClient.siret && (
-                    <div className="text-slate-500 font-mono">SIRET : {selectedClient.siret}</div>
-                  )}
-                  {(selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)) && (
-                    <div className="text-slate-500 font-mono">
-                      TVA Intracom : {selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)}
-                    </div>
-                  )}
-                  <div className="text-slate-500">
-                    Adresse : {selectedClient.address} {selectedClient.postalCode} {selectedClient.city}
-                  </div>
                 </div>
               </div>
             </div>
@@ -1364,7 +1260,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                             t.status === 'closed'
                               ? 'bg-slate-100 text-slate-700'
-                              : 'bg-blue-100 text-blue-800'
+                              : 'bg-slate-100 text-slate-900'
                           }`}>
                             {t.status.toUpperCase()}
                           </span>
@@ -1417,8 +1313,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           <span className="font-mono font-bold text-slate-900">{inv.invoiceNumber}</span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                             inv.paymentStatus === 'paid'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
+                              ? 'bg-slate-100 text-slate-900'
+                              : 'bg-slate-100 text-slate-900'
                           }`}>
                             {inv.paymentStatus === 'paid' ? 'Payée' : 'En attente'}
                           </span>
@@ -1466,10 +1362,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           <span className="font-mono font-bold text-slate-900">{d.devisNumber}</span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                             d.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-slate-100 text-slate-900'
                               : d.status === 'rejected'
                               ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-900'
                           }`}>
                             {d.status.toUpperCase()}
                           </span>
@@ -1510,7 +1406,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               </div>
 
               {/* Solde principal */}
-              <div className="p-4 bg-gradient-to-r from-rose-50/80 via-white to-amber-50/60 rounded-xl border border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-4 bg-gradient-to-r from-rose-50/80 via-white to-slate-50/60 rounded-xl border border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
                     <Gift className="w-4 h-4 text-rose-600" />
@@ -1534,7 +1430,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                   <div className="border-x border-slate-100 px-2">
                     <div className="text-slate-400 font-medium">Acquis</div>
-                    <div className="font-bold font-mono text-emerald-700">
+                    <div className="font-bold font-mono text-slate-900">
                       +{loyaltyBreakdown.earnedPoints} pts
                     </div>
                   </div>
@@ -1542,7 +1438,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <div className="text-slate-400 font-medium">Ajust./Utilisés</div>
                     <div
                       className={`font-bold font-mono ${
-                        loyaltyBreakdown.adjustmentPoints >= 0 ? 'text-blue-700' : 'text-amber-700'
+                        loyaltyBreakdown.adjustmentPoints >= 0 ? 'text-slate-900' : 'text-slate-900'
                       }`}
                     >
                       {loyaltyBreakdown.adjustmentPoints >= 0
@@ -1558,7 +1454,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 <div
                   className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
                     loyaltyFeedback.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      ? 'bg-slate-50 border-slate-200 text-slate-900'
                       : 'bg-rose-50 border-rose-200 text-rose-800'
                   }`}
                 >
@@ -1622,7 +1518,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         setLoyaltyFeedback({ type: 'success', text: `+${qty} points crédités sur le compte de ${selectedClient.firstName} ${selectedClient.lastName}.` });
                         onClientUpdated();
                       }}
-                      className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs transition-colors"
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-2xs transition-colors"
                     >
                       + Ajouter points
                     </button>
@@ -1716,7 +1612,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </div>
                         <span
                           className={`font-mono font-bold whitespace-nowrap ${
-                            entry.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                            entry.delta >= 0 ? 'text-slate-900' : 'text-rose-700'
                           }`}
                         >
                           {entry.delta >= 0 ? `+${entry.delta}` : entry.delta} pts
@@ -1771,7 +1667,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     onClick={() => setNewClient({ ...newClient, clientType: 'professionnel' })}
                     className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
                       newClient.clientType === 'professionnel'
-                        ? 'bg-white text-blue-700 shadow-2xs'
+                        ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
@@ -2003,7 +1899,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Enregistrer Client
                 </button>
@@ -2049,7 +1945,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     onClick={() => setEditClientForm({ ...editClientForm, clientType: 'professionnel' })}
                     className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
                       editClientForm.clientType === 'professionnel'
-                        ? 'bg-white text-blue-700 shadow-2xs'
+                        ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
@@ -2267,7 +2163,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Enregistrer
                 </button>
@@ -2302,7 +2198,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
                 placeholder={'Dupont;Jean;+33611223344;jean.dupont@test.fr;12 rue Neuve;69001;Lyon\nMartin;Claire;+33655667788;claire@test.fr;4 place Bellecour;69002;Lyon'}
-                className="w-full p-3 font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full p-3 font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/20"
               />
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
@@ -2315,7 +2211,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Lancer l'importation
                 </button>
@@ -2341,7 +2237,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             </div>
 
             {/* Virtual Card representation */}
-            <div className="p-5 rounded-2xl bg-gradient-to-tr from-slate-900 via-indigo-950 to-rose-950 text-white text-left shadow-lg relative overflow-hidden">
+            <div className="p-5 rounded-2xl bg-gradient-to-tr from-slate-900 via-slate-900 to-rose-950 text-white text-left shadow-lg relative overflow-hidden">
               <div className="flex justify-between items-start">
                 <div className="text-[10px] tracking-widest uppercase opacity-80">CARTE FIDÉLITÉ ATELIER</div>
                 <Gift className="w-4 h-4 text-rose-300" />
@@ -2454,7 +2350,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Créer la facture
                 </button>
@@ -2524,7 +2420,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Créer le devis
                 </button>
@@ -2665,7 +2561,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
                 >
                   Ouvrir le ticket
                 </button>

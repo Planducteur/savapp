@@ -8,9 +8,9 @@ import { motion } from 'motion/react';
 import { SAVTicket, TicketStatus } from '@/src/types';
 import { api } from '@/src/services/api';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import { TicketsKanbanBoard } from './TicketsKanbanBoard';
 import {
-  ForgeTextShimmer,
   ForgeSegmentedTabs,
   ForgeReveal,
 } from '@/src/components/ui';
@@ -50,11 +50,11 @@ const STATUS_FILTERS: Array<{ id: 'all' | TicketStatus; label: string }> = [
 
 const STATUS_STYLES: Record<TicketStatus, { bg: string; text: string; label: string }> = {
   received: { bg: 'bg-slate-100', text: 'text-slate-800', label: 'Reçu' },
-  diagnosing: { bg: 'bg-blue-50', text: 'text-blue-800', label: 'En diagnostic' },
-  to_order: { bg: 'bg-orange-50', text: 'text-orange-800', label: 'À commander' },
+  diagnosing: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'En diagnostic' },
+  to_order: { bg: 'bg-orange-50', text: 'text-orange-700', label: 'À commander' },
   waiting_parts: { bg: 'bg-amber-50', text: 'text-amber-800', label: 'Attente pièces' },
-  repaired: { bg: 'bg-purple-50', text: 'text-purple-800', label: 'Réparé' },
-  ready: { bg: 'bg-emerald-50', text: 'text-emerald-800', label: 'Prêt pour retrait' },
+  repaired: { bg: 'bg-indigo-50', text: 'text-indigo-700', label: 'Réparé' },
+  ready: { bg: 'bg-emerald-50', text: 'text-emerald-700', label: 'Prêt pour retrait' },
   closed: { bg: 'bg-slate-200', text: 'text-slate-700', label: 'Clôturé & Facturé' },
 };
 
@@ -180,43 +180,40 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Action Bar & Metrics */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">
-            <ForgeTextShimmer>Atelier SAV</ForgeTextShimmer>
-          </h1>
-        </div>
+      <PageHeader
+        tab="tickets"
+        actions={
+          <>
+            {/* View Mode Toggle: En ligne vs En colonne */}
+            <ForgeSegmentedTabs
+              layoutId="tickets-view-mode-tabs"
+              value={viewMode}
+              onChange={(val) => handleViewModeChange(val)}
+              options={[
+                {
+                  value: 'list',
+                  label: 'En ligne',
+                  icon: <LayoutList className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'board',
+                  label: 'En colonne',
+                  icon: <Columns3 className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
 
-        <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
-          {/* View Mode Toggle: En ligne vs En colonne */}
-          <ForgeSegmentedTabs
-            layoutId="tickets-view-mode-tabs"
-            value={viewMode}
-            onChange={(val) => handleViewModeChange(val)}
-            options={[
-              {
-                value: 'list',
-                label: 'En ligne',
-                icon: <LayoutList className="w-3.5 h-3.5" />,
-              },
-              {
-                value: 'board',
-                label: 'En colonne',
-                icon: <Columns3 className="w-3.5 h-3.5" />,
-              },
-            ]}
-          />
-
-          <button
-            type="button"
-            onClick={onNewTicket}
-            className="btn-primary"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Prise en charge</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={onNewTicket}
+              className="btn-primary"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Prise en charge</span>
+            </button>
+          </>
+        }
+      />
 
       {boardNotice && (
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
@@ -235,7 +232,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       )}
 
       {/* Filter Tabs & Search Bar */}
-      <ForgeReveal delay={0.04} className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+      <ForgeReveal delay={0.04} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
         {/* Search & Urgency row */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -258,7 +255,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <select
               value={urgencyFilter}
               onChange={(e) => setUrgencyFilter(e.target.value)}
@@ -269,6 +266,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               <option value="urgent">Urgent</option>
               <option value="express">Express</option>
             </select>
+
+            <span className="text-xs text-slate-500 whitespace-nowrap pl-1">
+              {filteredTickets.length} dossier{filteredTickets.length > 1 ? 's' : ''} trouvé{filteredTickets.length > 1 ? 's' : ''}
+            </span>
           </div>
         </div>
 
@@ -278,15 +279,15 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-bold text-slate-500">Filtres actifs :</span>
               {activeFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 text-slate-900 border border-slate-200 text-[11px] font-medium">
                   Statut : {STATUS_FILTERS.find((f) => f.id === activeFilter)?.label || activeFilter}
-                  <button type="button" onClick={() => setActiveFilter('all')} className="hover:text-blue-900 font-bold ml-0.5">×</button>
+                  <button type="button" onClick={() => setActiveFilter('all')} className="hover:text-slate-900 font-bold ml-0.5">×</button>
                 </span>
               )}
               {urgencyFilter !== 'all' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 text-slate-900 border border-slate-200 text-[11px] font-medium">
                   Urgence : {urgencyFilter}
-                  <button type="button" onClick={() => setUrgencyFilter('all')} className="hover:text-amber-900 font-bold ml-0.5">×</button>
+                  <button type="button" onClick={() => setUrgencyFilter('all')} className="hover:text-slate-900 font-bold ml-0.5">×</button>
                 </span>
               )}
               {searchQuery.trim() !== '' && (
@@ -304,50 +305,57 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                 setUrgencyFilter('all');
                 setSearchQuery('');
               }}
-              className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline underline-offset-2"
+              className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 underline underline-offset-2"
             >
               Réinitialiser les filtres
             </button>
           </div>
         )}
 
-        <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-          <span>{filteredTickets.length} dossier{filteredTickets.length > 1 ? 's' : ''} trouvé{filteredTickets.length > 1 ? 's' : ''}</span>
-        </div>
-
         {/* Status segmented buttons (shown in list mode) */}
         {viewMode === 'list' && (
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 pt-2 border-t border-slate-100">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 pt-2 border-t border-slate-100">
             {STATUS_FILTERS.map((f) => {
               const count =
                 f.id === 'all'
                   ? tickets.length
                   : tickets.filter((t) => t.status === f.id).length;
               const isActive = activeFilter === f.id;
+
+              const colorMap: Record<string, { bg: string; hover: string; text: string; border: string }> = {
+                all: { bg: 'bg-slate-100/70', hover: 'hover:bg-slate-200/70', text: 'text-slate-800', border: 'border-slate-200/80' },
+                received: { bg: 'bg-slate-100/70', hover: 'hover:bg-slate-200/70', text: 'text-slate-800', border: 'border-slate-200/80' },
+                diagnosing: { bg: 'bg-blue-50/70', hover: 'hover:bg-blue-100/70', text: 'text-blue-800', border: 'border-blue-200/80' },
+                to_order: { bg: 'bg-orange-50/70', hover: 'hover:bg-orange-100/70', text: 'text-orange-800', border: 'border-orange-200/80' },
+                waiting_parts: { bg: 'bg-amber-50/70', hover: 'hover:bg-amber-100/70', text: 'text-amber-800', border: 'border-amber-200/80' },
+                repaired: { bg: 'bg-indigo-50/70', hover: 'hover:bg-indigo-100/70', text: 'text-indigo-800', border: 'border-indigo-200/80' },
+                ready: { bg: 'bg-emerald-50/70', hover: 'hover:bg-emerald-100/70', text: 'text-emerald-800', border: 'border-emerald-200/80' },
+                closed: { bg: 'bg-purple-50/70', hover: 'hover:bg-purple-100/70', text: 'text-purple-800', border: 'border-purple-200/80' },
+              };
+              const c = colorMap[f.id] || colorMap.all;
+
               return (
                 <button
                   type="button"
                   key={f.id}
                   onClick={() => setActiveFilter(f.id)}
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    isActive
-                      ? 'text-white font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                  className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer border ${c.border} ${c.bg} ${c.hover} ${
+                    isActive ? 'ring-2 ring-slate-900/20 shadow-xs scale-[1.01]' : ''
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="tickets-status-filter-pill"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-lg bg-slate-900 shadow-sm"
+                      className="absolute inset-0 rounded-xl bg-slate-900/10 shadow-xs pointer-events-none"
                     />
                   )}
-                  <span className="relative z-10">{f.label}</span>
+                  <span className={`relative z-10 ${isActive ? 'font-bold text-slate-900' : c.text}`}>{f.label}</span>
                   <span
                     className={`relative z-10 text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
                       isActive
-                        ? 'bg-slate-700/90 text-slate-100'
-                        : 'bg-slate-200/70 text-slate-600'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-white/80 text-slate-700 border border-slate-200/60'
                     }`}
                   >
                     {count}
@@ -390,7 +398,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       ) : (
         <div className="space-y-4">
           {/* Desktop Table View */}
-          <div className="hidden md:block bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
@@ -465,10 +473,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           </span>
                           <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
                             {t.devis?.status === 'approved' && (
-                              <span className="text-blue-700 font-medium">Devis signé</span>
+                              <span className="text-slate-900 font-medium">Devis signé</span>
                             )}
                             {(api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber) && (
-                              <span className="text-emerald-700 font-medium">
+                              <span className="text-slate-900 font-medium">
                                 · Facturé {api.getTicketInvoice(t)?.invoiceNumber || t.invoiceNumber}
                               </span>
                             )}
@@ -484,7 +492,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.allocatedParts.length} pièce(s) allouée(s)
                           </div>
                           {Boolean(t.qualireparBonus && t.qualireparBonus > 0) && (
-                            <div className="text-[10px] text-emerald-600 font-sans">
+                            <div className="text-[10px] text-slate-700 font-sans">
                               Bonus -{t.qualireparBonus}€
                             </div>
                           )}
@@ -494,7 +502,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                           <div
                             className={`font-bold text-xs ${
-                              t.balanceDue === 0 ? 'text-slate-400' : 'text-amber-800'
+                              t.balanceDue === 0 ? 'text-slate-400' : 'text-slate-900'
                             }`}
                           >
                             {t.balanceDue.toFixed(2)} €
@@ -522,7 +530,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               type="button"
                               title="Devis & Signature"
                               onClick={() => onOpenDevis(t)}
-                              className="p-2 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
                             >
                               <FileText className="w-4 h-4" />
                             </button>
@@ -531,7 +539,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               type="button"
                               title="Facture Normalisée"
                               onClick={() => onOpenTiime(t)}
-                              className="p-2 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
                             >
                               <ShieldCheck className="w-4 h-4" />
                             </button>
@@ -577,7 +585,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-mono">
                     <div>
                       <span className="font-bold text-slate-900">{t.totalTTC.toFixed(2)} € TTC</span>
-                      {t.balanceDue > 0 && <span className="text-amber-800 ml-2">({t.balanceDue.toFixed(2)} € dus)</span>}
+                      {t.balanceDue > 0 && <span className="text-slate-900 ml-2">({t.balanceDue.toFixed(2)} € dus)</span>}
                     </div>
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
@@ -591,7 +599,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenDevis(t)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        className="p-2 text-slate-700 hover:bg-slate-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
                         title="Devis"
                       >
                         <FileText className="w-4 h-4" />
@@ -599,7 +607,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenTiime(t)}
-                        className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        className="p-2 text-slate-700 hover:bg-slate-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
                         title="Facture"
                       >
                         <ShieldCheck className="w-4 h-4" />
@@ -621,6 +629,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               setPage(1);
             }}
             itemLabel="dossiers SAV"
+            className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-5 py-3.5"
           />
         </div>
       )}

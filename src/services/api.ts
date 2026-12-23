@@ -7749,6 +7749,11 @@ SET FOREIGN_KEY_CHECKS = 1;
     };
     this.interventions = [newIntervention, ...this.interventions];
     this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+    this.dispatchHook('actionInterventionCreated', {
+      interventionNumber: newIntervention.interventionNumber,
+      clientName: newIntervention.clientName,
+      totalTTC: newIntervention.totalTTC,
+    });
     return newIntervention;
   }
 
@@ -7758,6 +7763,7 @@ SET FOREIGN_KEY_CHECKS = 1;
     diagnosticReport?: string,
     paymentStatus?: OnSiteIntervention['paymentStatus']
   ) {
+    const target = this.interventions.find((item) => item.id === id);
     this.interventions = this.interventions.map((item) => {
       if (item.id === id) {
         return {
@@ -7770,6 +7776,13 @@ SET FOREIGN_KEY_CHECKS = 1;
       return item;
     });
     this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+    if (status === 'completed' && target) {
+      this.dispatchHook('actionInterventionCompleted', {
+        interventionId: target.id,
+        interventionNumber: target.interventionNumber,
+        paymentStatus: paymentStatus ?? target.paymentStatus,
+      });
+    }
   }
 
   convertInterventionToTicket(
@@ -7939,6 +7952,11 @@ SET FOREIGN_KEY_CHECKS = 1;
       ticket.id,
       `Intervention ${intervention.interventionNumber} convertie en ticket SAV ${ticket.code} pour ${client.firstName} ${client.lastName}`
     );
+
+    this.dispatchHook('actionInterventionConvertedToTicket', {
+      interventionNumber: intervention.interventionNumber,
+      ticketCode: ticket.code,
+    });
 
     return ticket;
   }

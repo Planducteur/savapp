@@ -6,6 +6,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { DatabaseConfig, DatabaseEngine, DatabaseTableInfo, SqlExportOptions } from '@/src/types';
 import { api } from '@/src/services/api';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   Database,
   Server,
@@ -38,6 +39,7 @@ import {
   Unlock,
   AlertTriangle,
   X,
+  FolderOpen,
 } from 'lucide-react';
 
 export const DatabaseManagerView: React.FC = () => {
@@ -465,39 +467,33 @@ export const DatabaseManagerView: React.FC = () => {
       />
 
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Base de Données & Export SQL Formaté
-            </h1>
-          </div>
-        </div>
-
-        {/* Indicateur d'État Système Complet (Connexion + Sync + Heure) */}
-        <button
-          type="button"
-          onClick={checkDbStatus}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors self-start sm:self-auto shrink-0 ${
-            dbStatus.connected
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-              : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-          }`}
-          title={dbStatus.connected ? `Base de données active (${dbStatus.engine || 'SQL'}) — Synchronisé à ${dbStatus.lastSyncedAt} (cliquer pour vérifier)` : 'Base de données déconnectée (cliquer pour vérifier)'}
-        >
-          <span className={`w-2 h-2 rounded-full ${dbStatus.isSyncing ? 'bg-amber-500 animate-ping' : dbStatus.connected ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-          <span>{dbStatus.isSyncing ? 'Synchro en cours...' : dbStatus.connected ? `DB OK (Sync ${dbStatus.lastSyncedAt})` : 'DB KO (Hors ligne)'}</span>
-        </button>
-      </div>
+      <PageHeader
+        tab="database"
+        actions={
+          <button
+            type="button"
+            onClick={checkDbStatus}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors shrink-0 ${
+              dbStatus.connected
+                ? 'bg-slate-50 text-slate-900 border-slate-200 hover:bg-slate-100'
+                : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+            }`}
+            title={dbStatus.connected ? `Base de données active (${dbStatus.engine || 'SQL'}) — Synchronisé à ${dbStatus.lastSyncedAt} (cliquer pour vérifier)` : 'Base de données déconnectée (cliquer pour vérifier)'}
+          >
+            <span className={`w-2 h-2 rounded-full ${dbStatus.isSyncing ? 'bg-slate-500 animate-ping' : dbStatus.connected ? 'bg-slate-500' : 'bg-rose-500'}`} />
+            <span>{dbStatus.isSyncing ? 'Synchro en cours...' : dbStatus.connected ? `DB OK (Sync ${dbStatus.lastSyncedAt})` : 'DB KO (Hors ligne)'}</span>
+          </button>
+        }
+      />
 
       {/* Tabs Navigation */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+      <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border border-slate-200/80 px-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         <button
           type="button"
           onClick={() => setActiveTab('hosting')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
             activeTab === 'hosting'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
+              ? 'border-slate-900 text-slate-700 bg-slate-50/50'
               : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
@@ -510,11 +506,11 @@ export const DatabaseManagerView: React.FC = () => {
           onClick={() => setActiveTab('export_sql')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
             activeTab === 'export_sql'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
+              ? 'border-slate-900 text-slate-700 bg-slate-50/50'
               : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-amber-500" />
+          <Sparkles className="w-4 h-4 text-slate-600" />
           <span>Export / Import</span>
         </button>
 
@@ -523,7 +519,7 @@ export const DatabaseManagerView: React.FC = () => {
           onClick={() => setActiveTab('tables')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
             activeTab === 'tables'
-              ? 'border-blue-600 text-blue-600 bg-blue-50/50'
+              ? 'border-slate-900 text-slate-700 bg-slate-50/50'
               : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
@@ -538,20 +534,20 @@ export const DatabaseManagerView: React.FC = () => {
         <div
           className={`p-4 rounded-xl border flex items-start justify-between gap-3 ${
             restoreMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-slate-50 border-slate-200 text-slate-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
           }`}
         >
           <div className="flex items-start gap-3">
             {restoreMessage.type === 'success' ? (
-              <FileCheck2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <FileCheck2 className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
             ) : (
               <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             )}
             <div>
               <div className="font-bold text-sm">{restoreMessage.text}</div>
               {restoreMessage.stats && (
-                <div className="text-xs text-emerald-800 mt-1 flex flex-wrap gap-3 font-mono">
+                <div className="text-xs text-slate-900 mt-1 flex flex-wrap gap-3 font-mono">
                   <span><strong>{restoreMessage.stats.tickets}</strong> dossiers SAV</span>
                   <span><strong>{restoreMessage.stats.clients}</strong> clients</span>
                   <span><strong>{restoreMessage.stats.inventory}</strong> pièces atelier & boutique</span>
@@ -576,7 +572,7 @@ export const DatabaseManagerView: React.FC = () => {
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
-                <Upload className="w-5 h-5 text-blue-600" />
+                <Upload className="w-5 h-5 text-slate-700" />
                 <h3 className="font-bold text-slate-900 text-base">Restaurer une sauvegarde SQL</h3>
               </div>
               <button
@@ -598,9 +594,10 @@ export const DatabaseManagerView: React.FC = () => {
                 fileInputRef.current?.click();
                 setShowRestoreModal(false);
               }}
-              className="w-full py-3 px-4 bg-slate-100 hover:bg-slate-200 border-2 border-dashed border-slate-300 rounded-xl text-center text-xs font-semibold text-slate-700 transition-colors"
+              className="w-full py-3 px-4 bg-slate-100 hover:bg-slate-200 border-2 border-dashed border-slate-300 rounded-xl text-center text-xs font-semibold text-slate-700 transition-colors flex items-center justify-center gap-2"
             >
-              📁 Choisir un fichier .sql sur votre ordinateur
+              <FolderOpen className="w-4 h-4 text-slate-600" />
+              <span>Choisir un fichier .sql sur votre ordinateur</span>
             </button>
 
             <div>
@@ -628,7 +625,7 @@ export const DatabaseManagerView: React.FC = () => {
                 type="button"
                 disabled={!pasteSqlText.trim()}
                 onClick={() => executeRestore(pasteSqlText)}
-                className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg disabled:opacity-50"
               >
                 Restaurer les Données
               </button>
@@ -642,7 +639,7 @@ export const DatabaseManagerView: React.FC = () => {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
@@ -664,8 +661,8 @@ export const DatabaseManagerView: React.FC = () => {
               </button>
             </div>
 
-            <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed bg-amber-50/70 border border-amber-200/80 rounded-xl p-4">
-              <p className="font-semibold text-amber-950">
+            <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed bg-slate-50/70 border border-slate-200/80 rounded-xl p-4">
+              <p className="font-semibold text-slate-900">
                 Points importants à vérifier avant de continuer :
               </p>
               <ul className="space-y-1.5 list-disc pl-4 text-slate-700">
@@ -676,7 +673,7 @@ export const DatabaseManagerView: React.FC = () => {
                   <strong>Impact sur la connexion active :</strong> modifier l&apos;hôte, la base ou les identifiants bascule l&apos;application vers un autre stockage et interrompt la synchronisation actuelle.
                 </li>
                 <li>
-                  <strong>Prérequis techniques :</strong> munissez-vous de vos identifiants SQL exacts (hôte, port, nom de base, utilisateur, mot de passe) et vérifiez que le préfixe des tables (ex. <code className="font-mono bg-white px-1 py-0.5 rounded border border-amber-200">sav_</code>) correspond si vous reprenez une base existante.
+                  <strong>Prérequis techniques :</strong> munissez-vous de vos identifiants SQL exacts (hôte, port, nom de base, utilisateur, mot de passe) et vérifiez que le préfixe des tables (ex. <code className="font-mono bg-white px-1 py-0.5 rounded border border-slate-200">sav_</code>) correspond si vous reprenez une base existante.
                 </li>
               </ul>
             </div>
@@ -696,7 +693,7 @@ export const DatabaseManagerView: React.FC = () => {
                   setDbParamsUnlocked(true);
                   setShowDbUnlockConfirm(false);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg shadow-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow-xs transition-colors"
               >
                 <Unlock className="w-3.5 h-3.5" />
                 <span>Oui, j&apos;ai compris — Déverrouiller</span>
@@ -712,11 +709,11 @@ export const DatabaseManagerView: React.FC = () => {
       {activeTab === 'export_sql' && (
         <div className="space-y-6">
           {/* Header Summary Card */}
-          <div className="p-6 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl shadow-md border border-slate-800 space-y-4">
+          <div className="p-6 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-900 text-white rounded-2xl shadow-md border border-slate-800 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 text-[11px] font-semibold mb-2 border border-blue-400/30">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-500/20 text-slate-300 text-[11px] font-semibold mb-2 border border-slate-400/30">
+                  <Sparkles className="w-3.5 h-3.5 text-slate-500" />
                   <span>Export Direct depuis le Stockage Local (LocalStorage)</span>
                 </div>
                 <h2 className="text-lg font-bold text-white tracking-tight">
@@ -731,7 +728,7 @@ export const DatabaseManagerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleDownloadCustomDump}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
                   title="Exporter les données dans un dump SQL formaté pour OVH ou Hostinger"
                 >
                   <Download className="w-4 h-4" />
@@ -741,7 +738,7 @@ export const DatabaseManagerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleDownloadJsonBackup}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-500 text-white rounded-xl text-xs font-bold shadow-lg transition-all"
                   title="Exporter l'intégralité des données et paramètres en JSON pour migration rapide"
                 >
                   <FileCheck2 className="w-4 h-4" />
@@ -751,7 +748,7 @@ export const DatabaseManagerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-bold shadow-lg transition-all"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-500 hover:bg-slate-500 text-slate-950 rounded-xl text-xs font-bold shadow-lg transition-all"
                   title="Importer et restaurer une sauvegarde .sql ou .json"
                 >
                   <Upload className="w-4 h-4" />
@@ -763,7 +760,7 @@ export const DatabaseManagerView: React.FC = () => {
                   onClick={handleCopyCustomDump}
                   className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-all"
                 >
-                  {copiedCustomSql ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedCustomSql ? <Check className="w-4 h-4 text-slate-500" /> : <Copy className="w-4 h-4" />}
                   <span>{copiedCustomSql ? 'Copié !' : 'Copier SQL'}</span>
                 </button>
               </div>
@@ -777,27 +774,27 @@ export const DatabaseManagerView: React.FC = () => {
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Dossiers SAV</span>
-                <span className="text-base font-bold text-blue-400 font-mono">{localStats.tickets}</span>
+                <span className="text-base font-bold text-slate-500 font-mono">{localStats.tickets}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Factures</span>
-                <span className="text-base font-bold text-emerald-300 font-mono">{localStats.invoices}</span>
+                <span className="text-base font-bold text-slate-300 font-mono">{localStats.invoices}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Devis</span>
-                <span className="text-base font-bold text-sky-300 font-mono">{localStats.devis}</span>
+                <span className="text-base font-bold text-slate-300 font-mono">{localStats.devis}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Pièces & Stock</span>
-                <span className="text-base font-bold text-emerald-400 font-mono">{localStats.inventory}</span>
+                <span className="text-base font-bold text-slate-500 font-mono">{localStats.inventory}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Ventes Caisse</span>
-                <span className="text-base font-bold text-amber-400 font-mono">{localStats.salesCount}</span>
+                <span className="text-base font-bold text-slate-500 font-mono">{localStats.salesCount}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Audit NF525</span>
-                <span className="text-base font-bold text-purple-400 font-mono">{localStats.auditLogs}</span>
+                <span className="text-base font-bold text-slate-500 font-mono">{localStats.auditLogs}</span>
               </div>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Utilisateurs</span>
@@ -825,7 +822,7 @@ export const DatabaseManagerView: React.FC = () => {
                     value={exportOptions.databaseName}
                     onChange={(e) => setExportOptions({ ...exportOptions, databaseName: e.target.value })}
                     placeholder="ex: u123456789_savio ou nom_base"
-                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
                     Utilisé dans les commentaires d'en-tête et noms de fichier
@@ -841,7 +838,7 @@ export const DatabaseManagerView: React.FC = () => {
                     value={exportOptions.tablePrefix}
                     onChange={(e) => setExportOptions({ ...exportOptions, tablePrefix: e.target.value })}
                     placeholder="sav_"
-                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
                     Ex: <code>sav_clients</code>, <code>sav_tickets</code>
@@ -861,7 +858,7 @@ export const DatabaseManagerView: React.FC = () => {
                       type="checkbox"
                       checked={exportOptions.batchInserts}
                       onChange={(e) => setExportOptions({ ...exportOptions, batchInserts: e.target.checked })}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
+                      className="w-4 h-4 text-slate-700 rounded border-slate-300 mt-0.5"
                     />
                     <div>
                       <span className="text-xs font-semibold text-slate-800 block">
@@ -878,7 +875,7 @@ export const DatabaseManagerView: React.FC = () => {
                       type="checkbox"
                       checked={exportOptions.includeDropTable}
                       onChange={(e) => setExportOptions({ ...exportOptions, includeDropTable: e.target.checked })}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
+                      className="w-4 h-4 text-slate-700 rounded border-slate-300 mt-0.5"
                     />
                     <div>
                       <span className="text-xs font-semibold text-slate-800 block">
@@ -895,7 +892,7 @@ export const DatabaseManagerView: React.FC = () => {
                       type="checkbox"
                       checked={exportOptions.includeCreateDb}
                       onChange={(e) => setExportOptions({ ...exportOptions, includeCreateDb: e.target.checked })}
-                      className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
+                      className="w-4 h-4 text-slate-700 rounded border-slate-300 mt-0.5"
                     />
                     <div>
                       <span className="text-xs font-semibold text-slate-800 block">
@@ -925,7 +922,7 @@ export const DatabaseManagerView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => toggleAllTables(true)}
-                    className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold"
+                    className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                   >
                     Tout cocher
                   </button>
@@ -1003,7 +1000,7 @@ export const DatabaseManagerView: React.FC = () => {
                       key={item.key}
                       className={`flex items-start justify-between p-2.5 rounded-xl border transition-colors cursor-pointer ${
                         isChecked
-                          ? 'border-blue-200 bg-blue-50/40'
+                          ? 'border-slate-200 bg-slate-50/40'
                           : 'border-slate-200 bg-slate-50 opacity-60'
                       }`}
                     >
@@ -1020,7 +1017,7 @@ export const DatabaseManagerView: React.FC = () => {
                               },
                             })
                           }
-                          className="w-4 h-4 text-blue-600 rounded border-slate-300 mt-0.5"
+                          className="w-4 h-4 text-slate-700 rounded border-slate-300 mt-0.5"
                         />
                         <div>
                           <span className="text-xs font-bold text-slate-800 block">
@@ -1048,7 +1045,7 @@ export const DatabaseManagerView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDownloadCustomDump}
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
+                className="flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
               >
                 <Download className="w-4 h-4" />
                 <span>Télécharger le Dump SQL Formaté (.sql)</span>
@@ -1059,7 +1056,7 @@ export const DatabaseManagerView: React.FC = () => {
                 onClick={handleCopyCustomDump}
                 className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors"
               >
-                {copiedCustomSql ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-600" />}
+                {copiedCustomSql ? <Check className="w-4 h-4 text-slate-700" /> : <Copy className="w-4 h-4 text-slate-600" />}
                 <span>{copiedCustomSql ? 'SQL Copié !' : 'Copier'}</span>
               </button>
 
@@ -1092,23 +1089,23 @@ export const DatabaseManagerView: React.FC = () => {
                   onClick={handleCopyCustomDump}
                   className="flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-mono"
                 >
-                  {copiedCustomSql ? <Check className="w-3 h-3 text-emerald-400" /> : <Code className="w-3 h-3" />}
+                  {copiedCustomSql ? <Check className="w-3 h-3 text-slate-500" /> : <Code className="w-3 h-3" />}
                   <span>{copiedCustomSql ? 'Copié !' : 'Copier Tout'}</span>
                 </button>
               </div>
-              <pre className="font-mono text-[11px] text-emerald-400 overflow-x-auto max-h-96 whitespace-pre leading-relaxed">
+              <pre className="font-mono text-[11px] text-slate-500 overflow-x-auto max-h-96 whitespace-pre leading-relaxed">
                 {generatedSqlDump}
               </pre>
             </div>
           )}
 
           {/* Step-by-Step phpMyAdmin Import Reminder Card */}
-          <div className="p-5 bg-blue-50/60 rounded-2xl border border-blue-200 text-xs text-blue-900 space-y-2.5">
-            <div className="flex items-center gap-2 font-bold text-sm text-blue-950">
-              <BookOpen className="w-4 h-4 text-blue-600" />
+          <div className="p-5 bg-slate-50/60 rounded-2xl border border-slate-200 text-xs text-slate-900 space-y-2.5">
+            <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+              <BookOpen className="w-4 h-4 text-slate-700" />
               <span>Comment importer ce fichier dans phpMyAdmin sur OVH ou Hostinger ?</span>
             </div>
-            <ol className="list-decimal list-inside space-y-1 text-blue-900/90 leading-relaxed pl-1">
+            <ol className="list-decimal list-inside space-y-1 text-slate-900/90 leading-relaxed pl-1">
               <li>Téléchargez le fichier <strong>.sql</strong> via le bouton ci-dessus.</li>
               <li>Connectez-vous à votre espace <strong>OVH Web Cloud</strong> ou <strong>Hostinger hPanel</strong> et ouvrez <strong>phpMyAdmin</strong>.</li>
               <li>Dans la colonne de gauche de phpMyAdmin, sélectionnez le nom de votre base de données.</li>
@@ -1129,14 +1126,14 @@ export const DatabaseManagerView: React.FC = () => {
           <div
             className={`p-5 rounded-2xl border shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0 ${
               dbConfig.isConnected
-                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-                : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                ? 'bg-slate-50/80 border-slate-200 text-slate-900'
+                : 'bg-slate-50/80 border-slate-200 text-slate-900'
             }`}
           >
             <div className="flex items-start gap-3 min-w-0 max-w-full flex-1">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  dbConfig.isConnected ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
+                  dbConfig.isConnected ? 'bg-slate-900 text-white' : 'bg-slate-500 text-white'
                 }`}
               >
                 <Database className="w-5 h-5" />
@@ -1149,7 +1146,7 @@ export const DatabaseManagerView: React.FC = () => {
                       : 'Aucune base de données SQL connectée'}
                   </span>
                   {dbConfig.isConnected && (
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 border border-slate-300 shrink-0">
                       {dbConfig.syncStatus === 'syncing'
                         ? 'Synchronisation...'
                         : dbConfig.syncStatus === 'error'
@@ -1177,7 +1174,7 @@ export const DatabaseManagerView: React.FC = () => {
                     type="button"
                     disabled={isPulling}
                     onClick={handlePullFromDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
                   >
                     <ArrowDownToLine className={`w-3.5 h-3.5 ${isPulling ? 'animate-pulse' : ''}`} />
                     <span>{isPulling ? 'Chargement...' : 'Charger depuis BDD (Pull)'}</span>
@@ -1187,7 +1184,7 @@ export const DatabaseManagerView: React.FC = () => {
                     type="button"
                     disabled={isSyncing}
                     onClick={handlePushToDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
                   >
                     <ArrowUpFromLine className={`w-3.5 h-3.5 ${isSyncing ? 'animate-pulse' : ''}`} />
                     <span>{isSyncing ? 'Envoi...' : 'Envoyer vers BDD (Push)'}</span>
@@ -1239,12 +1236,12 @@ export const DatabaseManagerView: React.FC = () => {
             <div
               className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 ${
                 syncFeedback.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  ? 'bg-slate-50 border-slate-200 text-slate-900'
                   : 'bg-rose-50 border-rose-200 text-rose-900'
               }`}
             >
               {syncFeedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
               ) : (
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               )}
@@ -1331,8 +1328,8 @@ export const DatabaseManagerView: React.FC = () => {
             </div>
 
             {dbConfig.engine === 'postgresql' && (
-              <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                <label className="block text-xs font-bold text-emerald-950">
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200 space-y-2">
+                <label className="block text-xs font-bold text-slate-900">
                   URI de connexion Supabase / PostgreSQL (optionnel — remplace les champs séparés)
                 </label>
                 <input
@@ -1340,9 +1337,9 @@ export const DatabaseManagerView: React.FC = () => {
                   value={dbConfig.connectionString || ''}
                   onChange={(e) => setDbConfig({ ...dbConfig, connectionString: e.target.value })}
                   placeholder="postgresql://postgres.votreprojet:MOT_DE_PASSE@aws-0-eu-central-1.pooler.supabase.com:5432/postgres"
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-emerald-300 bg-white focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
-                <p className="text-[11px] text-emerald-800">
+                <p className="text-[11px] text-slate-900">
                   Dans Supabase : cliquez sur <strong>Connect</strong> en haut de votre projet, copiez l'URL <strong>Session Pooler</strong> (recommandé pour IPv4) ou <strong>Direct connection</strong>, puis collez-la ici. Aucune variable <code className="font-mono">DB_SSL</code> n'est nécessaire.
                 </p>
               </div>
@@ -1359,7 +1356,7 @@ export const DatabaseManagerView: React.FC = () => {
                   value={dbConfig.host}
                   onChange={(e) => setDbConfig({ ...dbConfig, host: e.target.value })}
                   placeholder={dbConfig.engine === 'postgresql' ? 'ex: aws-0-eu-central-1.pooler.supabase.com' : 'ex: votrenom.mysql.db ou localhost'}
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql'
@@ -1382,7 +1379,7 @@ export const DatabaseManagerView: React.FC = () => {
                       port: parseInt(e.target.value, 10) || (dbConfig.engine === 'postgresql' ? 5432 : 3306),
                     })
                   }
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql' ? 'Supabase : 5432 ou 6543 (Pooler)' : 'Standard MySQL : 3306'}
@@ -1399,7 +1396,7 @@ export const DatabaseManagerView: React.FC = () => {
                   value={dbConfig.database}
                   onChange={(e) => setDbConfig({ ...dbConfig, database: e.target.value })}
                   placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: u123456789_savio'}
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql' ? 'Par défaut sur Supabase : postgres' : 'Créée au préalable dans votre manager'}
@@ -1416,7 +1413,7 @@ export const DatabaseManagerView: React.FC = () => {
                   value={dbConfig.username}
                   onChange={(e) => setDbConfig({ ...dbConfig, username: e.target.value })}
                   placeholder={dbConfig.engine === 'postgresql' ? 'postgres ou postgres.ref' : 'ex: u123456789_savio'}
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
 
@@ -1431,7 +1428,7 @@ export const DatabaseManagerView: React.FC = () => {
                     value={dbConfig.password || ''}
                     onChange={(e) => setDbConfig({ ...dbConfig, password: e.target.value })}
                     placeholder="••••••••••••"
-                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                    className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                   <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
@@ -1447,7 +1444,7 @@ export const DatabaseManagerView: React.FC = () => {
                   value={dbConfig.prefix}
                   onChange={(e) => setDbConfig({ ...dbConfig, prefix: e.target.value })}
                   placeholder="sav_"
-                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                  className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   Ex: <code>sav_tickets</code>, <code>sav_clients</code>
@@ -1457,9 +1454,9 @@ export const DatabaseManagerView: React.FC = () => {
 
             {/* SSL Option */}
             {dbConfig.engine === 'postgresql' ? (
-              <div className="space-y-2 p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs text-emerald-900">
+              <div className="space-y-2 p-3 bg-slate-50/60 rounded-xl border border-slate-200 text-xs text-slate-900">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0" />
                   <span>
                     <strong>Chiffrement SSL / TLS géré automatiquement :</strong> sur Supabase & PostgreSQL, aucun paramètre <code className="font-mono">DB_SSL</code> n'est nécessaire.
                   </span>
@@ -1475,7 +1472,7 @@ export const DatabaseManagerView: React.FC = () => {
                         sslRejectUnauthorized: e.target.checked ? false : true,
                       })
                     }
-                    className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                    className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-900"
                   />
                   <span>
                     Accepter les certificats SSL auto-signés (utile si erreur <em>self-signed certificate in certificate chain</em> avec Supabase Pooler ou un hébergeur mutualisé)
@@ -1490,7 +1487,7 @@ export const DatabaseManagerView: React.FC = () => {
                     id="ssl-toggle"
                     checked={!!dbConfig.ssl}
                     onChange={(e) => setDbConfig({ ...dbConfig, ssl: e.target.checked })}
-                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                    className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-900"
                   />
                   <label htmlFor="ssl-toggle" className="text-xs text-slate-700 cursor-pointer">
                     <strong>Activer la connexion chiffrée SSL / TLS</strong> (Recommandé pour les connexions MySQL distantes hors réseau local)
@@ -1508,7 +1505,7 @@ export const DatabaseManagerView: React.FC = () => {
                           sslRejectUnauthorized: e.target.checked ? false : true,
                         })
                       }
-                      className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                      className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-900"
                     />
                     <span>Accepter les certificats SSL auto-signés</span>
                   </label>
@@ -1527,7 +1524,7 @@ export const DatabaseManagerView: React.FC = () => {
                       (!dbConfig.host.trim() || !dbConfig.database.trim() || !dbConfig.username.trim()))
                   }
                   onClick={handleConnectAndSync}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
                 >
                   <Database className={`w-4 h-4 ${isConnecting ? 'animate-pulse' : ''}`} />
                   <span>{isConnecting ? 'Connexion...' : 'Se Connecter & Synchroniser'}</span>
@@ -1537,7 +1534,7 @@ export const DatabaseManagerView: React.FC = () => {
                   type="button"
                   disabled={isTesting}
                   onClick={handleTestConnection}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
                 >
                   <RefreshCw className={`w-4 h-4 ${isTesting ? 'animate-spin' : ''}`} />
                   <span>Tester la Connexion</span>
@@ -1559,7 +1556,7 @@ export const DatabaseManagerView: React.FC = () => {
                   onClick={handleSaveConfig}
                   className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition-colors"
                 >
-                  {isSaved ? <Check className="w-4 h-4 text-emerald-600" /> : <ShieldCheck className="w-4 h-4 text-slate-600" />}
+                  {isSaved ? <Check className="w-4 h-4 text-slate-700" /> : <ShieldCheck className="w-4 h-4 text-slate-600" />}
                   <span>{isSaved ? 'Enregistrée !' : 'Mémoriser'}</span>
                 </button>
               </div>
@@ -1571,13 +1568,13 @@ export const DatabaseManagerView: React.FC = () => {
               <div
                 className={`p-4 rounded-xl border text-xs leading-relaxed ${
                   testResult.success
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
                     : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
                 <div className="flex items-start gap-2.5">
                   {testResult.success ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
                   ) : (
                     <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                   )}
@@ -1587,7 +1584,7 @@ export const DatabaseManagerView: React.FC = () => {
                     </div>
                     <div>{testResult.message}</div>
                     {testResult.success && testResult.version && (
-                      <div className="font-mono text-[11px] text-emerald-700 mt-1">
+                      <div className="font-mono text-[11px] text-slate-900 mt-1">
                         Version : <strong>{testResult.version}</strong> · Latence : <strong>{testResult.latencyMs} ms</strong>
                         {testResult.tableCount !== undefined && (
                           <span> · Tables existantes : <strong>{testResult.tableCount}</strong></span>
@@ -1604,12 +1601,12 @@ export const DatabaseManagerView: React.FC = () => {
               <div
                 className={`p-4 rounded-xl border text-xs flex items-start gap-2.5 ${
                   initResult.success
-                    ? 'bg-blue-50 border-blue-200 text-blue-900'
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
                     : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
                 {initResult.success ? (
-                  <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
                 ) : (
                   <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                 )}
@@ -1634,12 +1631,12 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs font-mono">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-xs font-sans">Moteur SGBD</span>
-                <Database className="w-4 h-4 text-blue-600" />
+                <Database className="w-4 h-4 text-slate-700" />
               </div>
               <span className="text-base font-bold text-slate-900 uppercase">
                 {dbConfig.version || `${dbConfig.engine} (MySQL)`}
               </span>
-              <span className={`text-[11px] block mt-0.5 font-sans font-medium ${dbConfig.isConnected ? 'text-emerald-700' : 'text-amber-700'}`}>
+              <span className={`text-[11px] block mt-0.5 font-sans font-medium ${dbConfig.isConnected ? 'text-slate-900' : 'text-slate-900'}`}>
                 {dbConfig.isConnected ? 'Connecté · Temps réel' : 'Hors ligne (Stockage local)'}
               </span>
             </div>
@@ -1660,7 +1657,7 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs font-mono">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-xs font-sans">Tables Relationnelles</span>
-                <Layers className="w-4 h-4 text-purple-600" />
+                <Layers className="w-4 h-4 text-slate-700" />
               </div>
               <span className="text-xl font-bold text-slate-900 tabular-nums">
                 {tables.length} tables
@@ -1673,7 +1670,7 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs font-mono">
               <div className="flex items-center justify-between text-slate-500 mb-1">
                 <span className="text-xs font-sans">Lignes de Données</span>
-                <HardDrive className="w-4 h-4 text-emerald-600" />
+                <HardDrive className="w-4 h-4 text-slate-700" />
               </div>
               <span className="text-xl font-bold text-slate-900 tabular-nums">
                 {totalRows} enregistrements
@@ -1689,13 +1686,13 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="flex items-center gap-2 text-xs">
               <span className="font-semibold text-slate-900">Statut de la base :</span>
               {dbConfig.isConnected ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 text-slate-900 border border-slate-200 font-medium">
+                  <CheckCircle2 className="w-3 h-3 text-slate-700" />
                   Connectée ({dbConfig.database})
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">
-                  <AlertCircle className="w-3 h-3 text-amber-600" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 text-slate-900 border border-slate-200 font-medium">
+                  <AlertCircle className="w-3 h-3 text-slate-700" />
                   Mode local navigateur (Non connectée à MySQL)
                 </span>
               )}
@@ -1725,11 +1722,11 @@ export const DatabaseManagerView: React.FC = () => {
                   onClick={handleCopyDump}
                   className="flex items-center gap-1 px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 rounded font-mono"
                 >
-                  {copiedDump ? <Check className="w-3 h-3 text-emerald-400" /> : <Code className="w-3 h-3" />}
+                  {copiedDump ? <Check className="w-3 h-3 text-slate-500" /> : <Code className="w-3 h-3" />}
                   <span>{copiedDump ? 'Copié !' : 'Copier SQL'}</span>
                 </button>
               </div>
-              <pre className="font-mono text-[11px] text-emerald-400 overflow-x-auto max-h-60 whitespace-pre leading-relaxed">
+              <pre className="font-mono text-[11px] text-slate-500 overflow-x-auto max-h-60 whitespace-pre leading-relaxed">
                 {api.generateSqlDump()}
               </pre>
             </div>
@@ -1794,7 +1791,7 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-2xs p-6 space-y-4">
               <div className="border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <Table className="w-4 h-4 text-blue-600" />
+                  <Table className="w-4 h-4 text-slate-700" />
                   <h2 className="text-base font-bold font-mono text-slate-900">
                     {selectedTable.name}
                   </h2>
@@ -1819,7 +1816,7 @@ export const DatabaseManagerView: React.FC = () => {
                         <td className="py-2 px-3 text-slate-600">{col.type}</td>
                         <td className="py-2 px-3 text-center">
                           {col.primaryKey && (
-                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 text-[10px] font-bold">
                               PRIMARY KEY
                             </span>
                           )}

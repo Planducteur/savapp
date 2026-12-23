@@ -381,7 +381,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
         <div
           className={`flex items-center justify-between gap-3 px-4 py-3 rounded-lg border text-sm ${
             banner.type === 'success'
-              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+              ? 'border-slate-300 dark:border-slate-900 bg-slate-50 dark:bg-slate-900/30 text-slate-900 dark:text-slate-200'
               : 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200'
           }`}
         >
@@ -400,7 +400,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <Zap className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <Zap className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Cache Serveur &amp; Requêtes SQL (<span className="font-mono">/var/cache/</span>)
@@ -425,7 +425,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               type="button"
               onClick={handleClearCache}
               disabled={clearingCache}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" />
               {clearingCache ? 'Vidage…' : 'Vider le cache'}
@@ -473,7 +473,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                   type="checkbox"
                   checked={cache?.enabled ?? true}
                   onChange={(e) => handleUpdateCacheConfig({ enabled: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 text-slate-700"
                 />
                 Actif
               </label>
@@ -515,7 +515,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       {/* Section 2 : Durcissement & Posture de Sécurité */}
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <ShieldCheck className="w-5 h-5 text-slate-700 dark:text-slate-500" />
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               Dispositifs de Sécurité &amp; Règles <span className="font-mono">.htaccess</span>
@@ -535,8 +535,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.htaccessExists && posture?.configProtected && posture?.varProtected
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-slate-700 dark:text-slate-500'
+                    : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.htaccessExists ? 'Règles actives' : 'Manquant'}
@@ -549,7 +549,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               </span>
               <span
                 className={`font-mono font-medium shrink-0 ${
-                  posture?.csrfEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                  posture?.csrfEnabled ? 'text-slate-700 dark:text-slate-500' : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.csrfEnabled
@@ -566,8 +566,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 <span
                   className={`font-mono font-medium ${
                     posture?.rateLimiterActive
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
+                      ? 'text-slate-700 dark:text-slate-500'
+                      : 'text-slate-700 dark:text-slate-500'
                   }`}
                 >
                   {posture?.rateLimiterActive
@@ -596,8 +596,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.securityHeadersEnabled
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-slate-700 dark:text-slate-500'
+                    : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.securityHeadersEnabled ? 'Appliqués' : 'Inactifs'}
@@ -611,8 +611,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.compressionEnabled
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-slate-700 dark:text-slate-500'
+                    : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.compressionEnabled
@@ -628,8 +628,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.rbacRoles?.length
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-slate-700 dark:text-slate-500'
+                    : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.rbacRoles?.length
@@ -646,8 +646,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 <span
                   className={`font-mono font-medium ${
                     posture?.installLocked
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
+                      ? 'text-slate-700 dark:text-slate-500'
+                      : 'text-slate-700 dark:text-slate-500'
                   }`}
                 >
                   {posture?.installLocked ? 'Verrouillé' : 'Non verrouillé'}
@@ -672,8 +672,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   !posture?.sessionSecretEphemeral
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
+                    ? 'text-slate-700 dark:text-slate-500'
+                    : 'text-slate-700 dark:text-slate-500'
                 }`}
               >
                 {posture?.sessionSecretEphemeral
@@ -696,8 +696,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
           <span
             className={`font-mono font-medium shrink-0 ${
               typeof window !== 'undefined' && window.location.protocol === 'https:'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-amber-600 dark:text-amber-400'
+                ? 'text-slate-700 dark:text-slate-500'
+                : 'text-slate-700 dark:text-slate-500'
             }`}
           >
             {typeof window !== 'undefined' && window.location.protocol === 'https:'
@@ -724,31 +724,31 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
               <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Client (.tsx)</div>
-                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.clientBoundary}>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-500 mt-0.5 truncate" title={posture.cryptoArchitecture.clientBoundary}>
                   {posture.cryptoArchitecture.clientBoundary}
                 </div>
               </div>
               <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Mots de passe</div>
-                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.passwords}>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-500 mt-0.5 truncate" title={posture.cryptoArchitecture.passwords}>
                   {posture.cryptoArchitecture.passwords}
                 </div>
               </div>
               <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Sessions &amp; API</div>
-                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.sessions}>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-500 mt-0.5 truncate" title={posture.cryptoArchitecture.sessions}>
                   {posture.cryptoArchitecture.sessions}
                 </div>
               </div>
               <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Données sensibles SQL</div>
-                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.dbEncryption}>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-500 mt-0.5 truncate" title={posture.cryptoArchitecture.dbEncryption}>
                   {posture.cryptoArchitecture.dbEncryption}
                 </div>
               </div>
               <div className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2">
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">Webhooks &amp; Anti-rejeu</div>
-                <div className="font-mono font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 truncate" title={posture.cryptoArchitecture.webhooks}>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-500 mt-0.5 truncate" title={posture.cryptoArchitecture.webhooks}>
                   {posture.cryptoArchitecture.webhooks}
                   {posture.cryptoArchitecture.replayBlockedCount > 0
                     ? ` · ${posture.cryptoArchitecture.replayBlockedCount} bloq.`
@@ -764,7 +764,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <KeyRound className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Trousseau de Secrets Versionné &amp; Rotation à Chaud (<span className="font-mono">/config/secrets-keyring.json</span>)
@@ -782,7 +782,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             type="button"
             disabled={rotatingSecrets}
             onClick={() => handleRotateSecrets('all')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${rotatingSecrets ? 'animate-spin' : ''}`} />
             <span>{rotatingSecrets ? 'Rotation…' : 'Rotation complète des secrets'}</span>
@@ -824,7 +824,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             <span>Clés API actives : <strong className="text-slate-900 dark:text-white">{posture.dbMetrics.activeApiKeys}</strong></span>
             <span>Comptes 2FA : <strong className="text-slate-900 dark:text-white">{posture.dbMetrics.usersWith2FA}/{posture.dbMetrics.totalUsers}</strong></span>
             <span>Comptes verrouillés : <strong className={posture.dbMetrics.lockedAccounts > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}>{posture.dbMetrics.lockedAccounts}</strong></span>
-            <span>RLS SQL : <strong className="text-emerald-600">{posture.rlsEnabled ? 'Actif' : 'Inactif'}</strong></span>
+            <span>RLS SQL : <strong className="text-slate-700">{posture.rlsEnabled ? 'Actif' : 'Inactif'}</strong></span>
           </div>
         )}
       </section>
@@ -833,7 +833,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <MonitorSmartphone className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <MonitorSmartphone className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Sessions Actives &amp; Refresh Tokens Persistés ({sessions.length})
@@ -866,7 +866,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                       <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <span>{s.userEmail || s.userId}</span>
                         {s.isCurrent && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200 text-[10px] font-mono">
                             Actuelle
                           </span>
                         )}
@@ -899,7 +899,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            <KeyRound className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Clés API Scopées (<span className="font-mono">X-API-Key</span> · Moindre Privilège)
@@ -913,7 +913,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
 
         <div className="p-5 space-y-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/20 text-xs">
           {createdRawApiKey && (
-            <div className="p-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-950 space-y-1.5">
+            <div className="p-3 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 space-y-1.5">
               <div className="font-semibold">
                 Clé API générée (affichée une seule fois — copiez-la maintenant) :
               </div>
@@ -922,7 +922,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                   type="text"
                   readOnly
                   value={createdRawApiKey}
-                  className="flex-1 px-2.5 py-1.5 rounded border border-emerald-300 bg-white font-mono text-xs"
+                  className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-xs"
                 />
                 <button
                   type="button"
@@ -1040,7 +1040,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <Globe className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <Globe className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 SSO Entreprise OpenID Connect (OAuth2 PKCE S256)
@@ -1116,7 +1116,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             <button
               type="submit"
               disabled={savingSso}
-              className="px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold disabled:opacity-50"
+              className="px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold disabled:opacity-50"
             >
               {savingSso ? 'Validation OIDC…' : 'Enregistrer la configuration SSO'}
             </button>
@@ -1131,9 +1131,9 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
             {integrity?.status === 'compromised' ? (
               <FileWarning className="w-5 h-5 text-rose-600 dark:text-rose-400" />
             ) : integrity?.status === 'warning' ? (
-              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+              <AlertTriangle className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             ) : (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 className="w-5 h-5 text-slate-700 dark:text-slate-500" />
             )}
             <div>
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1202,9 +1202,9 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                       <span
                         className={
                           item.status === 'ok'
-                            ? 'text-emerald-600 dark:text-emerald-400'
+                            ? 'text-slate-700 dark:text-slate-500'
                             : item.status === 'new'
-                            ? 'text-amber-600 dark:text-amber-400'
+                            ? 'text-slate-700 dark:text-slate-500'
                             : 'text-rose-600 dark:text-rose-400'
                         }
                       >
@@ -1335,8 +1335,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                           entry.level === 'SECURITY' || entry.level === 'ERROR'
                             ? 'text-rose-600 dark:text-rose-400'
                             : entry.level === 'WARN'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
+                            ? 'text-slate-700 dark:text-slate-500'
+                            : 'text-slate-700 dark:text-slate-500'
                         }
                       >
                         {entry.level}

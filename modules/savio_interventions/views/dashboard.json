@@ -1,0 +1,15 @@
+{
+  "hook": "displayInterventionsModule",
+  "title": "Interventions Extérieures & Sur Site",
+  "subtitle": "Planification des déplacements, calcul kilométrique, suivi sur site et transfert en dossier SAV atelier.",
+  "fields": [
+    { "key": "defaultSlot", "label": "Créneau horaire par défaut", "type": "text", "placeholder": "14h00 - 16h00" },
+    { "key": "baseLaborFeeTTC", "label": "Forfait main-d'œuvre de base (€ TTC)", "type": "number", "placeholder": "60" },
+    { "key": "defaultIntakeFeeTTC", "label": "Frais prise en charge transfert SAV (€ TTC)", "type": "number", "placeholder": "20" },
+    { "key": "autoCalculateDistance", "label": "Calculer automatiquement la distance routière", "type": "boolean" }
+  ],
+  "capabilities": {
+    "distanceCalculation": true,
+    "ticketConversion": true
+  }
+}

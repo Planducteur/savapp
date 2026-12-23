@@ -426,7 +426,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-slate-500 shrink-0" />
           <span className="font-semibold text-slate-800">
             Connecté automatiquement à savapp-sync
           </span>
@@ -465,7 +465,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                 value={registryUrl}
                 onChange={(e) => setRegistryUrl(e.target.value)}
                 placeholder="Laisser vide pour connexion automatique à savapp-sync"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-blue-600 outline-none"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-900 outline-none"
               />
             </div>
 
@@ -478,7 +478,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder={config?.hasApiKey ? `Configurée (${config.apiKeyPreview})` : 'Aucune requise'}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-blue-600 outline-none"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-900 outline-none"
               />
             </div>
 
@@ -487,7 +487,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
               <select
                 value={channelInput}
                 onChange={(e) => setChannelInput(e.target.value as SyncReleaseChannel)}
-                className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-xs bg-white focus:border-blue-600 outline-none"
+                className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-xs bg-white focus:border-slate-900 outline-none"
               >
                 <option value="stable">stable</option>
                 <option value="beta">beta</option>
@@ -537,15 +537,15 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
         <div
           className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-slate-50 border-slate-200 text-slate-900'
               : feedback.type === 'error'
               ? 'bg-rose-50 border-rose-200 text-rose-900'
-              : 'bg-blue-50 border-blue-200 text-blue-900'
+              : 'bg-slate-50 border-slate-200 text-slate-900'
           }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-slate-700 shrink-0" />
             ) : (
               <AlertCircle className="w-4 h-4 shrink-0" />
             )}
@@ -577,14 +577,14 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                       if (e.key === 'Enter') void fetchCatalog(searchQuery, selectedCategory);
                     }}
                     placeholder="Rechercher un module (ex: SMS, Tiime, QualiRépar, caisse…)"
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-600 outline-none"
+                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-slate-900 outline-none"
                   />
                 </div>
                 <button
                   type="button"
                   disabled={catalogLoading}
                   onClick={() => fetchCatalog(searchQuery, selectedCategory)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${catalogLoading ? 'animate-spin' : ''}`} />
                   <span>Actualiser</span>
@@ -676,8 +676,8 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                               <span
                                 className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
                                   mod.updateAvailable
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    ? 'bg-slate-50 text-slate-900 border-slate-200'
+                                    : 'bg-slate-50 text-slate-900 border-slate-200'
                                 }`}
                               >
                                 {mod.updateAvailable
@@ -695,8 +695,8 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                           <span
                             className={`shrink-0 inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-lg border ${
                               mod.licensed
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-900 border-amber-300'
+                                ? 'bg-slate-50 text-slate-900 border-slate-200'
+                                : 'bg-slate-50 text-slate-900 border-slate-300'
                             }`}
                           >
                             {mod.licensed ? (
@@ -748,9 +748,9 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                         onClick={() => handleInstallCatalogModule(mod)}
                         className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold text-xs transition-colors disabled:opacity-50 ${
                           needsPayment
-                            ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                            ? 'bg-slate-900 hover:bg-slate-800 text-white'
                             : mod.updateAvailable
-                            ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                            ? 'bg-slate-900 hover:bg-slate-800 text-white'
                             : mod.installed
                             ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                             : 'bg-slate-900 hover:bg-slate-800 text-white'
@@ -794,7 +794,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-blue-600" />
+                <Sparkles className="w-4 h-4 text-slate-700" />
                 <span>Mises à jour de l&apos;application SAV.IO &amp; des modules</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -806,7 +806,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
               type="button"
               disabled={checkingUpdates}
               onClick={() => handleCheckUpdates()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />
               <span>{checkingUpdates ? 'Vérification…' : 'Vérifier les mises à jour'}</span>
@@ -824,8 +824,8 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
               <div
                 className={`p-4 rounded-xl border space-y-3 ${
                   updateCheck.updateAvailable
-                    ? 'bg-blue-50/70 border-blue-200'
-                    : 'bg-emerald-50/70 border-emerald-200'
+                    ? 'bg-slate-50/70 border-slate-200'
+                    : 'bg-slate-50/70 border-slate-200'
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -886,7 +886,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                         type="checkbox"
                         checked={updateRequiredModules}
                         onChange={(e) => setUpdateRequiredModules(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 text-slate-700"
                       />
                       <span>Mettre à jour automatiquement les modules requis</span>
                     </label>
@@ -895,7 +895,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                         type="checkbox"
                         checked={applyCoreFiles}
                         onChange={(e) => setApplyCoreFiles(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 text-slate-700"
                       />
                       <span>Inclure les sources serveur/frontend (src/, server/) si présentes</span>
                     </label>
@@ -942,15 +942,15 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                               </td>
                               <td className="px-3.5 py-2.5">
                                 {item.action === 'up_to_date' ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-900 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
                                     À jour
                                   </span>
                                 ) : item.action === 'upgrade' ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-900 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
                                     Mise à jour
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-900 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
                                     À installer
                                   </span>
                                 )}
@@ -993,7 +993,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0">
                   <Lock className="w-5 h-5" />
                 </div>
                 <div>
@@ -1002,7 +1002,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                   </h3>
                   <p className="text-xs text-slate-500 font-mono">
                     {payModalModule.name} v{payModalModule.version} ·{' '}
-                    <strong className="text-amber-800">
+                    <strong className="text-slate-900">
                       {formatPrice(payModalModule.priceCents, payModalModule.currency)}
                     </strong>
                   </p>
@@ -1025,10 +1025,10 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
               <div
                 className={`p-3 rounded-lg border text-xs ${
                   payFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
                     : payFeedback.type === 'error'
                     ? 'bg-rose-50 border-rose-200 text-rose-900'
-                    : 'bg-blue-50 border-blue-200 text-blue-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-900'
                 }`}
               >
                 {toDisplayText(payFeedback.text)}
@@ -1037,7 +1037,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
 
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
               <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-amber-600" />
+                <CreditCard className="w-4 h-4 text-slate-700" />
                 <span>Option 1 : Payer en ligne via savapp-sync</span>
               </div>
               <div>
@@ -1059,7 +1059,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                     href={payModalModule.checkoutUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Payer {formatPrice(payModalModule.priceCents, payModalModule.currency)}</span>
@@ -1069,7 +1069,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                     type="button"
                     disabled={payBusy}
                     onClick={handleStartOnlineCheckout}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
                     <span>{payBusy ? 'Préparation…' : 'Démarrer le paiement'}</span>
@@ -1080,7 +1080,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
 
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
               <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4 text-blue-600" />
+                <KeyRound className="w-4 h-4 text-slate-700" />
                 <span>Option 2 : Activer avec votre clé de licence</span>
               </div>
               <input

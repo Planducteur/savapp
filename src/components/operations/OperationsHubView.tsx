@@ -12,7 +12,6 @@ import {
   CreditNote,
   Voucher,
   AgendaEvent,
-  OnSiteIntervention,
   WarrantyItem,
   PoliceRegisterEntry,
   SAVTicket,
@@ -26,12 +25,12 @@ import {
   getClientDisplayLabel,
 } from '@/src/components/common/ClientSearchAndQuickCreate';
 import { SendDocumentEmailModal } from '@/src/components/common/SendDocumentEmailModal';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   FileText,
   FileSignature,
   CreditCard,
   Calendar,
-  Truck,
   ShieldCheck,
   Scale,
   Plus,
@@ -49,14 +48,12 @@ import {
   Tag,
   Check,
   ArrowRight,
-  ExternalLink,
   RotateCcw,
   Wrench,
   Code,
   Download,
   Ticket as TicketIcon,
   User as UserIcon,
-  Navigation,
   Loader2,
   Mail,
 } from 'lucide-react';
@@ -64,8 +61,8 @@ import {
 interface OperationsHubViewProps {
   currentUser: User;
   onDataUpdated: () => void;
-  activeSection?: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'interventions' | 'warranties' | 'police_register';
-  onNavigateSection?: (section: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'interventions' | 'warranties' | 'police_register') => void;
+  activeSection?: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'warranties' | 'police_register';
+  onNavigateSection?: (section: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'warranties' | 'police_register') => void;
   onSelectTicket?: (ticket: SAVTicket) => void;
 }
 
@@ -81,7 +78,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
   // Sub-tabs navigation synchronized with activeSection from sidebar
   const [activeTab, setActiveTab] = useState<
-    'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'interventions' | 'warranties' | 'police_register'
+    'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'warranties' | 'police_register'
   >(activeSection);
 
   React.useEffect(() => {
@@ -90,7 +87,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     }
   }, [activeSection]);
 
-  const handleTabChange = (tab: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'interventions' | 'warranties' | 'police_register') => {
+  const handleTabChange = (tab: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'warranties' | 'police_register') => {
     setActiveTab(tab);
     if (onNavigateSection) {
       onNavigateSection(tab);
@@ -113,7 +110,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const [showNewCreditNoteModal, setShowNewCreditNoteModal] = useState(false);
   const [showNewVoucherModal, setShowNewVoucherModal] = useState(false);
   const [showNewAgendaModal, setShowNewAgendaModal] = useState(false);
-  const [showNewInterventionModal, setShowNewInterventionModal] = useState(false);
   const [showNewPoliceEntryModal, setShowNewPoliceEntryModal] = useState(false);
   const [showNewWarrantyClaimModal, setShowNewWarrantyClaimModal] = useState<WarrantyItem | null>(null);
   const [showPoliceRegisterPrintModal, setShowPoliceRegisterPrintModal] = useState(false);
@@ -228,62 +224,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const [agendaSelectedClient, setAgendaSelectedClient] = useState<Client | null>(null);
   const agendaClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
 
-  const [interventionForm, setInterventionForm] = useState(() => {
-    const initialTravel = api.calculateTravelFee(0, shopInfo);
-    return {
-      clientName: '',
-      clientPhone: '',
-      clientAddress: '',
-      addressComplement: '',
-      accessInfo: '',
-      postalCode: '',
-      city: '',
-      equipmentDescription: '',
-      reportedIssue: '',
-      scheduledDate: new Date().toISOString().slice(0, 10),
-      scheduledSlot: '14h00 - 16h00',
-      distanceKm: 0,
-      travelFeeHT: initialTravel.totalHT,
-      travelFeeTTC: initialTravel.totalTTC,
-      technicianId: currentUser.id,
-      technicianName: currentUser.name,
-    };
-  });
-  const [interventionSelectedClient, setInterventionSelectedClient] = useState<Client | null>(null);
-  const interventionClientPickerRef = useRef<ClientSearchAndQuickCreateHandle>(null);
-  const [interventionFormError, setInterventionFormError] = useState<string | null>(null);
-  const [interventionSameAddressAsClient, setInterventionSameAddressAsClient] = useState(true);
-  const [interventionDistanceLoading, setInterventionDistanceLoading] = useState(false);
-  const [interventionDistanceError, setInterventionDistanceError] = useState<string | null>(null);
-  const [interventionDistanceMeta, setInterventionDistanceMeta] = useState<{
-    durationMinutes: number;
-    source: 'route' | 'estimated';
-    destinationLabel: string;
-  } | null>(null);
-
-  useEffect(() => {
-    const addr = interventionForm.clientAddress.trim();
-    const city = interventionForm.city.trim();
-    if (addr.length >= 3 || city.length >= 2) {
-      const timer = setTimeout(() => {
-        void handleCalculateInterventionDistance();
-      }, 600);
-      return () => clearTimeout(timer);
-    }
-  }, [interventionForm.clientAddress, interventionForm.postalCode, interventionForm.city]);
-
-  // State for transforming intervention to SAV Ticket
-  const [interventionToConvert, setInterventionToConvert] = useState<OnSiteIntervention | null>(null);
-  const [conversionForm, setConversionForm] = useState({
-    category: 'Informatique',
-    brand: 'Synology',
-    model: '',
-    reportedProblem: '',
-    urgency: 'standard' as SAVTicket['urgency'],
-    intakeFee: 20,
-  });
-  const [alsoCreateTicket, setAlsoCreateTicket] = useState(false);
-
   const [policeForm, setPoliceForm] = useState({
     sellerLastName: '',
     sellerFirstName: '',
@@ -328,10 +268,18 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const inventoryItems = api.getInventory();
   const uninvoicedTickets = savTickets.filter((t) => !api.getTicketInvoice(t) && !t.invoiceNumber);
   const devisList = api.getDevisList();
+  const ticketIdsWithDevis = new Set(devisList.map((d) => d.ticketId).filter(Boolean));
+  const ticketCodesWithDevis = new Set(devisList.map((d) => d.ticketCode).filter(Boolean));
+  const unquotedTickets = savTickets.filter(
+    (t) =>
+      !api.getTicketInvoice(t) &&
+      !t.invoiceNumber &&
+      !ticketIdsWithDevis.has(t.id) &&
+      !ticketCodesWithDevis.has(t.code)
+  );
   const creditNotes = api.getCreditNotes();
   const vouchers = api.getVouchers();
   const agendaEvents = api.getAgendaEvents();
-  const interventions = api.getInterventions();
   const warranties = api.getWarranties();
   const policeRegister = api.getPoliceRegister();
 
@@ -633,6 +581,103 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     setSelectedDevisForPrint(created);
   };
 
+  const handleQuickDevisFromTicket = (ticket: SAVTicket) => {
+    const items: StandaloneDevis['items'] = [];
+    const intakeFeeTTC = ticket.intakeFee ?? 20;
+    const intakeHT = Number((intakeFeeTTC / 1.2).toFixed(2));
+
+    if (intakeFeeTTC > 0) {
+      items.push({
+        id: `srv_diag_${ticket.id}`,
+        description: 'Prise en charge & Diagnostic Technique Atelier (SRV-DIAG-01)',
+        quantity: 1,
+        unitPriceHT: intakeHT,
+        tvaRate: 20,
+        totalHT: intakeHT,
+        totalTTC: Number(intakeFeeTTC.toFixed(2)),
+      });
+    }
+
+    for (const p of ticket.allocatedParts) {
+      items.push({
+        id: `part_${p.partId}`,
+        description: `${p.partName} (${p.sku})`,
+        quantity: p.quantity,
+        unitPriceHT: p.unitPriceHT,
+        tvaRate: p.tvaRate,
+        totalHT: p.totalHT,
+        totalTTC: Number((p.totalHT * (1 + p.tvaRate / 100)).toFixed(2)),
+      });
+    }
+
+    for (const l of ticket.laborItems) {
+      items.push({
+        id: `labor_${l.id}`,
+        description: l.description,
+        quantity: 1,
+        unitPriceHT: l.rateHT,
+        tvaRate: l.tvaRate,
+        totalHT: l.totalHT,
+        totalTTC: Number((l.totalHT * (1 + l.tvaRate / 100)).toFixed(2)),
+      });
+    }
+
+    for (const adj of ticket.appliedAdjustments || []) {
+      if (adj.type === 'code_reduction' && adj.amountTTC > 0) {
+        const promoHT = Number((adj.amountTTC / 1.2).toFixed(2));
+        items.push({
+          id: `promo_${adj.id}`,
+          description: `${adj.label} (${adj.discountMode === 'percent' ? `-${adj.discountValue}%` : `-${adj.amountTTC.toFixed(2)} €`})`,
+          quantity: 1,
+          unitPriceHT: -promoHT,
+          tvaRate: 20,
+          totalHT: -promoHT,
+          totalTTC: -Number(adj.amountTTC.toFixed(2)),
+        });
+      }
+    }
+
+    if (items.length === 0) {
+      const fallbackTTC = Number((ticket.totalTTC || 0).toFixed(2));
+      const fallbackHT = Number((fallbackTTC / 1.2).toFixed(2));
+      items.push({
+        id: `ticket_${ticket.id}`,
+        description: ticket.reportedProblem || 'Devis réparation atelier',
+        quantity: 1,
+        unitPriceHT: fallbackHT,
+        tvaRate: 20,
+        totalHT: fallbackHT,
+        totalTTC: fallbackTTC,
+      });
+    }
+
+    const totalHT = Number(items.reduce((sum, it) => sum + it.totalHT, 0).toFixed(2));
+    const totalTTC = Number(items.reduce((sum, it) => sum + it.totalTTC, 0).toFixed(2));
+    const totalTVA = Number((totalTTC - totalHT).toFixed(2));
+    const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const created = api.createDevis({
+      date: new Date().toISOString(),
+      validUntil,
+      clientId: ticket.clientId || undefined,
+      clientName: getClientDisplayLabel(ticket.client) || 'Client Devis',
+      clientEmail: ticket.client.email || undefined,
+      clientPhone: ticket.client.phone || undefined,
+      ticketId: ticket.id,
+      ticketCode: ticket.code,
+      deviceDescription: `${ticket.device.brand} ${ticket.device.model}`.trim() || undefined,
+      items,
+      totalHT,
+      totalTVA,
+      totalTTC,
+      status: 'draft',
+      createdBy: currentUser.name,
+    });
+
+    onDataUpdated();
+    setSelectedDevisForPrint(created);
+  };
+
   const handleCreateCreditNote = (e: React.FormEvent) => {
     e.preventDefault();
     setCreditNoteFormError(null);
@@ -741,220 +786,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     agendaClientPickerRef.current?.reset();
     setShowNewAgendaModal(false);
     onDataUpdated();
-  };
-
-  const applyInterventionDistanceKm = (km: number) => {
-    const freshShop = api.getShopInfo();
-    const calc = api.calculateTravelFee(km, freshShop);
-    setInterventionForm((prev) => ({
-      ...prev,
-      distanceKm: calc.distanceKm,
-      travelFeeHT: calc.totalHT,
-      travelFeeTTC: calc.totalTTC,
-    }));
-  };
-
-  const handleCalculateInterventionDistance = async (overrideDest?: {
-    address: string;
-    postalCode?: string;
-    city?: string;
-  }) => {
-    setInterventionDistanceError(null);
-    const dest = overrideDest || {
-      address: interventionForm.clientAddress,
-      postalCode: interventionForm.postalCode,
-      city: interventionForm.city,
-    };
-    if (!dest.address.trim() && !dest.city?.trim()) {
-      setInterventionDistanceError("Renseignez d'abord l'adresse d'intervention.");
-      return;
-    }
-
-    setInterventionDistanceLoading(true);
-    try {
-      const result = await api.calculateDistanceFromShop(dest);
-      applyInterventionDistanceKm(result.distanceKm);
-      setInterventionDistanceMeta({
-        durationMinutes: result.durationMinutes,
-        source: result.source,
-        destinationLabel: result.destinationLabel,
-      });
-    } catch (err: any) {
-      setInterventionDistanceError(err?.message || 'Impossible de calculer la distance.');
-      setInterventionDistanceMeta(null);
-    } finally {
-      setInterventionDistanceLoading(false);
-    }
-  };
-
-  const syncInterventionAddressFromClient = (client: Client) => {
-    setInterventionForm((prev) => ({
-      ...prev,
-      clientAddress: client.address || '',
-      addressComplement: client.addressComplement || '',
-      postalCode: client.postalCode || '',
-      city: client.city || '',
-    }));
-    const freshShop = api.getShopInfo();
-    if (
-      [freshShop.address, freshShop.postalCode, freshShop.city].filter(Boolean).join(' ').trim().length >= 3 &&
-      [client.address, client.postalCode, client.city].filter(Boolean).join(' ').trim().length >= 3
-    ) {
-      void handleCalculateInterventionDistance({
-        address: client.address || '',
-        postalCode: client.postalCode || '',
-        city: client.city || '',
-      });
-    }
-  };
-
-  const handleSelectInterventionClient = (client: Client | null) => {
-    setInterventionSelectedClient(client);
-    setInterventionFormError(null);
-    if (client && interventionSameAddressAsClient) {
-      syncInterventionAddressFromClient(client);
-    }
-  };
-
-  const handleCreateIntervention = (e: React.FormEvent) => {
-    e.preventDefault();
-    setInterventionFormError(null);
-
-    if (!interventionSelectedClient) {
-      setInterventionFormError('Veuillez sélectionner un client existant ou créer une fiche client.');
-      return;
-    }
-
-    const resolvedClientName = getClientDisplayLabel(interventionSelectedClient);
-
-    const useClientAddress = interventionSameAddressAsClient && Boolean(interventionSelectedClient.address?.trim());
-    const resolvedAddress = useClientAddress
-      ? interventionSelectedClient.address.trim()
-      : interventionForm.clientAddress.trim();
-    const resolvedAddressComplement = useClientAddress
-      ? (interventionSelectedClient.addressComplement || '').trim()
-      : interventionForm.addressComplement.trim();
-    const resolvedPostalCode = useClientAddress
-      ? interventionSelectedClient.postalCode || interventionForm.postalCode.trim()
-      : interventionForm.postalCode.trim();
-    const resolvedCity = useClientAddress
-      ? interventionSelectedClient.city || interventionForm.city.trim()
-      : interventionForm.city.trim();
-
-    if (!resolvedAddress) {
-      setInterventionFormError("Veuillez renseigner l'adresse de l'intervention.");
-      return;
-    }
-
-    const created = api.createIntervention({
-      scheduledDate: interventionForm.scheduledDate,
-      scheduledSlot: interventionForm.scheduledSlot,
-      clientId: interventionSelectedClient.id,
-      clientName: resolvedClientName || 'Client Sur Site',
-      clientPhone: interventionSelectedClient.phone,
-      clientAddress: resolvedAddress,
-      addressComplement: resolvedAddressComplement || undefined,
-      accessInfo: interventionForm.accessInfo.trim() || undefined,
-      postalCode: resolvedPostalCode,
-      city: resolvedCity,
-      technicianId: interventionForm.technicianId,
-      technicianName: interventionForm.technicianName,
-      equipmentDescription: interventionForm.equipmentDescription,
-      reportedIssue: interventionForm.reportedIssue,
-      distanceKm: Number(interventionForm.distanceKm) || 0,
-      travelFeeHT: Number(interventionForm.travelFeeHT),
-      travelFeeTTC: Number(interventionForm.travelFeeTTC),
-      status: 'scheduled',
-      totalTTC: Number(interventionForm.travelFeeTTC) + 60, // travel fee + 1h work base
-      paymentStatus: 'pending',
-    });
-
-    if (alsoCreateTicket) {
-      const ticket = api.convertInterventionToTicket(created.id);
-      if (onSelectTicket) {
-        onSelectTicket(ticket);
-      }
-    }
-
-    const resetTravel = api.calculateTravelFee(0, api.getShopInfo());
-    setInterventionForm((prev) => ({
-      ...prev,
-      clientName: '',
-      clientPhone: '',
-      clientAddress: '',
-      addressComplement: '',
-      accessInfo: '',
-      postalCode: '',
-      city: '',
-      equipmentDescription: '',
-      reportedIssue: '',
-      distanceKm: 0,
-      travelFeeHT: resetTravel.totalHT,
-      travelFeeTTC: resetTravel.totalTTC,
-    }));
-    setInterventionSelectedClient(null);
-    interventionClientPickerRef.current?.reset();
-    setInterventionFormError(null);
-    setInterventionDistanceError(null);
-    setInterventionDistanceMeta(null);
-    setInterventionSameAddressAsClient(true);
-    setShowNewInterventionModal(false);
-    setAlsoCreateTicket(false);
-    onDataUpdated();
-  };
-
-  const handleOpenConvertModal = (item: OnSiteIntervention) => {
-    const desc = item.equipmentDescription || '';
-    const knownBrands = ['Apple', 'Samsung', 'Dell', 'HP', 'Lenovo', 'Asus', 'Acer', 'Sony', 'Microsoft', 'LG', 'Synology', 'Netgear', 'Nintendo', 'Canon', 'Epson', 'Huawei', 'Xiaomi'];
-    const foundBrand = knownBrands.find((b) => desc.toLowerCase().includes(b.toLowerCase())) || 'Multimarque';
-
-    let category = 'Informatique';
-    const lowerDesc = desc.toLowerCase();
-    if (lowerDesc.includes('pc') || lowerDesc.includes('ordinateur') || lowerDesc.includes('laptop') || lowerDesc.includes('macbook') || lowerDesc.includes('serveur') || lowerDesc.includes('nas')) {
-      category = 'Informatique';
-    } else if (lowerDesc.includes('iphone') || lowerDesc.includes('smartphone') || lowerDesc.includes('téléphone')) {
-      category = 'Téléphone';
-    } else if (lowerDesc.includes('ipad') || lowerDesc.includes('tablette')) {
-      category = 'Tablette';
-    } else if (lowerDesc.includes('tv') || lowerDesc.includes('téléviseur') || lowerDesc.includes('son') || lowerDesc.includes('audio')) {
-      category = 'Audio / TV';
-    } else if (lowerDesc.includes('switch') || lowerDesc.includes('console') || lowerDesc.includes('playstation') || lowerDesc.includes('xbox')) {
-      category = 'Console';
-    }
-
-    setConversionForm({
-      category,
-      brand: foundBrand,
-      model: desc,
-      reportedProblem: item.reportedIssue,
-      urgency: 'standard',
-      intakeFee: item.travelFeeTTC || 20,
-    });
-    setInterventionToConvert(item);
-  };
-
-  const handleConfirmConvert = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!interventionToConvert) return;
-    try {
-      const ticket = api.convertInterventionToTicket(interventionToConvert.id, {
-        category: conversionForm.category,
-        brand: conversionForm.brand,
-        model: conversionForm.model,
-        reportedProblem: conversionForm.reportedProblem,
-        urgency: conversionForm.urgency,
-        intakeFee: Number(conversionForm.intakeFee),
-      });
-
-      onDataUpdated();
-      setInterventionToConvert(null);
-
-      if (onSelectTicket) {
-        onSelectTicket(ticket);
-      }
-    } catch (err: any) {
-      alert(err.message || 'Erreur lors de la conversion de l\'intervention en ticket');
-    }
   };
 
   const handleCreatePoliceEntry = (e: React.FormEvent) => {
@@ -1099,15 +930,6 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     );
   });
 
-  const filteredInterventions = interventions.filter((item) => {
-    const q = searchQuery.toLowerCase();
-    return (
-      item.interventionNumber.toLowerCase().includes(q) ||
-      item.clientName.toLowerCase().includes(q) ||
-      item.clientAddress.toLowerCase().includes(q)
-    );
-  });
-
   const filteredWarranties = warranties.filter((w) => {
     const q = searchQuery.toLowerCase();
     return (
@@ -1128,43 +950,137 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     );
   });
 
+  const renderSearchInput = (className = 'w-full sm:w-80') => (
+    <div className={`relative ${className}`}>
+      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(e) => setSearchQuery(e.target.value)}
+        placeholder="Rechercher par N°, nom, IMEI..."
+        className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-slate-900 focus:bg-white transition-all"
+      />
+      {searchQuery && (
+        <button
+          type="button"
+          onClick={() => setSearchQuery('')}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+
+  const renderHeaderActions = () => {
+    if (activeTab === 'invoices') {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setInvoiceSourceMode('direct');
+            setSelectedTicketIdForInvoice('');
+            setSelectedClientIdForInvoice('');
+            setInvoiceSelectedClient(null);
+            invoiceClientPickerRef.current?.reset();
+            setInvoiceForm(createDefaultInvoiceForm());
+            setShowNewInvoiceModal(true);
+          }}
+          className="btn-primary"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nouvelle Facture</span>
+        </button>
+      );
+    }
+
+    if (activeTab === 'devis') {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setDevisSelectedClient(null);
+            devisClientPickerRef.current?.reset();
+            setDevisForm(createDefaultDevisForm());
+            setShowNewDevisModal(true);
+          }}
+          className="btn-primary"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Créer un Devis</span>
+        </button>
+      );
+    }
+
+    if (activeTab === 'credit_notes') {
+      return creditSubView === 'credit_notes' ? (
+        <button
+          type="button"
+          onClick={() => {
+            setCreditNoteFormError(null);
+            setShowNewCreditNoteModal(true);
+          }}
+          title="Émettre un avoir client sur une prestation ou facture réglée"
+          className="btn-primary"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Émettre un Avoir</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowNewVoucherModal(true)}
+          className="btn-primary"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nouveau Bon d'Achat</span>
+        </button>
+      );
+    }
+
+    if (activeTab === 'agenda') {
+      return (
+        <button
+          type="button"
+          onClick={() => setShowNewAgendaModal(true)}
+          className="btn-primary"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Planifier un Rendez-vous</span>
+        </button>
+      );
+    }
+
+    if (activeTab === 'police_register') {
+      return (
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPoliceRegisterPrintModal(true)}
+            className="btn-secondary"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Imprimer Registre</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowNewPoliceEntryModal(true)}
+            className="btn-primary"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nouveau Rachat</span>
+          </button>
+        </div>
+      );
+    }
+
+    return undefined;
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Banner / Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900">
-            {activeTab === 'invoices' && 'Factures Clients'}
-            {activeTab === 'devis' && 'Devis & Estimations'}
-            {activeTab === 'credit_notes' && 'Avoirs & Bons d\'Achat'}
-            {activeTab === 'agenda' && 'Agenda & Rendez-vous'}
-            {activeTab === 'interventions' && 'Interventions Extérieures'}
-            {activeTab === 'warranties' && 'SAV, Garanties & Retours RMA'}
-            {activeTab === 'police_register' && 'Rachat d\'Occasion (Livre de Police)'}
-          </h1>
-        </div>
-
-        {/* Search Bar */}
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Rechercher par N°, nom, IMEI..."
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader tab={activeTab} actions={renderHeaderActions()} />
 
       {/* ========================================================================= */}
       {/* 1. FACTURES VIEW */}
@@ -1172,7 +1088,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {activeTab === 'invoices' && (
         <div className="space-y-4">
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase block">Total Facturé Actif TTC</span>
               <span className="text-xl font-extrabold text-slate-900 mt-1 block">
@@ -1184,71 +1100,22 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-emerald-600 uppercase block">Payées / Encaissées</span>
-              <span className="text-xl font-extrabold text-emerald-700 mt-1 block">
+              <span className="text-[11px] font-semibold text-slate-700 uppercase block">Payées / Encaissées</span>
+              <span className="text-xl font-extrabold text-slate-900 mt-1 block">
                 {invoices.filter((i) => i.paymentStatus === 'paid').length} factures
               </span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-amber-600 uppercase block">En Attente de Paiement</span>
-              <span className="text-xl font-extrabold text-amber-700 mt-1 block">
+              <span className="text-[11px] font-semibold text-slate-700 uppercase block">En Attente de Paiement</span>
+              <span className="text-xl font-extrabold text-slate-900 mt-1 block">
                 {invoices.filter((i) => i.paymentStatus === 'pending').length} factures
               </span>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 uppercase block">Actions</span>
-                <span className="text-xs text-slate-500">Nouvelle émission</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setInvoiceSourceMode('direct');
-                  setSelectedTicketIdForInvoice('');
-                  setSelectedClientIdForInvoice('');
-                  setInvoiceSelectedClient(null);
-                  invoiceClientPickerRef.current?.reset();
-                  setInvoiceForm(createDefaultInvoiceForm());
-                  setShowNewInvoiceModal(true);
-                }}
-                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nouvelle Facture</span>
-              </button>
-            </div>
           </div>
 
-          {/* Quick-invoice banner for SAV tickets not yet invoiced */}
-          {uninvoicedTickets.length > 0 && (
-            <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-blue-950">
-                  <FileText className="w-4 h-4 text-blue-600" />
-                  <span>
-                    {uninvoicedTickets.length} dossier(s) SAV prêt(s) à facturer et enregistrer ici
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const first = uninvoicedTickets[0];
-                    setInvoiceSourceMode('ticket');
-                    if (first) {
-                      setSelectedTicketIdForInvoice(first.id);
-                      setInvoiceForm((prev) => ({
-                        ...prev,
-                        operationCategory: first.allocatedParts.length > 0 ? 'mixed' : 'services',
-                      }));
-                    }
-                    setShowNewInvoiceModal(true);
-                  }}
-                  className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline"
-                >
-                  Choisir un dossier avec options...
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
+            {uninvoicedTickets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 {uninvoicedTickets.slice(0, 5).map((t) => (
                   <button
                     key={t.id}
@@ -1258,22 +1125,23 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       onDataUpdated();
                       setSelectedInvoiceForPrint(invoice);
                     }}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 bg-white hover:bg-blue-600 hover:text-white text-slate-800 border border-blue-200 rounded-xl text-[11px] font-semibold shadow-2xs transition-colors group"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50/50 hover:bg-emerald-100/60 text-emerald-900 border border-emerald-200/60 rounded-xl text-[11px] font-semibold shadow-2xs transition-colors group"
                     title="Créer et enregistrer immédiatement la facture normale dans Factures"
                   >
-                    <span className="font-mono font-bold text-blue-700 group-hover:text-white">{t.code}</span>
+                    <span className="font-mono font-bold text-emerald-700">{t.code}</span>
                     <span>
                       {t.client.firstName} {t.client.lastName}
                     </span>
-                    <span className="font-mono font-bold">{t.totalTTC.toFixed(2)} €</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 group-hover:bg-blue-500 group-hover:text-white font-bold">
-                      Facturer ici
+                    <span className="font-mono font-bold text-emerald-800">{t.totalTTC.toFixed(2)} €</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 border border-emerald-200/60 font-bold">
+                      Facturer
                     </span>
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
+          </div>
 
           {/* Table */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -1315,7 +1183,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                 }}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-xl text-xs font-semibold transition-colors"
                               >
-                                <FileText className="w-3.5 h-3.5 text-blue-600" />
+                                <FileText className="w-3.5 h-3.5 text-slate-700" />
                                 <span>Facturer un dossier SAV ({uninvoicedTickets.length})</span>
                               </button>
                             )}
@@ -1349,7 +1217,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               {inv.ticketCode}
                             </span>
                           ) : inv.posSaleId ? (
-                            <span className="font-mono text-[11px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded">
+                            <span className="font-mono text-[11px] bg-slate-50 text-slate-900 px-2 py-0.5 rounded">
                               Caisse {inv.posSaleId}
                             </span>
                           ) : (
@@ -1369,7 +1237,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4">
                           {inv.paymentStatus === 'paid' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                               <CheckCircle2 className="w-3 h-3" />
                               Payée
                             </span>
@@ -1381,7 +1249,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                 : `Avoir (${inv.creditNoteNumber || 'Émis'})`}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                               <Clock className="w-3 h-3" />
                               En attente
                             </span>
@@ -1397,7 +1265,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDownloadInvoiceXml(inv)}
-                              className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-900 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Télécharger XML Factur-X (impots.gouv.fr)"
                             >
                               <Code className="w-4 h-4" />
@@ -1405,7 +1273,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedInvoiceForPrint(inv)}
-                              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Afficher et Imprimer Facture A4"
                             >
                               <Printer className="w-4 h-4" />
@@ -1413,7 +1281,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setEmailTarget({ type: 'invoice', invoice: inv })}
-                              className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Envoyer la facture par e-mail"
                             >
                               <Mail className="w-4 h-4" />
@@ -1440,10 +1308,10 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                   });
                                   setInvoiceForCreditOrRefund(inv);
                                 }}
-                                className="px-2 py-1 text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                className="px-2 py-1 text-rose-700 bg-rose-50/50 hover:bg-rose-100/60 border border-rose-200/60 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
                                 title="Transformer cette facture en avoir ou remboursement (NF525 : suppression interdite)"
                               >
-                                <RotateCcw className="w-3.5 h-3.5" />
+                                <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
                                 <span>Avoir / Remb.</span>
                               </button>
                             ) : (
@@ -1464,7 +1332,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleMarkInvoicePaid(inv.id)}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold transition-colors"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors"
                                 title="Marquer comme payée"
                               >
                                 Encaisser
@@ -1489,7 +1357,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {activeTab === 'devis' && (
         <div className="space-y-4">
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200">
               <span className="text-[11px] font-semibold text-slate-500 uppercase block">Total Devis Émis</span>
               <span className="text-xl font-extrabold text-slate-900 mt-1 block">
@@ -1497,36 +1365,43 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-emerald-600 uppercase block">Devis Validés / Signés</span>
-              <span className="text-xl font-extrabold text-emerald-700 mt-1 block">
+              <span className="text-[11px] font-semibold text-slate-700 uppercase block">Devis Validés / Signés</span>
+              <span className="text-xl font-extrabold text-slate-900 mt-1 block">
                 {devisList.filter((d) => d.status === 'approved').length} devis
               </span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-amber-600 uppercase block">En Attente Signature</span>
-              <span className="text-xl font-extrabold text-amber-700 mt-1 block">
+              <span className="text-[11px] font-semibold text-slate-700 uppercase block">En Attente Signature</span>
+              <span className="text-xl font-extrabold text-slate-900 mt-1 block">
                 {devisList.filter((d) => d.status === 'pending_signature').length} devis
               </span>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 uppercase block">Actions</span>
-                <span className="text-xs text-slate-500">Nouveau devis</span>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
+            {unquotedTickets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {unquotedTickets.slice(0, 5).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleQuickDevisFromTicket(t)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-50/50 hover:bg-sky-100/60 text-sky-900 border border-sky-200/60 rounded-xl text-[11px] font-semibold shadow-2xs transition-colors group"
+                    title="Créer et enregistrer immédiatement un devis à partir de ce dossier SAV"
+                  >
+                    <span className="font-mono font-bold text-sky-700">{t.code}</span>
+                    <span>
+                      {t.client.firstName} {t.client.lastName}
+                    </span>
+                    <span className="font-mono font-bold text-sky-800">{t.totalTTC.toFixed(2)} €</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100/80 text-sky-800 border border-sky-200/60 font-bold">
+                      Devis
+                    </span>
+                  </button>
+                ))}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDevisSelectedClient(null);
-                  devisClientPickerRef.current?.reset();
-                  setDevisForm(createDefaultDevisForm());
-                  setShowNewDevisModal(true);
-                }}
-                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Créer un Devis</span>
-              </button>
-            </div>
+            )}
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
           </div>
 
           {/* Table */}
@@ -1574,13 +1449,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4">
                           {dev.status === 'approved' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                               <CheckCircle2 className="w-3 h-3" />
                               Validé / Signé
                             </span>
                           )}
                           {dev.status === 'pending_signature' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                               <Clock className="w-3 h-3" />
                               En attente signature
                             </span>
@@ -1601,7 +1476,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedDevisForPrint(dev)}
-                              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Afficher et Imprimer Devis A4"
                             >
                               <Eye className="w-4 h-4" />
@@ -1609,7 +1484,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setEmailTarget({ type: 'devis', devis: dev })}
-                              className="p-1.5 text-slate-600 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Envoyer le devis par e-mail"
                             >
                               <Mail className="w-4 h-4" />
@@ -1621,7 +1496,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                   api.updateDevisStatus(dev.id, 'approved', 'Signature client validée');
                                   onDataUpdated();
                                 }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold transition-colors"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors"
                                 title="Valider signature client"
                               >
                                 Signer
@@ -1631,7 +1506,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleConvertDevis(dev.id)}
-                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
                                 title="Générer la facture correspondante"
                               >
                                 <ArrowRight className="w-3 h-3" />
@@ -1661,7 +1536,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {activeTab === 'credit_notes' && (
         <div className="space-y-4">
           {/* Sub toggle */}
-          <div className="flex items-center justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl">
               <button
                 type="button"
@@ -1687,31 +1562,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </button>
             </div>
 
-            <div>
-              {creditSubView === 'credit_notes' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreditNoteFormError(null);
-                    setShowNewCreditNoteModal(true);
-                  }}
-                  title="Émettre un avoir client sur une prestation ou facture réglée"
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Émettre un Avoir</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowNewVoucherModal(true)}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Nouveau Bon d'Achat</span>
-                </button>
-              )}
-            </div>
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
           </div>
 
           {/* Sub-view: Avoirs */}
@@ -1757,11 +1608,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           </td>
                           <td className="py-3.5 px-4">
                             {cn.status === 'active' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                                 Actif & Disponible
                               </span>
                             ) : cn.status === 'refunded' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                                 Remboursé{cn.refundMethod ? ` (${cn.refundMethod.toUpperCase()})` : ''}
                               </span>
                             ) : (
@@ -1774,7 +1625,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedCreditNoteForPrint(cn)}
-                              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Imprimer l'avoir"
                             >
                               <Printer className="w-4 h-4" />
@@ -1817,7 +1668,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     ) : (
                       filteredVouchers.map((v) => (
                         <tr key={v.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3.5 px-4 font-mono font-bold text-blue-700 bg-blue-50/50 rounded-lg">
+                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900 bg-slate-50/50 rounded-lg">
                             {v.code}
                           </td>
                           <td className="py-3.5 px-4 text-slate-600">
@@ -1834,7 +1685,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           </td>
                           <td className="py-3.5 px-4">
                             {v.status === 'valid' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                                 Valide
                               </span>
                             ) : (
@@ -1847,7 +1698,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedVoucherForPrint(v)}
-                              className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
                               title="Imprimer le bon d'achat"
                             >
                               <Printer className="w-4 h-4" />
@@ -1870,13 +1721,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {activeTab === 'agenda' && (
         <div className="space-y-4">
           {/* Header & Tech Filter */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-slate-500">Filtrer par intervenant :</span>
               <select
                 value={agendaTechFilter}
                 onChange={(e) => setAgendaTechFilter(e.target.value)}
-                className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
+                className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-slate-900"
               >
                 <option value="all">Tous les collaborateurs</option>
                 {(api.getUsers().length > 0 ? api.getUsers() : [currentUser]).map((u) => (
@@ -1887,14 +1738,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowNewAgendaModal(true)}
-              className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Planifier un Rendez-vous</span>
-            </button>
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
           </div>
 
           {/* Events cards grid */}
@@ -1915,12 +1759,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                           evt.type === 'depot'
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            ? 'bg-slate-50 text-slate-900 border border-slate-200'
                             : evt.type === 'retrait'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            ? 'bg-slate-50 text-slate-900 border border-slate-200'
                             : evt.type === 'intervention'
-                            ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            ? 'bg-slate-50 text-slate-900 border border-slate-200'
+                            : 'bg-slate-50 text-slate-900 border border-slate-200'
                         }`}
                       >
                         {evt.type === 'depot' && 'Dépôt Appareil'}
@@ -1949,7 +1793,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <span className="truncate">{evt.location || 'Atelier SAV'}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                        <span className="w-2 h-2 rounded-full bg-slate-900 shrink-0" />
                         <span>Pris en charge par : <strong>{evt.technicianName}</strong></span>
                       </div>
                       {evt.ticketCode && (
@@ -1989,228 +1833,22 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* 5. INTERVENTIONS EXTÉRIEURES VIEW */}
-      {/* ========================================================================= */}
-      {activeTab === 'interventions' && (
-        <div className="space-y-4">
-          {/* Header Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase block">Total Missions sur Site</span>
-              <span className="text-xl font-extrabold text-slate-900 mt-1 block">{interventions.length} missions</span>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-blue-600 uppercase block">Planifiées & En Route</span>
-              <span className="text-xl font-extrabold text-blue-700 mt-1 block">
-                {interventions.filter((i) => ['scheduled', 'en_route', 'in_progress'].includes(i.status)).length}
-              </span>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] font-semibold text-emerald-600 uppercase block">Terminées avec Succès</span>
-              <span className="text-xl font-extrabold text-emerald-700 mt-1 block">
-                {interventions.filter((i) => i.status === 'completed').length}
-              </span>
-            </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-500 uppercase block">Actions</span>
-                <span className="text-xs text-slate-500">Dépannage à domicile</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const freshTravel = api.calculateTravelFee(interventionForm.distanceKm, api.getShopInfo());
-                  setInterventionForm((prev) => ({
-                    ...prev,
-                    travelFeeHT: freshTravel.totalHT,
-                    travelFeeTTC: freshTravel.totalTTC,
-                  }));
-                  setShowNewInterventionModal(true);
-                }}
-                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Planifier Intervention</span>
-              </button>
-            </div>
-          </div>
-
-          {/* List of Interventions */}
-          <div className="space-y-3">
-            {filteredInterventions.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400">
-                Aucune intervention extérieure enregistrée.
-              </div>
-            ) : (
-              filteredInterventions.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:border-slate-300 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="space-y-2 max-w-2xl">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded text-xs">
-                        {item.interventionNumber}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        Date : <strong>{item.scheduledDate}</strong> ({item.scheduledSlot})
-                      </span>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                          item.status === 'completed'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : item.status === 'en_route'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-blue-100 text-blue-800'
-                        }`}
-                      >
-                        {item.status === 'scheduled' && 'Planifiée'}
-                        {item.status === 'en_route' && 'Technicien En Route'}
-                        {item.status === 'in_progress' && 'En Cours sur Site'}
-                        {item.status === 'completed' && 'Terminée'}
-                        {item.status === 'cancelled' && 'Annulée'}
-                      </span>
-                      {item.ticketCode && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800 flex items-center gap-1 font-mono">
-                          <Wrench className="w-3 h-3 text-indigo-600" />
-                          {item.ticketCode}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-sm">
-                        {item.clientName} • {item.equipmentDescription}
-                      </h4>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        Problème : <strong>{item.reportedIssue}</strong>
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-4 text-xs text-slate-500 flex-wrap">
-                      <div className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                        <span>
-                          {item.clientAddress}
-                          {item.addressComplement ? ` (${item.addressComplement})` : ''}, {item.postalCode} {item.city}
-                        </span>
-                        <a
-                          href={`https://maps.google.com/?q=${encodeURIComponent(
-                            item.clientAddress + ' ' + item.city
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-blue-600 hover:underline inline-flex items-center gap-0.5 text-[11px] ml-1"
-                        >
-                          GPS <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{item.clientPhone}</span>
-                      </div>
-                      <div>
-                        Intervenant : <strong>{item.technicianName}</strong>
-                      </div>
-                    </div>
-
-                    {item.accessInfo && (
-                      <div className="text-[11px] text-amber-800 bg-amber-50/80 px-2.5 py-1.5 rounded-lg border border-amber-200/70 inline-block">
-                        <strong>Info accès :</strong> {item.accessInfo}
-                      </div>
-                    )}
-
-                    {item.diagnosticReport && (
-                      <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                        <strong>Rapport d'intervention :</strong> {item.diagnosticReport}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions & Financial */}
-                  <div className="flex flex-col sm:flex-row lg:flex-col items-end justify-between gap-3 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0">
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-400 block uppercase">Forfait Déplacement + MO</span>
-                      <span className="text-lg font-mono font-bold text-slate-900">
-                        {item.totalTTC.toFixed(2)} € TTC
-                      </span>
-                      <span className="text-[10px] text-slate-500 block">
-                        Dont déplacement : {item.travelFeeTTC.toFixed(2)} € TTC
-                        {typeof item.distanceKm === 'number' && item.distanceKm > 0 ? ` (${item.distanceKm} km)` : ''}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap justify-end">
-                      {item.ticketCode ? (
-                        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs">
-                          <span className="text-indigo-900 font-semibold font-mono flex items-center gap-1">
-                            <Wrench className="w-3.5 h-3.5 text-indigo-600" />
-                            Ticket : {item.ticketCode}
-                          </span>
-                          {onSelectTicket && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const t = api.getTickets().find((tkt) => tkt.code === item.ticketCode || tkt.id === item.ticketId);
-                                if (t) onSelectTicket(t);
-                              }}
-                              className="text-indigo-600 hover:text-indigo-900 font-bold underline text-[11px] ml-1"
-                            >
-                              Ouvrir →
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenConvertModal(item)}
-                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5"
-                          title="Transférer cette intervention en atelier et ouvrir un dossier SAV complet"
-                        >
-                          <Wrench className="w-3.5 h-3.5" />
-                          <span>Transformer en Ticket SAV</span>
-                        </button>
-                      )}
-
-                      {item.status !== 'completed' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            api.updateInterventionStatus(
-                              item.id,
-                              'completed',
-                              'Intervention sur site effectuée avec succès et validée par le client.',
-                              'paid_on_site'
-                            );
-                            onDataUpdated();
-                          }}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-                        >
-                          Clôturer Intervention
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
       {/* 6. SAV & GARANTIES VIEW */}
       {/* ========================================================================= */}
       {activeTab === 'warranties' && (
         <div className="space-y-4">
-          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 text-xs text-blue-900 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+          <div className="bg-emerald-50/50 border border-emerald-200/70 rounded-2xl p-4 text-xs text-emerald-950/85 flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <strong className="block text-sm">Registre des Garanties & Suivi SAV Retour (RMA)</strong>
+              <strong className="block text-sm font-bold text-emerald-900">Registre des Garanties &amp; Suivi SAV Retour (RMA)</strong>
               <span>
                 Vérification immédiate de l'éligibilité sous garantie pour toute pièce remplacée ou appareil reconditionné vendu. Les retours sous garantie sont enregistrés avec leur diagnostic et historique.
               </span>
             </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-end">
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2238,7 +1876,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           Expirée
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
                           Garantie Active ({daysLeft}j)
                         </span>
@@ -2272,9 +1910,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           Historique Retours / Réclamations ({w.claims.length})
                         </span>
                         {w.claims.map((c) => (
-                          <div key={c.id} className="text-[11px] bg-amber-50 p-2 rounded-lg text-amber-900">
+                          <div key={c.id} className="text-[11px] bg-slate-50 p-2 rounded-lg text-slate-900">
                             <div><strong>{c.date}</strong> : {c.symptom}</div>
-                            <div className="text-amber-800 text-[10px] mt-0.5">Résolution : {c.resolution}</div>
+                            <div className="text-slate-900 text-[10px] mt-0.5">Résolution : {c.resolution}</div>
                           </div>
                         ))}
                       </div>
@@ -2304,37 +1942,20 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {activeTab === 'police_register' && (
         <div className="space-y-4">
           {/* Legal Notice */}
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <Scale className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <div>
-                <strong className="block text-sm font-bold text-amber-950">
-                  Livre de Police Obligatoire des Objets Mobiliers d'Occasion (Code Pénal Art. 321-7)
-                </strong>
-                <span>
-                  Numérotation continue inaltérable, contrôle d'identité certifié du vendeur particulier et interdiction stricte de paiement en espèces.
-                </span>
-              </div>
+          <div className="bg-amber-50/50 border border-amber-200/70 rounded-2xl p-4 text-xs text-amber-950/85 flex items-start gap-3">
+            <Scale className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block text-sm font-bold text-amber-900">
+                Livre de Police Obligatoire des Objets Mobiliers d'Occasion (Code Pénal Art. 321-7)
+              </strong>
+              <span>
+                Numérotation continue inaltérable, contrôle d'identité certifié du vendeur particulier et interdiction stricte de paiement en espèces.
+              </span>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowPoliceRegisterPrintModal(true)}
-                className="px-3 py-2 bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Imprimer Registre</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNewPoliceEntryModal(true)}
-                className="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nouveau Rachat</span>
-              </button>
-            </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-center justify-end">
+            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
           </div>
 
           {/* Police Register Table */}
@@ -2400,12 +2021,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4 font-sans">
                           {entry.status === 'in_stock' ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                               En Stock
                             </span>
                           ) : (
                             <div>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
                                 Vendu ({entry.salePrice} €)
                               </span>
                               {entry.saleDate && (
@@ -2418,7 +2039,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setSelectedPoliceCessionForPrint(entry)}
-                            className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors"
                             title="Imprimer Certificat de Cession & Rachat"
                           >
                             <Printer className="w-4 h-4" />
@@ -2704,7 +2325,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               ],
                             }))
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-900 font-semibold border border-slate-200 transition-colors"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Ajouter une prestation</span>
@@ -2867,7 +2488,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               <strong className="text-white font-mono">{sumHT.toFixed(2)} €</strong> · TVA :{' '}
                               <strong className="text-white font-mono">{sumTVA.toFixed(2)} €</strong>
                             </span>
-                            <span className="font-bold text-amber-300 text-sm">
+                            <span className="font-bold text-slate-300 text-sm">
                               Total TTC : {sumTTC.toFixed(2)} €
                             </span>
                           </div>
@@ -2889,7 +2510,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                 className="w-24 px-2 py-1 rounded bg-slate-800 border border-slate-600 text-white font-mono text-right"
                               />
                             </label>
-                            <span className="font-bold text-emerald-300">
+                            <span className="font-bold text-slate-300">
                               Net à payer : {netDue.toFixed(2)} € TTC
                             </span>
                           </div>
@@ -2942,7 +2563,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     type="checkbox"
                     checked={invoiceForm.vatOnDebits}
                     onChange={(e) => setInvoiceForm({ ...invoiceForm, vatOnDebits: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 text-slate-700"
                   />
                   <span className="font-medium text-slate-700">
                     Option pour le paiement de la TVA d'après les débits
@@ -3003,7 +2624,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 <button
                   type="submit"
                   disabled={invoiceSourceMode === 'ticket' && !selectedTicketIdForInvoice}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs"
                 >
                   Générer la Facture
                 </button>
@@ -3037,8 +2658,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
               <span>
                 <strong>Inaltérabilité NF525 :</strong> une facture émise ne peut pas être effacée. Émettez un avoir client ou enregistrez un remboursement pour la compenser comptablement.
               </span>
@@ -3141,7 +2762,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     </select>
                   </div>
                 ) : (
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center text-[11px] text-emerald-900">
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center text-[11px] text-slate-900">
                     Un numéro d'avoir séquentiel AV-... sera généré et crédité au client.
                   </div>
                 )}
@@ -3177,7 +2798,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>
@@ -3347,7 +2968,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           ],
                         }))
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-900 font-semibold border border-slate-200 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Ajouter une ligne</span>
@@ -3506,7 +3127,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <strong className="text-white font-mono">{sumHT.toFixed(2)} €</strong> · TVA :{' '}
                         <strong className="text-white font-mono">{sumTVA.toFixed(2)} €</strong>
                       </span>
-                      <span className="font-bold text-amber-300 text-sm">
+                      <span className="font-bold text-slate-300 text-sm">
                         Total Estimé TTC : {sumTTC.toFixed(2)} €
                       </span>
                     </div>
@@ -3573,7 +3194,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs"
                 >
                   Émettre le Devis
                 </button>
@@ -3591,7 +3212,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                <div className="p-2 bg-slate-50 text-slate-700 rounded-xl">
                   <CreditCard className="w-5 h-5" />
                 </div>
                 <div>
@@ -3612,8 +3233,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             </div>
 
             {/* Compliance callout */}
-            <div className="mt-4 p-3 bg-blue-50/70 border border-blue-200/80 rounded-xl text-[11px] text-blue-900 flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <div className="mt-4 p-3 bg-slate-50/70 border border-slate-200/80 rounded-xl text-[11px] text-slate-900 flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
               <span>
                 <strong>Conformité comptable :</strong> Un avoir ne peut être émis que si le client a préalablement réglé une prestation (facture acquittée ou acompte ticket validé).
               </span>
@@ -3627,13 +3248,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             )}
 
             {eligiblePaidPrestations.length === 0 ? (
-              <div className="mt-4 p-5 bg-amber-50 border border-amber-200/90 rounded-2xl text-center space-y-3">
-                <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+              <div className="mt-4 p-5 bg-slate-50 border border-slate-200/90 rounded-2xl text-center space-y-3">
+                <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-900 flex items-center justify-center mx-auto">
                   <AlertTriangle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-amber-900">Aucune prestation payée éligible</h4>
-                  <p className="text-[11px] text-amber-800 mt-1 leading-relaxed">
+                  <h4 className="text-xs font-bold text-slate-900">Aucune prestation payée éligible</h4>
+                  <p className="text-[11px] text-slate-900 mt-1 leading-relaxed">
                     Aucun client n'a de prestation ou facture réglée avec solde remboursable disponible. Pour émettre un avoir, enregistrez d'abord le paiement d'une prestation ou d'une facture.
                   </p>
                 </div>
@@ -3641,7 +3262,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowNewCreditNoteModal(false)}
-                    className="px-4 py-2 bg-white border border-amber-300 text-amber-900 text-xs font-semibold rounded-xl hover:bg-amber-100/50 shadow-2xs"
+                    className="px-4 py-2 bg-white border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl hover:bg-slate-100/50 shadow-2xs"
                   >
                     Fermer
                   </button>
@@ -3658,7 +3279,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     required
                     value={selectedPaidPrestationId}
                     onChange={(e) => handleSelectPaidPrestation(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-white"
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900 bg-white"
                   >
                     <option value="">-- Choisir la prestation payée ({eligiblePaidPrestations.length} disponibles) --</option>
                     {eligiblePaidPrestations.map((p) => (
@@ -3691,7 +3312,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <span className="text-slate-500">Montant payé d'origine :</span>
                         <span className="font-mono text-slate-700">{selected.paidAmountTTC.toFixed(2)} € TTC</span>
                       </div>
-                      <div className="flex items-center justify-between font-bold text-emerald-700">
+                      <div className="flex items-center justify-between font-bold text-slate-900">
                         <span>Plafond disponible pour avoir :</span>
                         <span className="font-mono">{selected.availableAmountTTC.toFixed(2)} € TTC</span>
                       </div>
@@ -3758,7 +3379,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <button
                     type="submit"
                     disabled={!selectedPaidPrestationId || creditNoteForm.amountTTC <= 0}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs cursor-pointer"
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl font-bold shadow-xs cursor-pointer"
                   >
                     Générer l'Avoir
                   </button>
@@ -3869,7 +3490,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs"
                 >
                   Créer le Bon
                 </button>
@@ -4019,499 +3640,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs"
                 >
                   Enregistrer RDV
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL : NOUVELLE INTERVENTION EXTÉRIEURE */}
-      {/* ========================================================================= */}
-      {showNewInterventionModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Planifier une Intervention Sur Site</h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewInterventionModal(false);
-                  interventionClientPickerRef.current?.reset();
-                  setInterventionFormError(null);
-                }}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateIntervention} className="space-y-4 mt-4 text-xs">
-              {interventionFormError && (
-                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-[11px] font-medium">
-                  {interventionFormError}
-                </div>
-              )}
-
-              {/* Client : Recherche ou Création Fiche Complète */}
-              <ClientSearchAndQuickCreate
-                ref={interventionClientPickerRef}
-                clients={savClients}
-                selectedClient={interventionSelectedClient}
-                onSelectClient={handleSelectInterventionClient}
-                onClientCreated={() => onDataUpdated()}
-                label="Client *"
-                createButtonLabel="Nouveau client (Fiche complète)"
-                backToSearchLabel="Rechercher un client existant"
-                submitMode="inline"
-                showInternalNotes
-              />
-
-              {/* Adresse d'intervention (option même adresse que le client) */}
-              <div className="space-y-2.5 p-3 bg-slate-50/80 border border-slate-200 rounded-xl">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700">Adresse de l'Intervention *</span>
-                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={interventionSameAddressAsClient}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setInterventionSameAddressAsClient(checked);
-                        if (checked && interventionSelectedClient) {
-                          syncInterventionAddressFromClient(interventionSelectedClient);
-                        }
-                      }}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-3.5 h-3.5"
-                    />
-                    <span>Même adresse que le client</span>
-                  </label>
-                </div>
-
-                {interventionSameAddressAsClient &&
-                  interventionSelectedClient &&
-                  !interventionSelectedClient.address?.trim() && (
-                    <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                      Aucune adresse postale renseignée sur la fiche de ce client. Veuillez la saisir ci-dessous.
-                    </div>
-                  )}
-
-                {(() => {
-                  const lockedToClientAddress =
-                    interventionSameAddressAsClient &&
-                    Boolean(interventionSelectedClient?.address?.trim());
-                  return (
-                    <>
-                      <div>
-                        <input
-                          type="text"
-                          required
-                          readOnly={lockedToClientAddress}
-                          value={interventionForm.clientAddress}
-                          onChange={(e) => setInterventionForm({ ...interventionForm, clientAddress: e.target.value })}
-                          placeholder="Ex : Adresse complète du lieu d'intervention"
-                          className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
-                            lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
-                          }`}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="font-semibold text-slate-700 block mb-1">Complément d'adresse</label>
-                          <input
-                            type="text"
-                            readOnly={lockedToClientAddress}
-                            value={interventionForm.addressComplement}
-                            onChange={(e) =>
-                              setInterventionForm({ ...interventionForm, addressComplement: e.target.value })
-                            }
-                            placeholder="Ex : Bâtiment B, ZA Nord..."
-                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
-                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
-                            }`}
-                          />
-                        </div>
-                        <div>
-                          <label className="font-semibold text-slate-700 block mb-1">
-                            Info accès (digicode, étage, etc.)
-                          </label>
-                          <input
-                            type="text"
-                            value={interventionForm.accessInfo}
-                            onChange={(e) => setInterventionForm({ ...interventionForm, accessInfo: e.target.value })}
-                            placeholder="Ex : Digicode 4820A, 3e étage..."
-                            className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="font-semibold text-slate-700 block mb-1">Code Postal</label>
-                          <input
-                            type="text"
-                            readOnly={lockedToClientAddress}
-                            value={interventionForm.postalCode}
-                            onChange={(e) => setInterventionForm({ ...interventionForm, postalCode: e.target.value })}
-                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl font-mono ${
-                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
-                            }`}
-                          />
-                        </div>
-                        <div>
-                          <label className="font-semibold text-slate-700 block mb-1">Ville</label>
-                          <input
-                            type="text"
-                            readOnly={lockedToClientAddress}
-                            value={interventionForm.city}
-                            onChange={(e) => setInterventionForm({ ...interventionForm, city: e.target.value })}
-                            className={`w-full px-3 py-2 border border-slate-200 rounded-xl ${
-                              lockedToClientAddress ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white'
-                            }`}
-                          />
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Équipements à Dépanner *</label>
-                <input
-                  type="text"
-                  required
-                  value={interventionForm.equipmentDescription}
-                  onChange={(e) => setInterventionForm({ ...interventionForm, equipmentDescription: e.target.value })}
-                  placeholder="Ex : Serveur NAS + 5 postes PC"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Panne Signalée</label>
-                <textarea
-                  rows={2}
-                  value={interventionForm.reportedIssue}
-                  onChange={(e) => setInterventionForm({ ...interventionForm, reportedIssue: e.target.value })}
-                  placeholder="Description du dysfonctionnement..."
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={interventionForm.scheduledDate}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, scheduledDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Créneau Horaire</label>
-                  <input
-                    type="text"
-                    value={interventionForm.scheduledSlot}
-                    onChange={(e) => setInterventionForm({ ...interventionForm, scheduledSlot: e.target.value })}
-                    placeholder="14h00 - 16h00"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-              </div>
-
-              {/* Distance depuis la boutique & Calcul des frais de déplacement */}
-              {(() => {
-                const liveShop = api.getShopInfo();
-                const shopAddrLabel = [liveShop.address, liveShop.postalCode, liveShop.city].filter(Boolean).join(', ');
-                const travelBreakdown = api.calculateTravelFee(interventionForm.distanceKm, liveShop);
-                const tvaRate = liveShop.defaultTvaRate ?? 20;
-                return (
-                  <div className="p-3.5 bg-blue-50/60 border border-blue-200/90 rounded-xl space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-                          <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Kilomètres & Frais de déplacement</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {interventionDistanceError && (
-                      <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px]">
-                        {interventionDistanceError}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Distance (km)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={interventionForm.distanceKm}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseFloat(e.target.value) || 0);
-                            setInterventionDistanceMeta(null);
-                            applyInterventionDistanceKm(val);
-                          }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-semibold text-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Frais de déplacement (€ TTC)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.5"
-                          value={interventionForm.travelFeeTTC}
-                          onChange={(e) => {
-                            const ttc = Math.max(0, parseFloat(e.target.value) || 0);
-                            const ht = Math.round((ttc / (1 + tvaRate / 100)) * 100) / 100;
-                            setInterventionForm((prev) => ({
-                              ...prev,
-                              travelFeeTTC: ttc,
-                              travelFeeHT: ht,
-                            }));
-                          }}
-                          className="w-full px-2.5 py-1.5 border border-blue-300 rounded-lg bg-white font-mono font-bold text-blue-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          Montant HT (€)
-                        </label>
-                        <input
-                          type="text"
-                          readOnly
-                          value={`${interventionForm.travelFeeHT.toFixed(2)} € HT`}
-                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-100 font-mono text-slate-600"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <span>
-                        Zone {travelBreakdown.baseZoneKm} km :{' '}
-                        <strong>{travelBreakdown.baseFeeTTC.toFixed(2)} €</strong>
-                        {travelBreakdown.extraKm > 0 ? (
-                          <>
-                            {' '}
-                            + {travelBreakdown.extraKm} km suppl. (
-                            {travelBreakdown.extraFeeTTC.toFixed(2)} € /{' '}
-                            {travelBreakdown.extraStepKm === 1 ? 'km' : `${travelBreakdown.extraStepKm} km`}) ={' '}
-                            <strong>+{travelBreakdown.extraSupplementTTC.toFixed(2)} €</strong>
-                          </>
-                        ) : (
-                          ' (dans la zone incluse)'
-                        )}
-                      </span>
-                      {interventionDistanceMeta && (
-                        <span className="text-[10px] text-blue-700 font-medium">
-                          ~{interventionDistanceMeta.durationMinutes} min de trajet (
-                          {interventionDistanceMeta.source === 'route' ? 'itinéraire routier' : 'estimation'})
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-xl flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  id="alsoCreateTicketCheck"
-                  checked={alsoCreateTicket}
-                  onChange={(e) => setAlsoCreateTicket(e.target.checked)}
-                  className="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer w-4 h-4"
-                />
-                <label htmlFor="alsoCreateTicketCheck" className="text-xs text-indigo-950 font-medium cursor-pointer">
-                  Ouvrir simultanément un <strong>Ticket SAV Atelier</strong> lié à cette intervention
-                </label>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewInterventionModal(false);
-                    interventionClientPickerRef.current?.reset();
-                    setInterventionFormError(null);
-                    setInterventionDistanceError(null);
-                    setInterventionDistanceMeta(null);
-                  }}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
-                >
-                  Confirmer Mission
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL : TRANSFORMER INTERVENTION EN TICKET SAV */}
-      {/* ========================================================================= */}
-      {interventionToConvert && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <Wrench className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">
-                    Transformer en Ticket SAV Atelier
-                  </h3>
-                  <p className="text-xs text-slate-500 font-mono">
-                    Intervention {interventionToConvert.interventionNumber}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInterventionToConvert(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmConvert} className="space-y-4 mt-4 text-xs">
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                  Client & Coordonnées
-                </div>
-                <div className="font-bold text-slate-900 text-sm">
-                  {interventionToConvert.clientName}
-                </div>
-                <div className="text-slate-600 flex items-center gap-2 mt-0.5">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-mono">{interventionToConvert.clientPhone}</span>
-                  <span aria-hidden="true">·</span>
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{interventionToConvert.clientAddress}, {interventionToConvert.city}</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Catégorie Matériel *</label>
-                  <select
-                    value={conversionForm.category}
-                    onChange={(e) => setConversionForm({ ...conversionForm, category: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
-                  >
-                    <option value="Informatique">Informatique / PC / Serveur</option>
-                    <option value="Téléphone">Téléphone / Smartphone</option>
-                    <option value="Tablette">Tablette</option>
-                    <option value="Audio / TV">Audio / TV / Vidéo</option>
-                    <option value="Console">Console de Jeux</option>
-                    <option value="Matériel Réseau">Réseau & NAS</option>
-                    <option value="Matériel Électronique">Autre Matériel Électronique</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Marque *</label>
-                  <input
-                    type="text"
-                    required
-                    value={conversionForm.brand}
-                    onChange={(e) => setConversionForm({ ...conversionForm, brand: e.target.value })}
-                    placeholder="Ex : Dell, Synology, Apple..."
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Modèle / Équipement *</label>
-                <input
-                  type="text"
-                  required
-                  value={conversionForm.model}
-                  onChange={(e) => setConversionForm({ ...conversionForm, model: e.target.value })}
-                  placeholder="Ex : NAS DS920+, PC Portable..."
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Panne / Problème Constaté *</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={conversionForm.reportedProblem}
-                  onChange={(e) => setConversionForm({ ...conversionForm, reportedProblem: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Degré d'Urgence</label>
-                  <select
-                    value={conversionForm.urgency}
-                    onChange={(e) => setConversionForm({ ...conversionForm, urgency: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
-                  >
-                    <option value="standard">Standard (48h - 72h)</option>
-                    <option value="express">Express (24h)</option>
-                    <option value="urgent">Urgent (&lt; 4h)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Prise en Charge / Déplacement (€ TTC)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={conversionForm.intakeFee}
-                    onChange={(e) => setConversionForm({ ...conversionForm, intakeFee: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-xl text-slate-600 text-[11px] leading-relaxed">
-                Le dossier SAV sera créé immédiatement, le client sera synchronisé dans votre base, et l'intervention restera liée au numéro de ticket.
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInterventionToConvert(null)}
-                  className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl font-semibold hover:bg-slate-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold flex items-center gap-1.5 shadow-xs"
-                >
-                  <Wrench className="w-3.5 h-3.5" />
-                  <span>Générer le Ticket SAV Atelier</span>
                 </button>
               </div>
             </form>
@@ -4527,7 +3658,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Scale className="w-5 h-5 text-amber-600" />
+                <Scale className="w-5 h-5 text-slate-700" />
                 <h3 className="font-bold text-slate-900 text-base">
                   Inscription Rachat au Livre de Police (Légal)
                 </h3>
@@ -4542,8 +3673,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
             </div>
 
             <form onSubmit={handleCreatePoliceEntry} className="space-y-4 mt-4 text-xs">
-              <div className="p-3 bg-amber-50 rounded-xl text-amber-900 text-[11px] border border-amber-200">
-                ⚠️ <strong>Rappel légal :</strong> Le vendeur doit présenter un titre d'identité original valide. Le règlement ne peut s'effectuer qu'exclusivement par <strong>virement bancaire ou chèque barré</strong> (les espèces sont strictement interdites par la loi).
+              <div className="p-3 bg-slate-50 rounded-xl text-slate-900 text-[11px] border border-slate-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-slate-900 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Rappel légal :</strong> Le vendeur doit présenter un titre d'identité original valide. Le règlement ne peut s'effectuer qu'exclusivement par <strong>virement bancaire ou chèque barré</strong> (les espèces sont strictement interdites par la loi).
+                </span>
               </div>
 
               {/* 1. Identité complète du vendeur */}
@@ -4804,7 +3938,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       required
                       value={policeForm.purchasePrice}
                       onChange={(e) => setPoliceForm({ ...policeForm, purchasePrice: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-sm font-bold text-amber-700"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono text-sm font-bold text-slate-900"
                     />
                   </div>
                   <div>
@@ -4879,7 +4013,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs"
                 >
                   Inscrire au Livre de Police
                 </button>
@@ -4959,7 +4093,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-xs"
                 >
                   Enregistrer Réclamation
                 </button>
@@ -5029,7 +4163,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDownloadInvoiceXml(inv)}
-                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
                     <span>XML Factur-X</span>
@@ -5045,7 +4179,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setEmailTarget({ type: 'invoice', invoice: inv })}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Mail className="w-3.5 h-3.5 shrink-0" />
                     <span>Envoyer par mail</span>
@@ -5117,7 +4251,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   </div>
 
                   <div className="text-right shrink-0 space-y-0.5">
-                    <span className="text-xs font-bold uppercase tracking-wider text-blue-600 block">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
                       Facture
                     </span>
                     <div className="text-lg font-mono font-bold text-slate-900">
@@ -5262,11 +4396,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     </div>
                     <div className="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
                       <span>Total TTC :</span>
-                      <span className="font-mono text-blue-700">{inv.totalTTC.toFixed(2)} €</span>
+                      <span className="font-mono text-slate-900">{inv.totalTTC.toFixed(2)} €</span>
                     </div>
                     {depositPaid > 0 && (
                       <>
-                        <div className="flex justify-between text-blue-700">
+                        <div className="flex justify-between text-slate-900">
                           <span>Acompte déjà versé :</span>
                           <span>-{depositPaid.toFixed(2)} €</span>
                         </div>
@@ -5324,7 +4458,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
               </div>
 
               {showInvoiceXmlPreview && facturXXmlPreview && (
-                <div className="mt-4 bg-slate-950 text-emerald-400 p-4 rounded-xl font-mono text-[11px] border border-slate-800 overflow-x-auto whitespace-pre print:hidden">
+                <div className="mt-4 bg-slate-950 text-slate-500 p-4 rounded-xl font-mono text-[11px] border border-slate-800 overflow-x-auto whitespace-pre print:hidden">
                   {facturXXmlPreview}
                 </div>
               )}
@@ -5362,7 +4496,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setEmailTarget({ type: 'devis', devis: dev })}
-                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Mail className="w-3.5 h-3.5 shrink-0" />
                     <span>Envoyer par mail</span>
@@ -5429,7 +4563,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   </div>
 
                   <div className="text-right shrink-0 space-y-0.5">
-                    <span className="text-xs font-bold uppercase tracking-wider text-purple-600 block">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
                       Devis Réparation
                     </span>
                     <div className="text-lg font-mono font-bold text-slate-900">{dev.devisNumber}</div>
@@ -5514,7 +4648,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       Bon pour accord, Date & Signature Client :
                     </span>
                     {dev.signedAt ? (
-                      <span className="text-xs font-bold text-emerald-700 block">
+                      <span className="text-xs font-bold text-slate-900 block">
                         ✓ Signé / Validé le {new Date(dev.signedAt).toLocaleDateString('fr-FR')}
                       </span>
                     ) : (
@@ -5542,7 +4676,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     )}
                     <div className="flex justify-between text-base font-black text-slate-900 border-t border-slate-300 pt-1.5 font-sans">
                       <span>Total TTC :</span>
-                      <span className="font-mono text-purple-700">{dev.totalTTC.toFixed(2)} €</span>
+                      <span className="font-mono text-slate-900">{dev.totalTTC.toFixed(2)} €</span>
                     </div>
                   </div>
                 </div>
@@ -5729,7 +4863,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <div>Appareil : <strong>{selectedPoliceCessionForPrint.brand} {selectedPoliceCessionForPrint.model}</strong></div>
                   <div>Numéro de Série / IMEI : <strong className="font-mono">{selectedPoliceCessionForPrint.serialOrImei}</strong></div>
                   <div>Accessoires remis : {selectedPoliceCessionForPrint.accessoriesIncluded}</div>
-                  <div>Prix d'achat convenu : <strong className="text-amber-700">{selectedPoliceCessionForPrint.purchasePrice} €</strong> ({selectedPoliceCessionForPrint.paymentMethod})</div>
+                  <div>Prix d'achat convenu : <strong className="text-slate-900">{selectedPoliceCessionForPrint.purchasePrice} €</strong> ({selectedPoliceCessionForPrint.paymentMethod})</div>
                 </div>
               </div>
 
@@ -5793,7 +4927,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   {shopInfo.siret && <p className="text-xs font-mono text-slate-500">SIRET : {shopInfo.siret}</p>}
                 </div>
                 <div className="text-right">
-                  <span className="inline-block px-3 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-xs uppercase tracking-wider mb-2">
+                  <span className="inline-block px-3 py-1 rounded-lg bg-slate-100 text-slate-900 font-bold text-xs uppercase tracking-wider mb-2">
                     Avoir Client
                   </span>
                   <div className="text-xl font-mono font-black text-slate-900">{selectedCreditNoteForPrint.creditNumber}</div>
@@ -5829,7 +4963,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         Avoir / Compensation — {selectedCreditNoteForPrint.reason}
                       </td>
                       <td className="py-4 px-4 text-right">{selectedCreditNoteForPrint.amountTTC.toFixed(2)} €</td>
-                      <td className="py-4 px-4 text-right font-bold text-emerald-700">
+                      <td className="py-4 px-4 text-right font-bold text-slate-900">
                         {selectedCreditNoteForPrint.remainingAmountTTC.toFixed(2)} €
                       </td>
                     </tr>
@@ -5857,7 +4991,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 print:hidden shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold">
                   <TicketIcon className="w-5 h-5" />
                 </div>
                 <div>
@@ -5871,7 +5005,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   documentTitle={`Bon_Achat_${selectedVoucherForPrint.code}`}
                   pageSize="A4"
                   label="Imprimer Bon"
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-75 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   iconClassName="w-3.5 h-3.5"
                 />
                 <button
@@ -5892,20 +5026,20 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <p className="text-xs text-slate-500">Tél : {shopInfo.phone}</p>
                 </div>
                 <div className="text-right">
-                  <span className="inline-block px-3 py-1 rounded-lg bg-blue-100 text-blue-800 font-bold text-xs uppercase tracking-wider mb-2">
+                  <span className="inline-block px-3 py-1 rounded-lg bg-slate-100 text-slate-900 font-bold text-xs uppercase tracking-wider mb-2">
                     Bon d'Achat / Carte Cadeau
                   </span>
-                  <div className="text-xl font-mono font-black text-blue-700">{selectedVoucherForPrint.code}</div>
+                  <div className="text-xl font-mono font-black text-slate-900">{selectedVoucherForPrint.code}</div>
                   <div className="text-xs text-slate-500 mt-1">Valide jusqu'au : {new Date(selectedVoucherForPrint.expiresAt).toLocaleDateString('fr-FR')}</div>
                 </div>
               </div>
 
-              <div className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl border border-blue-200 text-center space-y-3">
-                <span className="text-xs font-bold text-blue-900 uppercase tracking-widest block">Valeur du Bon</span>
-                <span className="text-4xl font-mono font-extrabold text-blue-700 block">
+              <div className="p-6 bg-gradient-to-r from-slate-50 to-slate-50 rounded-2xl border border-slate-200 text-center space-y-3">
+                <span className="text-xs font-bold text-slate-900 uppercase tracking-widest block">Valeur du Bon</span>
+                <span className="text-4xl font-mono font-extrabold text-slate-900 block">
                   {selectedVoucherForPrint.initialAmount.toFixed(2)} €
                 </span>
-                <p className="text-xs text-blue-950 font-medium">
+                <p className="text-xs text-slate-900 font-medium">
                   Bénéficiaire : <strong>{selectedVoucherForPrint.clientName || 'Au porteur'}</strong>
                 </p>
               </div>
@@ -5917,7 +5051,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-400 font-bold text-[10px] uppercase block">Solde Disponible :</span>
-                  <span className="font-mono font-bold text-emerald-700">{selectedVoucherForPrint.remainingAmount.toFixed(2)} €</span>
+                  <span className="font-mono font-bold text-slate-900">{selectedVoucherForPrint.remainingAmount.toFixed(2)} €</span>
                 </div>
               </div>
 

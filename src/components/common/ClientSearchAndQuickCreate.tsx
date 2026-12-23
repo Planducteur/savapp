@@ -4,7 +4,7 @@
  */
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
-import { AlertCircle, Building2, Search, User, UserPlus, X } from 'lucide-react';
+import { AlertCircle, Building2, Mail, MapPin, Phone, Search, User, UserPlus, X } from 'lucide-react';
 import { Client, CompanyLookupResult } from '@/src/types';
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
@@ -244,7 +244,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 setError(null);
                 setIsCreating((prev) => !prev);
               }}
-              className="text-xs text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 cursor-pointer"
+              className="text-xs text-slate-700 hover:text-slate-900 font-semibold flex items-center gap-1 cursor-pointer"
             >
               {!isCreating && <UserPlus className="w-3.5 h-3.5 shrink-0" />}
               <span>{isCreating ? backToSearchLabel : createButtonLabel}</span>
@@ -288,7 +288,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                   onClick={() => setDraft((p) => ({ ...p, clientType: 'professionnel' }))}
                   className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-all ${
                     draft.clientType === 'professionnel'
-                      ? 'bg-white text-blue-700 shadow-2xs'
+                      ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -557,7 +557,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 <button
                   type="button"
                   onClick={createClientFromDraft}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-2xs"
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold shadow-2xs"
                 >
                   Créer & Sélectionner
                 </button>
@@ -565,9 +565,9 @@ export const ClientSearchAndQuickCreate = forwardRef<
             )}
           </div>
         ) : selectedClient ? (
-          <div className="p-3.5 bg-blue-50/70 border border-blue-200/90 rounded-xl flex items-start justify-between gap-3 text-xs">
+          <div className="p-3.5 bg-slate-50/70 border border-slate-200/90 rounded-xl flex items-start justify-between gap-3 text-xs">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 shadow-2xs">
+              <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 shadow-2xs">
                 {selectedClient.clientType === 'professionnel' || selectedClient.company ? (
                   <Building2 className="w-4 h-4" />
                 ) : (
@@ -582,7 +582,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       : `${selectedClient.civility} ${selectedClient.firstName} ${selectedClient.lastName}`}
                   </span>
                   {showLoyaltyBadge && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono font-semibold border border-blue-200">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 font-mono font-semibold border border-slate-200">
                       {selectedClient.loyaltyPoints} pts fidélité
                     </span>
                   )}
@@ -593,18 +593,32 @@ export const ClientSearchAndQuickCreate = forwardRef<
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 text-xs mt-1 font-mono">
-                  <span className="font-semibold text-slate-800">📞 {selectedClient.phone}</span>
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                    {selectedClient.phone}
+                  </span>
                   {selectedClient.secondaryPhone && (
-                    <span className="font-semibold text-slate-700">📞 {selectedClient.secondaryPhone}</span>
+                    <span className="font-semibold text-slate-700 inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                      {selectedClient.secondaryPhone}
+                    </span>
                   )}
-                  {selectedClient.email && <span className="font-sans text-slate-500">✉️ {selectedClient.email}</span>}
+                  {selectedClient.email && (
+                    <span className="font-sans text-slate-500 inline-flex items-center gap-1">
+                      <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                      {selectedClient.email}
+                    </span>
+                  )}
                   {(selectedClient.address || selectedClient.addressComplement || selectedClient.city) && (
-                    <span className="font-sans text-slate-500">
-                      📍 {selectedClient.address}
-                      {selectedClient.addressComplement ? ` (${selectedClient.addressComplement})` : ''}
-                      {selectedClient.postalCode || selectedClient.city
-                        ? `, ${selectedClient.postalCode} ${selectedClient.city}`.trim()
-                        : ''}
+                    <span className="font-sans text-slate-500 inline-flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>
+                        {selectedClient.address}
+                        {selectedClient.addressComplement ? ` (${selectedClient.addressComplement})` : ''}
+                        {selectedClient.postalCode || selectedClient.city
+                          ? `, ${selectedClient.postalCode} ${selectedClient.city}`.trim()
+                          : ''}
+                      </span>
                     </span>
                   )}
                   {selectedClient.siret && (
@@ -626,7 +640,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 setSearchQuery('');
                 setError(null);
               }}
-              className="px-2.5 py-1 text-xs text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-100 border border-blue-200 rounded-md font-medium transition-colors shrink-0"
+              className="px-2.5 py-1 text-xs text-slate-900 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md font-medium transition-colors shrink-0"
             >
               Changer
             </button>
@@ -671,7 +685,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                         setSearchQuery('');
                         setError(null);
                       }}
-                      className="w-full text-left p-2.5 hover:bg-blue-50/70 transition-colors flex items-center justify-between gap-2 text-xs"
+                      className="w-full text-left p-2.5 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 truncate">
@@ -690,7 +704,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       </div>
                       {showLoyaltyBadge && (
                         <div className="text-right shrink-0">
-                          <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-100/60 px-2 py-0.5 rounded">
+                          <span className="text-[11px] font-mono font-bold text-slate-900 bg-slate-100/60 px-2 py-0.5 rounded">
                             {c.loyaltyPoints} pts
                           </span>
                         </div>
@@ -703,7 +717,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                     <button
                       type="button"
                       onClick={startCreateFromSearch}
-                      className="text-xs text-blue-600 hover:text-blue-800 font-bold underline cursor-pointer"
+                      className="text-xs text-slate-700 hover:text-slate-900 font-bold underline cursor-pointer"
                     >
                       + Créer la fiche de ce client maintenant
                     </button>

@@ -39,31 +39,31 @@ const KANBAN_COLUMNS: Array<{
     id: 'diagnosing',
     label: 'En diagnostic',
     accentClass: 'border-t-blue-600',
-    badgeClass: 'bg-blue-100 text-blue-800',
+    badgeClass: 'bg-slate-100 text-slate-900',
   },
   {
     id: 'to_order',
     label: 'À commander',
     accentClass: 'border-t-orange-500',
-    badgeClass: 'bg-orange-100 text-orange-800',
+    badgeClass: 'bg-slate-100 text-slate-900',
   },
   {
     id: 'waiting_parts',
     label: 'Attente pièces',
     accentClass: 'border-t-amber-500',
-    badgeClass: 'bg-amber-100 text-amber-800',
+    badgeClass: 'bg-slate-100 text-slate-900',
   },
   {
     id: 'repaired',
     label: 'Réparés',
     accentClass: 'border-t-purple-600',
-    badgeClass: 'bg-purple-100 text-purple-800',
+    badgeClass: 'bg-slate-100 text-slate-900',
   },
   {
     id: 'ready',
     label: 'Prêts au retrait',
     accentClass: 'border-t-emerald-600',
-    badgeClass: 'bg-emerald-100 text-emerald-800',
+    badgeClass: 'bg-slate-100 text-slate-900',
   },
   {
     id: 'closed',
@@ -148,7 +148,7 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
             onDrop={(e) => handleColumnDrop(e, col.id)}
             className={`w-[260px] shrink-0 rounded-xl border border-t-4 ${col.accentClass} flex flex-col max-h-[calc(100vh-240px)] transition-all ${
               isDropTarget
-                ? 'bg-blue-50/90 border-blue-400 ring-2 ring-blue-500/30 shadow-md'
+                ? 'bg-slate-50/90 border-slate-400 ring-2 ring-slate-900/30 shadow-md'
                 : 'bg-slate-100/80 border-slate-200'
             }`}
           >
@@ -168,7 +168,7 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
                 <div
                   className={`rounded-lg border border-dashed p-3 text-center text-[11px] transition-colors ${
                     isDropTarget
-                      ? 'border-blue-400 bg-blue-100/50 text-blue-800 font-medium'
+                      ? 'border-slate-400 bg-slate-100/50 text-slate-900 font-medium'
                       : 'border-slate-300 bg-white/60 text-slate-500'
                   }`}
                 >
@@ -204,11 +204,11 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
                       isClosed ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                     } ${
                       isDragging
-                        ? 'opacity-45 scale-[0.98] ring-2 ring-blue-500 shadow-lg'
+                        ? 'opacity-45 scale-[0.98] ring-2 ring-slate-900 shadow-lg'
                         : 'hover:shadow-md hover:border-slate-300 shadow-2xs'
                     } ${
                       isHighlighted
-                        ? 'bg-amber-50/70 border-amber-200'
+                        ? 'bg-slate-50/70 border-slate-200'
                         : 'bg-white border-slate-200'
                     }`}
                   >
@@ -258,7 +258,7 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
                           Reste dû : {t.balanceDue.toFixed(2)} €
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600 text-white">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-900 text-white">
                           <CheckCircle2 className="w-3 h-3" />
                           <span>Soldé</span>
                         </span>
@@ -291,7 +291,7 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
                           type="button"
                           title="Devis & Signature"
                           onClick={() => onOpenDevis(t)}
-                          className="p-1 text-slate-500 hover:text-blue-700 hover:bg-blue-100/70 rounded transition-colors"
+                          className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 rounded transition-colors"
                         >
                           <FileText className="w-3 h-3" />
                         </button>
@@ -299,7 +299,7 @@ export const TicketsKanbanBoard: React.FC<TicketsKanbanBoardProps> = ({
                           type="button"
                           title="Facture Normalisée"
                           onClick={() => onOpenTiime(t)}
-                          className="p-1 text-slate-500 hover:text-emerald-700 hover:bg-emerald-100/70 rounded transition-colors"
+                          className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 rounded transition-colors"
                         >
                           <ShieldCheck className="w-3 h-3" />
                         </button>

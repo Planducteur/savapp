@@ -30,6 +30,8 @@ import {
   Loader2,
   User as UserIcon,
   Building2,
+  ArrowRight,
+  PenTool,
 } from 'lucide-react';
 
 interface CustomerDisplayViewProps {
@@ -421,14 +423,14 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-700 shadow-md p-0.5 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
                 {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
               </div>
             )}
             <div>
               <div className="font-bold text-base tracking-tight text-white flex items-center gap-2">
                 <span>{shopInfo.name || 'Atelier SAV'}</span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800/20 text-slate-200 border border-slate-900/30">
                   Borne Accueil & Signature
                 </span>
               </div>
@@ -440,7 +442,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex items-center gap-2 text-xs font-mono text-slate-300 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800">
-              <Clock className="w-3.5 h-3.5 text-blue-400" />
+              <Clock className="w-3.5 h-3.5 text-slate-300" />
               <span>
                 {currentTime.toLocaleTimeString('fr-FR', {
                   hour: '2-digit',
@@ -464,7 +466,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors shadow-2xs"
               title="Retourner à l'interface comptoir / administrateur (mot de passe requis)"
             >
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <Lock className="w-3.5 h-3.5 text-slate-300" />
               <span>Mode Comptoir</span>
             </button>
           </div>
@@ -476,7 +478,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-left space-y-4 shadow-2xl">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-800/20 text-slate-300 border border-slate-900/30 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div>
@@ -488,7 +490,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
             {/* Staff User Info */}
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
                   {selectedStaffUser?.name ? selectedStaffUser.name.charAt(0).toUpperCase() : 'A'}
                 </div>
                 <div className="min-w-0">
@@ -512,7 +514,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     if (u) setSelectedStaffUser(u);
                     setExitError(null);
                   }}
-                  className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-blue-500"
+                  className="w-full text-xs px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-slate-900"
                 >
                   {availableStaffUsers.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -545,7 +547,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     if (e.key === 'Enter') handleExitVerification();
                   }}
                   placeholder="123456"
-                  className="w-full text-center tracking-widest text-lg font-mono px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-blue-500"
+                  className="w-full text-center tracking-widest text-lg font-mono px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-slate-900"
                 />
               ) : (
                 <div className="relative">
@@ -561,7 +563,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       if (e.key === 'Enter') handleExitVerification();
                     }}
                     placeholder="Mot de passe du compte..."
-                    className="w-full px-3 py-2.5 pr-10 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 text-sm focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2.5 pr-10 bg-slate-950 border border-slate-700 rounded-xl text-white placeholder-slate-500 text-sm focus:outline-none focus:border-slate-900"
                   />
                   <button
                     type="button"
@@ -603,7 +605,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 type="button"
                 disabled={isVerifyingExit}
                 onClick={handleExitVerification}
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-blue-900/30"
+                className="flex-1 py-2.5 rounded-xl bg-white hover:bg-slate-200 disabled:opacity-50 text-slate-900 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-black/30"
               >
                 {isVerifyingExit ? (
                   <>
@@ -629,13 +631,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
           <div className="space-y-8 animate-fadeIn">
             {/* Live active broadcast banner if desk sent a devis */}
             {activeTicket && !signatureSuccess && (
-              <div className="bg-gradient-to-r from-blue-900/60 via-indigo-900/40 to-slate-900 border-2 border-blue-500 rounded-2xl p-5 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="bg-gradient-to-r from-white/10 via-white/10 to-slate-900 border-2 border-slate-900 rounded-2xl p-5 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 animate-pulse">
+                  <div className="w-12 h-12 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0 animate-pulse">
                     <FileSignature className="w-6 h-6" />
                   </div>
                   <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400 font-mono">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 font-mono">
                       Devis prêt pour signature immédiate
                     </span>
                     <h3 className="text-base font-bold text-white">
@@ -650,7 +652,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setCurrentStep('sign_devis')}
-                  className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg flex items-center gap-2 shrink-0 transition-transform hover:scale-105"
+                  className="px-5 py-3 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-sm shadow-lg flex items-center gap-2 shrink-0 transition-transform hover:scale-105"
                 >
                   <span>Signer mon Devis</span>
                   <ChevronRight className="w-4 h-4" />
@@ -671,13 +673,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep('register')}
-                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-blue-500 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
+                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-slate-900 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
               >
                 <div>
-                  <div className="w-14 h-14 rounded-2xl bg-blue-600/20 group-hover:bg-blue-600 text-blue-400 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
+                  <div className="w-14 h-14 rounded-2xl bg-white/10 group-hover:bg-slate-800 text-slate-300 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
                     <UserPlus className="w-7 h-7" />
                   </div>
-                  <h2 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors">
+                  <h2 className="text-lg font-bold text-white group-hover:text-slate-200 transition-colors">
                     Nouveau Client
                   </h2>
                   <p className="text-xs text-slate-400 mt-2 leading-relaxed">
@@ -685,7 +687,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-bold text-blue-400 group-hover:translate-x-1 transition-transform">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 group-hover:translate-x-1 transition-transform">
                   <span>S'enregistrer maintenant</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>
@@ -695,13 +697,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep('sign_devis')}
-                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-emerald-500 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
+                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-slate-900 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
               >
                 <div>
-                  <div className="w-14 h-14 rounded-2xl bg-emerald-600/20 group-hover:bg-emerald-600 text-emerald-400 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
+                  <div className="w-14 h-14 rounded-2xl bg-white/10 group-hover:bg-slate-800 text-slate-300 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
                     <FileSignature className="w-7 h-7" />
                   </div>
-                  <h2 className="text-lg font-bold text-white group-hover:text-emerald-300 transition-colors">
+                  <h2 className="text-lg font-bold text-white group-hover:text-slate-200 transition-colors">
                     Signer mon Devis
                   </h2>
                   <p className="text-xs text-slate-400 mt-2 leading-relaxed">
@@ -709,7 +711,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400 group-hover:translate-x-1 transition-transform">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 group-hover:translate-x-1 transition-transform">
                   <span>Vérifier et signer</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>
@@ -719,13 +721,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep('track')}
-                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-purple-500 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
+                className="bg-slate-800/80 hover:bg-slate-800 border-2 border-slate-700 hover:border-slate-900 rounded-2xl p-6 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-xl group flex flex-col justify-between h-64"
               >
                 <div>
-                  <div className="w-14 h-14 rounded-2xl bg-purple-600/20 group-hover:bg-purple-600 text-purple-400 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
+                  <div className="w-14 h-14 rounded-2xl bg-white/10 group-hover:bg-slate-800 text-slate-300 group-hover:text-white flex items-center justify-center mb-4 transition-colors">
                     <Search className="w-7 h-7" />
                   </div>
-                  <h2 className="text-lg font-bold text-white group-hover:text-purple-300 transition-colors">
+                  <h2 className="text-lg font-bold text-white group-hover:text-slate-200 transition-colors">
                     Suivi Réparation
                   </h2>
                   <p className="text-xs text-slate-400 mt-2 leading-relaxed">
@@ -733,7 +735,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-bold text-purple-400 group-hover:translate-x-1 transition-transform">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 group-hover:translate-x-1 transition-transform">
                   <span>Consulter mon suivi</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>
@@ -783,7 +785,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         }}
                         className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                           regClientType === 'particulier'
-                            ? 'bg-blue-600 text-white shadow-sm'
+                            ? 'bg-slate-800 text-white shadow-sm'
                             : 'text-slate-400 hover:text-white'
                         }`}
                       >
@@ -798,7 +800,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         }}
                         className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
                           regClientType === 'professionnel'
-                            ? 'bg-blue-600 text-white shadow-sm'
+                            ? 'bg-slate-800 text-white shadow-sm'
                             : 'text-slate-400 hover:text-white'
                         }`}
                       >
@@ -847,7 +849,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={regCompany}
                             onChange={(e) => setRegCompany(e.target.value)}
                             placeholder="ex: SAS Pixelune / Garage Martin"
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-medium focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-medium focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                         <div>
@@ -864,7 +866,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                               }
                             }}
                             placeholder="ex: 123 456 789 00012"
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                         <div>
@@ -874,7 +876,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={regTvaIntracom}
                             onChange={(e) => setRegTvaIntracom(e.target.value)}
                             placeholder="ex: FR12345678901"
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -885,7 +887,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                           <select
                             value={regCivility}
                             onChange={(e) => setRegCivility(e.target.value as 'M.' | 'Mme')}
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                           >
                             <option value="M.">Monsieur (M.)</option>
                             <option value="Mme">Madame (Mme)</option>
@@ -898,7 +900,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={regFirstName}
                             onChange={(e) => setRegFirstName(e.target.value)}
                             placeholder="ex: Thomas"
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                         <div>
@@ -908,7 +910,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={regLastName}
                             onChange={(e) => setRegLastName(e.target.value)}
                             placeholder="ex: Dupont"
-                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                            className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -925,7 +927,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                               onClick={() => setRegCivility(civ)}
                               className={`py-2.5 rounded-xl text-xs font-bold border transition-colors ${
                                 regCivility === civ
-                                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                  ? 'bg-slate-800 text-white border-slate-600 shadow-sm'
                                   : 'bg-slate-900/60 text-slate-300 border-slate-700 hover:bg-slate-700'
                               }`}
                             >
@@ -942,7 +944,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                           value={regFirstName}
                           onChange={(e) => setRegFirstName(e.target.value)}
                           placeholder="ex: Thomas"
-                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                         />
                       </div>
                       <div>
@@ -953,7 +955,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                           value={regLastName}
                           onChange={(e) => setRegLastName(e.target.value)}
                           placeholder="ex: Dupont"
-                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                          className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                         />
                       </div>
                     </div>
@@ -971,7 +973,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         placeholder="ex: 06 12 34 56 78"
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -983,7 +985,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regSecondaryPhone}
                         onChange={(e) => setRegSecondaryPhone(e.target.value)}
                         placeholder="ex: 01 23 45 67 89"
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -995,7 +997,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         placeholder={regClientType === 'professionnel' ? 'ex: contact@entreprise.fr' : 'ex: t.dupont@email.fr'}
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1011,7 +1013,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
                         placeholder="ex: 14 rue de la République"
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -1025,7 +1027,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             ? 'ex: ZA Nord, Bâtiment B, Service IT...'
                             : 'ex: Bâtiment A, Étage 3, Appt 12...'
                         }
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1039,7 +1041,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regPostalCode}
                         onChange={(e) => setRegPostalCode(e.target.value)}
                         placeholder="ex: 75011"
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                     <div className="sm:col-span-3">
@@ -1049,7 +1051,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         value={regCity}
                         onChange={(e) => setRegCity(e.target.value)}
                         placeholder="ex: Paris"
-                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:border-slate-900 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1061,7 +1063,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         type="checkbox"
                         checked={rgpdConsent}
                         onChange={(e) => setRgpdConsent(e.target.checked)}
-                        className="w-4 h-4 rounded text-blue-600 bg-slate-800 border-slate-700 mt-0.5"
+                        className="w-4 h-4 rounded text-slate-100 bg-slate-800 border-slate-700 mt-0.5"
                       />
                       <span>
                         <strong className="text-white">Consentement RGPD * :</strong> J'accepte que mes coordonnées soient enregistrées dans la base de données sécurisée de l'atelier pour le suivi de mes réparations (droit d'accès et de rectification garanti).
@@ -1073,7 +1075,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         type="checkbox"
                         checked={smsConsent}
                         onChange={(e) => setSmsConsent(e.target.checked)}
-                        className="w-4 h-4 rounded text-blue-600 bg-slate-800 border-slate-700 mt-0.5"
+                        className="w-4 h-4 rounded text-slate-100 bg-slate-800 border-slate-700 mt-0.5"
                       />
                       <span>
                         J'accepte de recevoir des <strong>notifications SMS gratuites</strong> pour m'informer de la fin de l'intervention et de la mise à disposition de mon appareil.
@@ -1091,7 +1093,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
+                      className="flex-1 py-3.5 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
                     >
                       <Check className="w-4 h-4" />
                       <span>Valider et Créer ma Fiche Client</span>
@@ -1101,13 +1103,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </div>
             ) : (
               /* Success confirmation card */
-              <div className="bg-slate-800 border-2 border-emerald-500 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 border-2 border-emerald-500 flex items-center justify-center mx-auto">
+              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
+                <div className="w-16 h-16 rounded-full bg-slate-800/20 text-slate-300 border-2 border-slate-900 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-10 h-10" />
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-xs uppercase tracking-wider text-emerald-400 font-bold font-mono">
+                  <span className="text-xs uppercase tracking-wider text-slate-300 font-bold font-mono">
                     Enregistrement réussi
                   </span>
                   <h2 className="text-2xl font-bold text-white">
@@ -1126,7 +1128,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   {registeredClient.company && (
                     <div className="flex justify-between text-slate-400">
                       <span>Société :</span>
-                      <strong className="text-blue-300">{registeredClient.company}</strong>
+                      <strong className="text-slate-200">{registeredClient.company}</strong>
                     </div>
                   )}
                   {registeredClient.siret && (
@@ -1157,15 +1159,18 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   )}
                 </div>
 
-                <div className="p-4 rounded-xl bg-blue-900/20 border border-blue-500/30 text-blue-200 text-xs">
-                  👉 Vous pouvez dès à présent vous présenter au <strong>comptoir d'accueil</strong> pour déposer votre matériel auprès de notre technicien.
+                <div className="p-4 rounded-xl bg-white/10 border border-slate-900/30 text-slate-100 text-xs flex items-start gap-2 text-left">
+                  <ArrowRight className="w-4 h-4 shrink-0 mt-0.5 text-slate-200" />
+                  <span>
+                    Vous pouvez dès à présent vous présenter au <strong>comptoir d'accueil</strong> pour déposer votre matériel auprès de notre technicien.
+                  </span>
                 </div>
 
                 <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={handleResetToHome}
-                    className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md"
+                    className="w-full sm:w-auto px-6 py-3 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs shadow-md"
                   >
                     Terminer ({autoResetTimer}s)
                   </button>
@@ -1202,14 +1207,14 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 {/* Main Waiting Card (Reception Desk Validation) */}
                 <div className="bg-gradient-to-b from-slate-900/90 to-slate-900/60 rounded-2xl p-6 md:p-8 border border-slate-700/80 text-center space-y-4">
                   <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-                    <div className="absolute inset-0 rounded-full bg-blue-500/20 animate-ping" />
-                    <div className="relative w-14 h-14 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg">
+                    <div className="absolute inset-0 rounded-full bg-slate-800/20 animate-ping" />
+                    <div className="relative w-14 h-14 rounded-2xl bg-slate-800 text-white flex items-center justify-center shadow-lg">
                       <Tablet className="w-7 h-7" />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-slate-800/10 text-slate-300 border border-slate-900/20">
                       <Clock className="w-3.5 h-3.5 animate-spin" />
                       En attente de transmission par la réception
                     </span>
@@ -1264,7 +1269,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={searchTicketCode}
                             onChange={(e) => setSearchTicketCode(e.target.value)}
                             placeholder="ex: SAV-20261022-001"
-                            className="w-full text-xs p-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                            className="w-full text-xs p-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                           />
                         </div>
 
@@ -1278,7 +1283,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             value={searchPhone}
                             onChange={(e) => setSearchPhone(e.target.value)}
                             placeholder="ex: 06 12 34 56 78"
-                            className="w-full text-xs p-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:border-blue-500 focus:outline-none"
+                            className="w-full text-xs p-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1292,7 +1297,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
                       <button
                         type="submit"
-                        className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 transition-colors"
+                        className="w-full py-3 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs shadow-md flex items-center justify-center gap-2 transition-colors"
                       >
                         <Search className="w-4 h-4" />
                         <span>Accéder uniquement à mon devis</span>
@@ -1321,7 +1326,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     </div>
                   </div>
 
-                  <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  <span className="font-mono text-xs px-2.5 py-1 rounded-md bg-slate-800/20 text-slate-200 border border-slate-900/30">
                     {activeTicket.code}
                   </span>
                 </div>
@@ -1403,12 +1408,12 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       <div>Total HT : {activeTicket.totalHT.toFixed(2)} €</div>
                       <div>TVA 20% : {activeTicket.totalTVA.toFixed(2)} €</div>
                       {activeTicket.depositPaid > 0 && (
-                        <div className="text-emerald-400">Acompte déjà versé : -{activeTicket.depositPaid.toFixed(2)} €</div>
+                        <div className="text-slate-300">Acompte déjà versé : -{activeTicket.depositPaid.toFixed(2)} €</div>
                       )}
                     </div>
                     <div className="text-right">
                       <span className="text-slate-400 text-xs block">Montant Total TTC :</span>
-                      <span className="text-2xl font-black text-emerald-400">
+                      <span className="text-2xl font-black text-slate-300">
                         {activeTicket.totalTTC.toFixed(2)} € TTC
                       </span>
                     </div>
@@ -1419,7 +1424,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                      <FileSignature className="w-4 h-4 text-emerald-400" />
+                      <FileSignature className="w-4 h-4 text-slate-300" />
                       <span>Signature Électronique Tactile (sur l'écran) :</span>
                     </label>
                     <button
@@ -1448,8 +1453,9 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       className="w-full h-44 block"
                     />
                     {!hasDrawn && (
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs font-medium">
-                        ✍️ Signez ici avec votre doigt ou stylet
+                      <div className="absolute inset-0 flex items-center justify-center gap-1.5 pointer-events-none text-slate-400 text-xs font-medium">
+                        <PenTool className="w-3.5 h-3.5" />
+                        <span>Signez ici avec votre doigt ou stylet</span>
                       </div>
                     )}
                   </div>
@@ -1460,7 +1466,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       type="checkbox"
                       checked={acceptTerms}
                       onChange={(e) => setAcceptTerms(e.target.checked)}
-                      className="w-4 h-4 rounded text-emerald-600 bg-slate-800 border-slate-700 mt-0.5"
+                      className="w-4 h-4 rounded text-slate-100 bg-slate-800 border-slate-700 mt-0.5"
                     />
                     <span>
                       « Bon pour accord ». J'autorise l'atelier {shopInfo.name || 'de réparation'} à exécuter les réparations désignées ci-dessus et j'accepte les conditions de garantie légale et contractuelle (pièces et main d'œuvre).
@@ -1482,7 +1488,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     type="button"
                     disabled={!hasDrawn || !acceptTerms}
                     onClick={handleConfirmSignature}
-                    className="flex-1 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-sm shadow-xl flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
+                    className="flex-1 py-3.5 rounded-xl bg-white hover:bg-slate-200 disabled:opacity-40 text-slate-900 font-bold text-sm shadow-xl flex items-center justify-center gap-2 transition-transform hover:scale-[1.01]"
                   >
                     <Check className="w-5 h-5" />
                     <span>Valider et Signer mon Devis</span>
@@ -1491,13 +1497,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </div>
             ) : (
               /* Signature Success Screen */
-              <div className="bg-slate-800 border-2 border-emerald-500 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
-                <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 border-2 border-emerald-500 flex items-center justify-center mx-auto">
+              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
+                <div className="w-16 h-16 rounded-full bg-slate-800/20 text-slate-300 border-2 border-slate-900 flex items-center justify-center mx-auto">
                   <CheckCircle className="w-10 h-10" />
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-xs uppercase tracking-wider text-emerald-400 font-bold font-mono">
+                  <span className="text-xs uppercase tracking-wider text-slate-300 font-bold font-mono">
                     Signature Enregistrée & Certifiée
                   </span>
                   <h2 className="text-2xl font-bold text-white">
@@ -1519,7 +1525,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Montant validé :</span>
-                    <strong className="text-emerald-400">{activeTicket.totalTTC.toFixed(2)} € TTC</strong>
+                    <strong className="text-slate-300">{activeTicket.totalTTC.toFixed(2)} € TTC</strong>
                   </div>
                 </div>
 
@@ -1527,7 +1533,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   <button
                     type="button"
                     onClick={handleResetToHome}
-                    className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md"
+                    className="px-6 py-3 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs shadow-md"
                   >
                     Retour à l'Accueil ({autoResetTimer}s)
                   </button>
@@ -1567,11 +1573,11 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="ex: SAV-20261022-001 ou 06 12 34 56 78"
-                      className="flex-1 text-sm p-3.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-purple-500 focus:outline-none"
+                      className="flex-1 text-sm p-3.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="px-6 py-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm shadow-md flex items-center gap-2 shrink-0"
+                      className="px-6 py-3.5 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-sm shadow-md flex items-center gap-2 shrink-0"
                     >
                       <Search className="w-4 h-4" />
                       <span>Vérifier</span>
@@ -1591,7 +1597,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 <div className="bg-slate-900 p-5 rounded-2xl border border-slate-700 space-y-5 animate-fadeIn">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="font-mono text-[11px] text-purple-400 font-bold block">
+                      <span className="font-mono text-[11px] text-slate-300 font-bold block">
                         {activeTicket.code}
                       </span>
                       <h3 className="text-base font-bold text-white">
@@ -1601,10 +1607,10 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                     <span
                       className={`text-xs px-3 py-1 rounded-full font-bold uppercase tracking-wider ${
                         activeTicket.status === 'ready'
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                          ? 'bg-slate-800/20 text-slate-300 border border-slate-900/40'
                           : activeTicket.status === 'repaired'
-                          ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40'
-                          : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                          ? 'bg-slate-800/20 text-slate-300 border border-slate-900/40'
+                          : 'bg-slate-800/20 text-slate-300 border border-slate-900/40'
                       }`}
                     >
                       {activeTicket.status === 'received' && 'Reçu au comptoir'}
@@ -1635,13 +1641,13 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                         <div key={step.key} className="space-y-1.5">
                           <div
                             className={`h-2.5 rounded-full transition-colors ${
-                              isDone ? 'bg-emerald-500' : 'bg-slate-800'
+                              isDone ? 'bg-slate-800' : 'bg-slate-800'
                             }`}
                           />
                           <span
                             className={`text-[10px] font-bold block truncate ${
                               isCurrent
-                                ? 'text-emerald-400'
+                                ? 'text-slate-300'
                                 : isDone
                                 ? 'text-slate-300'
                                 : 'text-slate-600'
@@ -1655,8 +1661,8 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   </div>
 
                   {activeTicket.status === 'ready' && (
-                    <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <div className="p-3.5 rounded-xl bg-white/10 border border-slate-900/40 text-slate-100 text-xs flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-slate-300 shrink-0" />
                       <span>
                         Votre appareil est prêt ! Vous pouvez vous présenter au comptoir pour le récupérer muni de votre ticket ou pièce d'identité.
                       </span>

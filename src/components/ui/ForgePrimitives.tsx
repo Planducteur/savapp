@@ -44,7 +44,7 @@ export const ForgeSpotlightCard: React.FC<ForgeSpotlightCardProps> = ({
     spotlightColor ||
     (variant === 'dark'
       ? 'var(--forge-glow-dark, rgba(59, 130, 246, 0.24))'
-      : 'var(--forge-glow-light, rgba(37, 99, 235, 0.14))');
+      : 'var(--forge-glow-light, rgba(15, 23, 42, 0.06))');
 
   const borderGlow =
     variant === 'dark'
@@ -290,7 +290,7 @@ export function ForgeUnderlineTabs<T extends string>({
 }: ForgeUnderlineTabsProps<T>) {
   return (
     <div
-      className={`flex items-center gap-1 border-b border-slate-200 overflow-x-auto max-w-full scrollbar-none ${className}`}
+      className={`flex items-center gap-1 bg-white rounded-2xl border border-slate-200/80 px-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-x-auto max-w-full scrollbar-none ${className}`}
       role="tablist"
     >
       {options.map((opt) => {
@@ -302,7 +302,7 @@ export function ForgeUnderlineTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`relative inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`relative inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? 'text-[var(--forge-accent,#2563eb)]'
                 : 'text-slate-600 hover:text-slate-900'
@@ -314,7 +314,7 @@ export function ForgeUnderlineTabs<T extends string>({
               <motion.span
                 layoutId={layoutId}
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full"
+                className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full"
                 style={{ backgroundColor: 'var(--forge-accent, #2563eb)' }}
               />
             )}
@@ -410,8 +410,8 @@ export const ForgeAnimatedOtp: React.FC<ForgeAnimatedOtpProps> = ({
                   className="pointer-events-none absolute -inset-1 rounded-xl"
                   style={{
                     boxShadow: isDark
-                      ? '0 0 0 2px rgba(16, 185, 129, 0.55), 0 0 18px rgba(16, 185, 129, 0.28)'
-                      : '0 0 0 2px var(--forge-accent-ring, rgba(37, 99, 235, 0.35)), 0 0 14px var(--forge-glow-light, rgba(37, 99, 235, 0.16))',
+                      ? '0 0 0 2px rgba(15, 23, 42, 0.45), 0 0 18px rgba(15, 23, 42, 0.18)'
+                      : '0 0 0 2px var(--forge-accent-ring, rgba(15, 23, 42, 0.25)), 0 0 14px var(--forge-glow-light, rgba(15, 23, 42, 0.08))',
                   }}
                 />
               )}
@@ -436,10 +436,10 @@ export const ForgeAnimatedOtp: React.FC<ForgeAnimatedOtpProps> = ({
               className={`relative z-10 w-10 h-11 sm:w-11 sm:h-12 rounded-xl border text-center font-mono text-base font-bold transition-colors focus:outline-none ${
                 isDark
                   ? digit
-                    ? 'bg-emerald-950/40 border-emerald-500/70 text-emerald-300'
+                    ? 'bg-slate-900/40 border-slate-900/70 text-slate-300'
                     : 'bg-slate-900 border-slate-700/90 text-white'
                   : digit
-                  ? 'bg-blue-50/70 border-[var(--forge-accent,#2563eb)] text-slate-900'
+                  ? 'bg-slate-50/70 border-[var(--forge-accent,#2563eb)] text-slate-900'
                   : 'bg-white border-slate-300 text-slate-900'
               }`}
             />
@@ -498,7 +498,7 @@ export function ForgeInsightPicker<T extends string>({
                 className="absolute inset-0 rounded-xl bg-white shadow-[0_6px_20px_rgba(15,23,42,0.08)]"
                 style={{
                   boxShadow:
-                    '0 0 0 1.5px var(--forge-accent, #2563eb), 0 8px 24px -6px var(--forge-glow-light, rgba(37,99,235,0.2))',
+                    '0 0 0 1.5px var(--forge-accent, #0f172a), 0 8px 24px -6px var(--forge-glow-light, rgba(15,23,42,0.12))',
                 }}
               />
             )}
@@ -511,7 +511,7 @@ export function ForgeInsightPicker<T extends string>({
                     }`}
                     style={
                       active
-                        ? { backgroundColor: 'var(--forge-accent, #2563eb)' }
+                        ? { backgroundColor: 'var(--forge-accent, #0f172a)' }
                         : undefined
                     }
                   >
@@ -554,48 +554,48 @@ interface SpectrumDef {
 export const FORGE_SPECTRUMS: SpectrumDef[] = [
   {
     key: 'blue',
-    label: 'Cobalt',
-    hex: '#2563eb',
-    soft: 'rgba(37, 99, 235, 0.12)',
-    ring: 'rgba(37, 99, 235, 0.38)',
-    glowLight: 'rgba(37, 99, 235, 0.14)',
-    glowDark: 'rgba(59, 130, 246, 0.24)',
+    label: 'Noir',
+    hex: '#0f172a',
+    soft: 'rgba(15, 23, 42, 0.08)',
+    ring: 'rgba(15, 23, 42, 0.25)',
+    glowLight: 'rgba(15, 23, 42, 0.06)',
+    glowDark: 'rgba(255, 255, 255, 0.14)',
   },
   {
     key: 'emerald',
-    label: 'Émeraude',
-    hex: '#059669',
-    soft: 'rgba(5, 150, 105, 0.12)',
-    ring: 'rgba(5, 150, 105, 0.38)',
-    glowLight: 'rgba(16, 185, 129, 0.15)',
-    glowDark: 'rgba(16, 185, 129, 0.24)',
+    label: 'Ardoise',
+    hex: '#0f172a',
+    soft: 'rgba(15, 23, 42, 0.08)',
+    ring: 'rgba(15, 23, 42, 0.25)',
+    glowLight: 'rgba(15, 23, 42, 0.06)',
+    glowDark: 'rgba(255, 255, 255, 0.14)',
   },
   {
     key: 'indigo',
-    label: 'Indigo',
-    hex: '#4f46e5',
-    soft: 'rgba(79, 70, 229, 0.12)',
-    ring: 'rgba(79, 70, 229, 0.38)',
-    glowLight: 'rgba(99, 102, 241, 0.15)',
-    glowDark: 'rgba(99, 102, 241, 0.25)',
+    label: 'Graphite',
+    hex: '#0f172a',
+    soft: 'rgba(15, 23, 42, 0.08)',
+    ring: 'rgba(15, 23, 42, 0.25)',
+    glowLight: 'rgba(15, 23, 42, 0.06)',
+    glowDark: 'rgba(255, 255, 255, 0.14)',
   },
   {
     key: 'violet',
-    label: 'Prune',
-    hex: '#7c3aed',
-    soft: 'rgba(124, 58, 237, 0.12)',
-    ring: 'rgba(124, 58, 237, 0.38)',
-    glowLight: 'rgba(139, 92, 246, 0.15)',
-    glowDark: 'rgba(139, 92, 246, 0.24)',
+    label: 'Carbone',
+    hex: '#0f172a',
+    soft: 'rgba(15, 23, 42, 0.08)',
+    ring: 'rgba(15, 23, 42, 0.25)',
+    glowLight: 'rgba(15, 23, 42, 0.06)',
+    glowDark: 'rgba(255, 255, 255, 0.14)',
   },
   {
     key: 'amber',
-    label: 'Ambre',
-    hex: '#d97706',
-    soft: 'rgba(217, 119, 6, 0.12)',
-    ring: 'rgba(217, 119, 6, 0.38)',
-    glowLight: 'rgba(245, 158, 11, 0.16)',
-    glowDark: 'rgba(245, 158, 11, 0.24)',
+    label: 'Anthracite',
+    hex: '#0f172a',
+    soft: 'rgba(15, 23, 42, 0.08)',
+    ring: 'rgba(15, 23, 42, 0.25)',
+    glowLight: 'rgba(15, 23, 42, 0.06)',
+    glowDark: 'rgba(255, 255, 255, 0.14)',
   },
 ];
 

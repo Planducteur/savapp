@@ -63,7 +63,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-white gap-2">
               <div className="flex items-center gap-2.5">
-                <Fingerprint className={`w-4 h-4 ${hasPasskey ? 'text-emerald-600' : 'text-amber-500'}`} />
+                <Fingerprint className={`w-4 h-4 ${hasPasskey ? 'text-slate-700' : 'text-slate-600'}`} />
                 <div>
                   <div className="font-semibold text-slate-900">Passkey / Biométrie FIDO2</div>
                   <div className="text-[11px] text-slate-500">Touch ID / Face ID / Windows Hello</div>
@@ -71,11 +71,11 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {hasPasskey ? (
-                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Active
                   </span>
                 ) : (
-                  <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Non configurée
                   </span>
                 )}
@@ -83,7 +83,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenProfileSettings}
-                    className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                    className="text-[10px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
                   >
                     {hasPasskey ? 'Gérer' : 'Configurer'}
                   </button>
@@ -93,7 +93,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
 
             <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-white gap-2">
               <div className="flex items-center gap-2.5">
-                <Smartphone className={`w-4 h-4 ${has2FA ? 'text-emerald-600' : 'text-slate-500'}`} />
+                <Smartphone className={`w-4 h-4 ${has2FA ? 'text-slate-700' : 'text-slate-500'}`} />
                 <div>
                   <div className="font-semibold text-slate-900">Double Facteur (TOTP 2FA)</div>
                   <div className="text-[11px] text-slate-500">Google Authenticator / Authy</div>
@@ -101,7 +101,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {has2FA ? (
-                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Active
                   </span>
                 ) : (
@@ -113,7 +113,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenProfileSettings}
-                    className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                    className="text-[10px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
                   >
                     {has2FA ? 'Gérer' : 'Configurer'}
                   </button>

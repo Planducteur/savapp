@@ -139,7 +139,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 print:hidden shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-blue-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+            <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs shadow-xs">
               <FileCheck2 className="w-5 h-5" />
             </div>
             <div>
@@ -148,7 +148,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                   Facture
                 </h2>
                 {displayInvoice && (
-                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-900">
                     {displayInvoice.invoiceNumber}
                   </span>
                 )}
@@ -170,13 +170,13 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
           {!isIssued || !displayInvoice ? (
             /* STEP 1: EMIT STANDARD INVOICE INTO FACTURES */
             <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-5">
-              <div className="flex items-start gap-3 p-4 bg-blue-50/70 border border-blue-200 rounded-lg">
-                <ShieldCheck className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
-                <div className="text-xs text-blue-950 space-y-1">
-                  <p className="font-semibold text-blue-900">
+              <div className="flex items-start gap-3 p-4 bg-slate-50/70 border border-slate-200 rounded-lg">
+                <ShieldCheck className="w-5 h-5 text-slate-900 mt-0.5 shrink-0" />
+                <div className="text-xs text-slate-900 space-y-1">
+                  <p className="font-semibold text-slate-900">
                     Création d'une facture normale dans la rubrique Factures (format impots.gouv.fr)
                   </p>
-                  <p className="text-blue-800 leading-relaxed">
+                  <p className="text-slate-900 leading-relaxed">
                     La facture <span className="font-mono font-semibold">FAC-YYYY-XXXX</span> sera immédiatement créée et disponible dans votre rubrique <strong>Factures</strong>. Vous pourrez ensuite la synchroniser à tout moment vers Tiime, Indy, Pennylane ou une autre plateforme depuis la rubrique <strong>Synchronisation</strong>.
                   </p>
                 </div>
@@ -263,7 +263,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                         onClick={() => setOperationCategory(cat)}
                         className={`text-left p-2.5 rounded-lg border transition-colors ${
                           operationCategory === cat
-                            ? 'bg-blue-50 border-blue-600 text-blue-950'
+                            ? 'bg-slate-50 border-slate-900 text-slate-900'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
@@ -285,7 +285,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                       value={buyerSiret}
                       onChange={(e) => setBuyerSiret(e.target.value)}
                       placeholder="Laisser vide si particulier"
-                      className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                     />
                   </div>
 
@@ -299,7 +299,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
                       placeholder="Identique à l'adresse de facturation si vide"
-                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                     />
                   </div>
                 </div>
@@ -309,7 +309,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                     type="checkbox"
                     checked={vatOnDebits}
                     onChange={(e) => setVatOnDebits(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                    className="mt-0.5 rounded border-slate-300 text-slate-700 focus:ring-slate-900"
                   />
                   <div className="text-xs">
                     <span className="font-semibold text-slate-800 block">
@@ -337,7 +337,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                   <span>{ticket.totalTVA.toFixed(2)} €</span>
                 </div>
                 {ticket.depositPaid > 0 && (
-                  <div className="flex justify-between text-blue-700">
+                  <div className="flex justify-between text-slate-900">
                     <span>Acompte déjà perçu :</span>
                     <span>-{ticket.depositPaid.toFixed(2)} €</span>
                   </div>
@@ -353,7 +353,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                 type="button"
                 disabled={isIssuing}
                 onClick={handleIssueNormalInvoice}
-                className="w-full py-3 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                className="w-full py-3 px-4 rounded-lg bg-slate-900 hover:bg-slate-900 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
               >
                 <FileCheck2 className="w-4 h-4" />
                 <span>
@@ -549,7 +549,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                       <span>{displayInvoice.totalTTC.toFixed(2)} €</span>
                     </div>
                     {(displayInvoice.depositPaid || 0) > 0 && (
-                      <div className="flex justify-between text-blue-700">
+                      <div className="flex justify-between text-slate-900">
                         <span>Acompte déduit :</span>
                         <span>-{(displayInvoice.depositPaid || 0).toFixed(2)} €</span>
                       </div>
@@ -564,7 +564,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
 
           {/* Raw Factur-X EN 16931 XML Inspector */}
           {showXmlPreview && facturXXml && (
-            <div className="bg-slate-950 text-emerald-400 p-4 rounded-lg font-mono text-[11px] border border-slate-800 shadow-inner overflow-x-auto whitespace-pre print:hidden">
+            <div className="bg-slate-950 text-slate-500 p-4 rounded-lg font-mono text-[11px] border border-slate-800 shadow-inner overflow-x-auto whitespace-pre print:hidden">
               {facturXXml}
             </div>
           )}
@@ -578,7 +578,7 @@ export const TicketInvoiceModal: React.FC<TicketInvoiceModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadXml}
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
                 >
                   <Download className="w-4 h-4" />
                   <span>Télécharger XML Factur-X</span>

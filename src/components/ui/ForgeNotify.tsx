@@ -42,17 +42,17 @@ export function emitForgeNotify(item: Omit<ForgeNotifyItem, 'id'>) {
 }
 
 const ICONS: Record<ForgeNotifyType, React.ReactNode> = {
-  success: <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />,
+  success: <CheckCircle2 className="w-4 h-4 text-slate-600 shrink-0" />,
   error: <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />,
-  warning: <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />,
-  info: <Info className="w-4 h-4 text-blue-500 shrink-0" />,
+  warning: <AlertTriangle className="w-4 h-4 text-slate-600 shrink-0" />,
+  info: <Info className="w-4 h-4 text-slate-600 shrink-0" />,
 };
 
 const BAR_COLORS: Record<ForgeNotifyType, string> = {
-  success: 'bg-emerald-500',
+  success: 'bg-slate-500',
   error: 'bg-rose-500',
-  warning: 'bg-amber-500',
-  info: 'bg-blue-500',
+  warning: 'bg-slate-500',
+  info: 'bg-slate-500',
 };
 
 export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

@@ -440,8 +440,8 @@ export const ForgeGlobalSelectMenu: React.FC = () => {
                   isSelected && !entry.disabled
                     ? {
                         backgroundColor: isActive
-                          ? 'var(--forge-accent-soft, rgba(37, 99, 235, 0.14))'
-                          : 'var(--forge-accent-soft, rgba(37, 99, 235, 0.09))',
+                          ? 'var(--forge-accent-soft, rgba(15, 23, 42, 0.10))'
+                          : 'var(--forge-accent-soft, rgba(15, 23, 42, 0.06))',
                       }
                     : undefined
                 }

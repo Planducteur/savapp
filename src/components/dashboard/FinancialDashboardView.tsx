@@ -11,9 +11,9 @@ import {
   ForgeSpotlightCard,
   ForgeAnimatedNumber,
   ForgeSegmentedTabs,
-  ForgeTextShimmer,
   FORGE_EASE,
 } from '@/src/components/ui';
+import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   TrendingUp,
   Download,
@@ -54,7 +54,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
   // Period filter
   const [period, setPeriod] = useState<'all' | 'year' | 'quarter' | 'month'>('all');
-  const [selectedPole, setSelectedPole] = useState<'sav' | 'boutique' | 'b2b' | 'interventions' | 'police'>('sav');
   const [showPrintReportModal, setShowPrintReportModal] = useState(false);
 
   // Retrieve all raw data from Store
@@ -456,18 +455,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Header du Tableau de Bord & Sélecteur de période */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            <ForgeTextShimmer>Revenus</ForgeTextShimmer>
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Consolidation temps réel par pôle d&apos;activité · Montants HT &amp; TTC
-          </p>
-        </div>
-
-        {/* Period Filter */}
-        <div className="flex items-center gap-2 flex-wrap">
+      <PageHeader
+        tab="dashboard"
+        actions={
           <ForgeSegmentedTabs
             layoutId="dashboard-period-tabs"
             value={period}
@@ -479,79 +469,79 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               { value: 'month', label: 'Ce Mois' },
             ]}
           />
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. Grandes Cartes de Chiffre d'Affaires Global */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total CA TTC */}
-        <ForgeSpotlightCard className="p-5" delay={0} spotlightColor="rgba(37, 99, 235, 0.14)">
+        <ForgeSpotlightCard className="p-5" delay={0} spotlightColor="rgba(15, 23, 42, 0.06)">
           <div className="flex justify-between items-start gap-2">
             <span className="text-xs font-medium text-slate-500">
               Chiffre d&apos;Affaires Global TTC
             </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
+            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <Euro className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
             <ForgeAnimatedNumber value={consolidatedCA_TTC} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+          <div className="text-xs text-slate-900 mt-1.5 pt-3 border-t border-slate-100 font-medium">
             Encaissé tous canaux confondus
           </div>
         </ForgeSpotlightCard>
 
         {/* Total CA Net HT */}
-        <ForgeSpotlightCard className="p-5" delay={0.06} spotlightColor="rgba(16, 185, 129, 0.15)">
+        <ForgeSpotlightCard className="p-5" delay={0.06} spotlightColor="rgba(15, 23, 42, 0.06)">
           <div className="flex justify-between items-start gap-2">
             <span className="text-xs font-medium text-slate-500">
               Chiffre d&apos;Affaires Net HT
             </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
+            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
             <ForgeAnimatedNumber value={consolidatedCA_HT} suffix=" €" />
           </div>
-          <div className="text-xs text-emerald-700 mt-1.5 pt-3 border-t border-slate-100 font-medium">
+          <div className="text-xs text-slate-900 mt-1.5 pt-3 border-t border-slate-100 font-medium">
             Base imposable d&apos;exploitation
           </div>
         </ForgeSpotlightCard>
 
         {/* TVA Collectée */}
-        <ForgeSpotlightCard className="p-5" delay={0.12} spotlightColor="rgba(99, 102, 241, 0.15)">
+        <ForgeSpotlightCard className="p-5" delay={0.12} spotlightColor="rgba(15, 23, 42, 0.06)">
           <div className="flex justify-between items-start gap-2">
             <span className="text-xs font-medium text-slate-500">
               TVA Collectée (20%)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
+            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <FileCheck className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
             <ForgeAnimatedNumber value={consolidatedTVA} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+          <div className="text-xs text-slate-900 mt-1.5 pt-3 border-t border-slate-100 font-medium">
             À reverser (Déclaration CA3)
           </div>
         </ForgeSpotlightCard>
 
         {/* Créances Clients / En attente */}
-        <ForgeSpotlightCard className="p-5" delay={0.18} spotlightColor="rgba(217, 119, 6, 0.15)">
+        <ForgeSpotlightCard className="p-5" delay={0.18} spotlightColor="rgba(15, 23, 42, 0.06)">
           <div className="flex justify-between items-start gap-2">
             <span className="text-xs font-medium text-slate-500">
               Créances &amp; Factures en Attente
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
+            <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110">
               <Clock className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-amber-700 mt-3 font-mono">
+          <div className="text-2xl font-bold tracking-tight text-slate-900 mt-3 font-mono">
             <ForgeAnimatedNumber value={invoicesPendingTTC} suffix=" €" />
           </div>
-          <div className="text-xs text-slate-500 mt-1.5 pt-3 border-t border-slate-100">
+          <div className="text-xs text-slate-900 mt-1.5 pt-3 border-t border-slate-100 font-medium">
             {invoicesPending.length} facture(s) à relancer
           </div>
         </ForgeSpotlightCard>
@@ -577,15 +567,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: 0.04, ease: FORGE_EASE }}
-            onClick={() => setSelectedPole('sav')}
-            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
-              selectedPole === 'sav'
-                ? 'bg-white border-blue-400 ring-2 ring-blue-500/15 shadow-sm'
-                : 'bg-slate-50 border-slate-200/80'
-            }`}
+            className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                 <Wrench className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -608,7 +593,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 <span>{savIntakeFeesHT.toFixed(2)} € HT</span>
               </div>
               {savQualireparBonusTotal > 0 && (
-                <div className="flex justify-between text-emerald-700 font-semibold">
+                <div className="flex justify-between text-slate-900 font-semibold">
                   <span className="font-sans text-[11px]">Bonus QualiRépar :</span>
                   <span>+{savQualireparBonusTotal.toFixed(2)} €</span>
                 </div>
@@ -617,7 +602,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
             <div className="border-t border-slate-200 pt-2 flex justify-between items-baseline">
               <span className="text-[11px] font-bold text-slate-700">Total TTC :</span>
-              <span className="text-sm font-black text-blue-700 font-mono">
+              <span className="text-sm font-black text-slate-900 font-mono">
                 {savTotalRevenueTTC.toFixed(2)} €
               </span>
             </div>
@@ -631,15 +616,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: 0.08, ease: FORGE_EASE }}
-            onClick={() => setSelectedPole('boutique')}
-            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
-              selectedPole === 'boutique'
-                ? 'bg-white border-emerald-400 ring-2 ring-emerald-500/15 shadow-sm'
-                : 'bg-slate-50 border-slate-200/80'
-            }`}
+            className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                 <ShoppingCart className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -665,7 +645,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
             <div className="border-t border-slate-200 pt-2 flex justify-between items-baseline">
               <span className="text-[11px] font-bold text-slate-700">Total TTC :</span>
-              <span className="text-sm font-black text-emerald-700 font-mono">
+              <span className="text-sm font-black text-slate-900 font-mono">
                 {boutiqueSalesTTC.toFixed(2)} €
               </span>
             </div>
@@ -679,15 +659,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: 0.12, ease: FORGE_EASE }}
-            onClick={() => setSelectedPole('b2b')}
-            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
-              selectedPole === 'b2b'
-                ? 'bg-white border-purple-400 ring-2 ring-purple-500/15 shadow-sm'
-                : 'bg-slate-50 border-slate-200/80'
-            }`}
+            className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                 <FileText className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -701,7 +676,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 <span className="font-sans text-[11px]">Factures payées :</span>
                 <span>{invoicesPaidTTC.toFixed(2)} €</span>
               </div>
-              <div className="flex justify-between text-amber-700">
+              <div className="flex justify-between text-slate-900">
                 <span className="font-sans text-[11px]">En attente :</span>
                 <span>{invoicesPendingTTC.toFixed(2)} €</span>
               </div>
@@ -713,7 +688,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
             <div className="border-t border-slate-200 pt-2 flex justify-between items-baseline">
               <span className="text-[11px] font-bold text-slate-700">Total TTC :</span>
-              <span className="text-sm font-black text-purple-700 font-mono">
+              <span className="text-sm font-black text-slate-900 font-mono">
                 {invoicesTotalTTC.toFixed(2)} €
               </span>
             </div>
@@ -727,15 +702,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: 0.16, ease: FORGE_EASE }}
-            onClick={() => setSelectedPole('interventions')}
-            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
-              selectedPole === 'interventions'
-                ? 'bg-white border-indigo-400 ring-2 ring-indigo-500/15 shadow-sm'
-                : 'bg-slate-50 border-slate-200/80'
-            }`}
+            className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                 <Truck className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -761,7 +731,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
             <div className="border-t border-slate-200 pt-2 flex justify-between items-baseline">
               <span className="text-[11px] font-bold text-slate-700">Total TTC :</span>
-              <span className="text-sm font-black text-indigo-700 font-mono">
+              <span className="text-sm font-black text-slate-900 font-mono">
                 {interventionsRevenueTTC.toFixed(2)} €
               </span>
             </div>
@@ -775,15 +745,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.28, delay: 0.2, ease: FORGE_EASE }}
-            onClick={() => setSelectedPole('police')}
-            className={`forge-card-interactive rounded-xl p-4 border space-y-3 cursor-pointer ${
-              selectedPole === 'police'
-                ? 'bg-white border-amber-400 ring-2 ring-amber-500/15 shadow-sm'
-                : 'bg-slate-50 border-slate-200/80'
-            }`}
+            className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-900 flex items-center justify-center">
                 <Scale className="w-3.5 h-3.5" />
               </div>
               <div>
@@ -801,7 +766,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 <span className="font-sans text-[11px]">Reventes vitrine :</span>
                 <span>{policeSoldTotal.toFixed(2)} €</span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-semibold">
+              <div className="flex justify-between text-slate-900 font-semibold">
                 <span className="font-sans text-[11px]">Marge brute :</span>
                 <span>+{policeMargin.toFixed(2)} €</span>
               </div>
@@ -809,7 +774,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
             <div className="border-t border-slate-200 pt-2 flex justify-between items-baseline">
               <span className="text-[11px] font-bold text-slate-700">CA Revente :</span>
-              <span className="text-sm font-black text-amber-700 font-mono">
+              <span className="text-sm font-black text-slate-900 font-mono">
                 {policeSoldTotal.toFixed(2)} €
               </span>
             </div>
@@ -826,7 +791,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-blue-600" />
+              <PieChart className="w-4 h-4 text-slate-900" />
               <span>Ventilation Fiscale de la TVA (Déclaration CA3)</span>
             </h3>
             <span className="text-[11px] font-mono text-slate-400">Régime Réel Normal</span>
@@ -847,7 +812,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                   Taux Normal 20.0% (SAV, Caisse, MO)
                 </td>
                 <td className="py-2.5 px-3 text-right">{consolidatedCA_HT.toFixed(2)} €</td>
-                <td className="py-2.5 px-3 text-right font-bold text-purple-700">
+                <td className="py-2.5 px-3 text-right font-bold text-slate-900">
                   {consolidatedTVA.toFixed(2)} €
                 </td>
                 <td className="py-2.5 px-3 text-right font-bold text-slate-900">
@@ -875,7 +840,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               <tr>
                 <td className="py-2.5 px-3 font-sans text-slate-900">TOTAL TVA À DÉCLARER :</td>
                 <td className="py-2.5 px-3 text-right">{consolidatedCA_HT.toFixed(2)} €</td>
-                <td className="py-2.5 px-3 text-right text-purple-800 text-sm">
+                <td className="py-2.5 px-3 text-right text-slate-900 text-sm">
                   {consolidatedTVA.toFixed(2)} €
                 </td>
                 <td className="py-2.5 px-3 text-right text-slate-900 text-sm">
@@ -890,7 +855,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-emerald-600" />
+              <CreditCard className="w-4 h-4 text-slate-900" />
               <span>Répartition des Encaissements (Rapprochement Bancaire)</span>
             </h3>
             <span className="text-[11px] font-mono text-slate-400">Journaux 512 / 530</span>
@@ -950,7 +915,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <Package className="w-4 h-4 text-blue-600" />
+              <Package className="w-4 h-4 text-slate-900" />
               <span>Valeur du Stock Immobilisé</span>
             </span>
             <span className="text-[10px] font-mono text-slate-400">Actif Bilan</span>
@@ -970,7 +935,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             </div>
           </div>
           {stockLowCount > 0 && (
-            <div className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg font-sans flex items-center gap-1 mt-2">
+            <div className="text-[11px] text-slate-900 bg-slate-100 p-2 rounded-lg font-sans flex items-center gap-1 mt-2">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               <span>{stockLowCount} article(s) sous le seuil d'alerte</span>
             </div>
@@ -981,13 +946,13 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <FileCheck className="w-4 h-4 text-purple-600" />
+              <FileCheck className="w-4 h-4 text-slate-900" />
               <span>Taux de Transformation Devis</span>
             </span>
             <span className="text-[10px] font-mono text-slate-400">Performance</span>
           </div>
 
-          <div className="text-2xl font-black text-purple-900 font-mono mt-1">
+          <div className="text-2xl font-black text-slate-900 font-mono mt-1">
             {devisConversionRate} %
           </div>
           <div className="text-xs text-slate-600 space-y-1 border-t border-slate-100 pt-2 font-mono">
@@ -1009,13 +974,13 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <ShieldCheck className="w-4 h-4 text-slate-900" />
               <span>Garanties & Qualité Atelier</span>
             </span>
             <span className="text-[10px] font-mono text-slate-400">SAV</span>
           </div>
 
-          <div className="text-2xl font-black text-emerald-800 font-mono mt-1">
+          <div className="text-2xl font-black text-slate-900 font-mono mt-1">
             {activeWarrantiesCount} appareils
           </div>
           <div className="text-xs text-slate-600 space-y-1 border-t border-slate-100 pt-2 font-mono">
@@ -1042,7 +1007,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
           <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+                <FileSpreadsheet className="w-5 h-5 text-slate-900" />
                 <span className="text-xs font-bold text-slate-900 uppercase">
                   Bilan Périodique & Synthèse Fiscale pour Expert-Comptable
                 </span>
@@ -1083,7 +1048,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 </div>
 
                 <div className="text-right">
-                  <div className="text-xs font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded inline-block">
+                  <div className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-slate-100 px-2.5 py-1 rounded inline-block">
                     Rapport de Synthèse Comptable
                   </div>
                   <div className="text-xs font-bold text-slate-900 mt-2">
@@ -1145,7 +1110,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                       <td colSpan={2} className="p-2 font-sans text-slate-900">TOTAL GÉNÉRAL EXPLOITATION :</td>
                       <td className="p-2 text-right">{consolidatedCA_HT.toFixed(2)} €</td>
                       <td className="p-2 text-right">{consolidatedTVA.toFixed(2)} €</td>
-                      <td className="p-2 text-right text-sm text-blue-700">{consolidatedCA_TTC.toFixed(2)} €</td>
+                      <td className="p-2 text-right text-sm text-slate-900">{consolidatedCA_TTC.toFixed(2)} €</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1191,7 +1156,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded border">
                     <span className="font-sans font-bold text-slate-700 block">Créances Clients en Attente (Factures) :</span>
-                    <span className="text-base font-black text-amber-700">{invoicesPendingTTC.toFixed(2)} € TTC</span>
+                    <span className="text-base font-black text-slate-900">{invoicesPendingTTC.toFixed(2)} € TTC</span>
                     <div className="text-[10px] text-slate-500 font-sans mt-0.5">
                       {invoicesPending.length} facture(s) en attente de règlement
                     </div>

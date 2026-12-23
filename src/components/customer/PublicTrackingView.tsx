@@ -110,23 +110,23 @@ const STATUS_BADGE: Record<TicketStatus, { label: string; badgeClass: string }> 
   },
   diagnosing: {
     label: 'Diagnostic en cours',
-    badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+    badgeClass: 'bg-slate-50 text-slate-900 border-slate-200',
   },
   to_order: {
     label: 'Pièce à commander',
-    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+    badgeClass: 'bg-slate-50 text-slate-900 border-slate-200',
   },
   waiting_parts: {
     label: 'Attente de pièces',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeClass: 'bg-slate-50 text-slate-900 border-slate-200',
   },
   repaired: {
     label: 'Réparation terminée',
-    badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+    badgeClass: 'bg-slate-50 text-slate-900 border-slate-200',
   },
   ready: {
     label: 'Prêt pour retrait !',
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    badgeClass: 'bg-slate-50 text-slate-900 border-slate-300',
   },
   closed: {
     label: 'Restitué & Clôturé',
@@ -411,7 +411,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                 className="w-10 h-10 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
                 <Wrench className="w-5 h-5" />
               </div>
             )}
@@ -460,12 +460,12 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Référence dossier (ex : SAV-20261128-001)"
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm font-mono rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none"
+              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm font-mono rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-900 outline-none"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shrink-0"
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold shrink-0"
           >
             Consulter
           </button>
@@ -474,7 +474,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
         {/* Loading / Error */}
         {loading && !ticket ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2 shadow-2xs">
-            <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
+            <RefreshCw className="w-6 h-6 text-slate-700 animate-spin mx-auto" />
             <p className="text-sm font-medium text-slate-700">
               Chargement du suivi pour {activeCode}...
             </p>
@@ -504,7 +504,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                     </span>
                   </div>
                   <h2 className="text-lg sm:text-xl font-bold text-slate-900 mt-2 flex items-center gap-2">
-                    <Smartphone className="w-5 h-5 text-blue-600 shrink-0" />
+                    <Smartphone className="w-5 h-5 text-slate-700 shrink-0" />
                     <span>
                       {ticket.device.brand} {ticket.device.model}
                     </span>
@@ -525,7 +525,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => fetchTracking(activeCode)}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-blue-600"
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-700"
                   >
                     <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
                     <span>
@@ -545,13 +545,13 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                     <div key={step.key} className="space-y-1.5">
                       <div
                         className={`h-2.5 rounded-full transition-colors ${
-                          isDone ? 'bg-emerald-500' : 'bg-slate-200'
+                          isDone ? 'bg-slate-500' : 'bg-slate-200'
                         }`}
                       />
                       <div
                         className={`text-[11px] font-bold truncate ${
                           isCurrent
-                            ? 'text-emerald-700'
+                            ? 'text-slate-900'
                             : isDone
                               ? 'text-slate-700'
                               : 'text-slate-400'
@@ -569,11 +569,11 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
 
               {/* Ready Pickup Callout */}
               {ticket.status === 'ready' && (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm flex items-start gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs sm:text-sm flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-bold">Votre appareil est prêt !</div>
-                    <p className="text-xs text-emerald-800 mt-0.5">
+                    <p className="text-xs text-slate-900 mt-0.5">
                       Vous pouvez passer au comptoir avec ce numéro de dossier ou votre reçu pour le récupérer.
                       {shop?.openingHours ? ` Horaires : ${shop.openingHours}.` : ''}
                     </p>
@@ -599,7 +599,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                   </p>
                   {ticket.devisStatus && (
                     <div className="pt-1.5 flex items-center gap-1.5 text-xs font-semibold">
-                      <FileText className="w-3.5 h-3.5 text-blue-600" />
+                      <FileText className="w-3.5 h-3.5 text-slate-700" />
                       <span>
                         Devis :{' '}
                         {ticket.devisStatus === 'approved'
@@ -637,7 +637,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
               <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
-                    <FileSignature className="w-4 h-4 text-blue-600" />
+                    <FileSignature className="w-4 h-4 text-slate-700" />
                     <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider">
                       Devis de Réparation
                     </h3>
@@ -701,14 +701,14 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                 </div>
 
                 {ticket.devis?.status === 'approved' || ticket.devisStatus === 'approved' || signDevisSuccess ? (
-                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5">
-                      <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-slate-700" />
                         <span>Devis validé et signé électroniquement</span>
                       </div>
                       {ticket.devis?.signedAt && (
-                        <div className="text-[11px] text-emerald-700 font-mono">
+                        <div className="text-[11px] text-slate-900 font-mono">
                           Horodatage : {new Date(ticket.devis.signedAt).toLocaleString('fr-FR')}
                         </div>
                       )}
@@ -717,7 +717,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                       <img
                         src={ticket.devis.clientSignatureSvg}
                         alt="Signature client"
-                        className="h-12 border border-emerald-300 rounded bg-white p-1"
+                        className="h-12 border border-slate-300 rounded bg-white p-1"
                       />
                     )}
                   </div>
@@ -778,14 +778,14 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
             {ticket.publicNotes.length > 0 && (
               <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Wrench className="w-3.5 h-3.5 text-blue-600" />
+                  <Wrench className="w-3.5 h-3.5 text-slate-700" />
                   <span>Notes & Avancement Technicien</span>
                 </h3>
                 <div className="space-y-2">
                   {ticket.publicNotes.map((n) => (
                     <div
                       key={n.id}
-                      className="p-3 rounded-xl bg-blue-50/50 border border-blue-100 text-xs space-y-1"
+                      className="p-3 rounded-xl bg-slate-50/50 border border-slate-200 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
                         <span className="font-semibold text-slate-700">{n.author}</span>
@@ -817,7 +817,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                       key={i}
                       className="flex items-start gap-2.5 text-xs pb-2 border-b border-slate-100 last:border-none last:pb-0"
                     >
-                      <div className="w-2 h-2 rounded-full bg-blue-600 mt-1.5 shrink-0" />
+                      <div className="w-2 h-2 rounded-full bg-slate-900 mt-1.5 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-slate-900">{h.action}</div>
                         {h.details && <div className="text-slate-600 text-[11px]">{h.details}</div>}

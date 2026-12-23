@@ -251,15 +251,15 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl my-8 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] flex flex-col overflow-hidden">
         {/* Top Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-          <h2 className="text-base font-semibold text-slate-900">
+        <div className="flex items-center justify-between px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+          <h2 className="text-base font-semibold text-slate-900 truncate">
             Prise en charge
           </h2>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -271,7 +271,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-5 sm:space-y-6 flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
           {formError && (
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-medium">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -311,7 +311,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                   <button
                     type="button"
                     onClick={() => setShowAddCategory(!showAddCategory)}
-                    className="text-[11px] text-blue-600 hover:text-blue-800 font-medium"
+                    className="text-[11px] text-slate-700 hover:text-slate-900 font-medium"
                   >
                     + Ajouter
                   </button>
@@ -330,13 +330,13 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                           handleAddNewCategory();
                         }
                       }}
-                      className="w-full text-xs p-2 rounded border border-blue-300 bg-white"
+                      className="w-full text-xs p-2 rounded border border-slate-300 bg-white"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={handleAddNewCategory}
-                      className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700"
+                      className="px-2.5 py-1 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800"
                     >
                       OK
                     </button>
@@ -364,7 +364,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                   <button
                     type="button"
                     onClick={() => setShowAddBrand(!showAddBrand)}
-                    className="text-[11px] text-blue-600 hover:text-blue-800 font-medium"
+                    className="text-[11px] text-slate-700 hover:text-slate-900 font-medium"
                   >
                     + Ajouter
                   </button>
@@ -383,13 +383,13 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                           handleAddNewBrand();
                         }
                       }}
-                      className="w-full text-xs p-2 rounded border border-blue-300 bg-white"
+                      className="w-full text-xs p-2 rounded border border-slate-300 bg-white"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={handleAddNewBrand}
-                      className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700"
+                      className="px-2.5 py-1 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800"
                     >
                       OK
                     </button>
@@ -420,7 +420,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                   <button
                     type="button"
                     onClick={() => setShowAddModel(!showAddModel)}
-                    className="text-[11px] text-blue-600 hover:text-blue-800 font-medium"
+                    className="text-[11px] text-slate-700 hover:text-slate-900 font-medium"
                   >
                     + Ajouter
                   </button>
@@ -439,13 +439,13 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                           handleAddNewModel();
                         }
                       }}
-                      className="w-full text-xs p-2 rounded border border-blue-300 bg-white"
+                      className="w-full text-xs p-2 rounded border border-slate-300 bg-white"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={handleAddNewModel}
-                      className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700"
+                      className="px-2.5 py-1 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800"
                     >
                       OK
                     </button>
@@ -488,21 +488,21 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
 
             {/* Condition: Liste déroulante avec bouton rapide d'ajout */}
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1">
                 <label className="block text-xs font-semibold text-slate-700">
                   État esthétique à l'arrivée *
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowAddAestheticCondition(!showAddAestheticCondition)}
-                  className="text-[11px] text-blue-600 hover:text-blue-800 font-medium"
+                  className="text-[11px] text-slate-700 hover:text-slate-900 font-medium shrink-0"
                 >
                   + Ajouter un état
                 </button>
               </div>
 
               {showAddAestheticCondition && (
-                <div className="flex gap-1.5 mb-2 p-2 bg-blue-50 border border-blue-200 rounded-lg text-xs animate-fadeIn">
+                <div className="flex gap-1.5 mb-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs animate-fadeIn">
                   <input
                     type="text"
                     placeholder="Nouvel état esthétique (ex: Châssis plié, Bouton Power enfoncé...)"
@@ -514,13 +514,13 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                         handleAddNewAestheticCondition();
                       }
                     }}
-                    className="flex-1 p-2 rounded border border-blue-300 bg-white"
+                    className="flex-1 min-w-0 p-2 rounded border border-slate-300 bg-white"
                     autoFocus
                   />
                   <button
                     type="button"
                     onClick={handleAddNewAestheticCondition}
-                    className="px-3 py-1.5 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700 shrink-0"
+                    className="px-3 py-1.5 bg-slate-900 text-white rounded text-xs font-semibold hover:bg-slate-800 shrink-0"
                   >
                     OK
                   </button>
@@ -545,55 +545,58 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
             </div>
 
             {/* Interactive Unlock Mode: Pattern vs PIN vs None */}
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800">
+            <div className="p-3 sm:p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <span className="text-xs font-bold text-slate-800 leading-snug">
                   Code d'Accès & Schéma de Déverrouillage
                 </span>
 
-                <div className="flex items-center bg-slate-200/70 p-0.5 rounded-lg text-xs font-medium">
+                <div className="grid grid-cols-3 sm:flex items-center bg-slate-200/70 p-0.5 rounded-lg text-[11px] sm:text-xs font-medium gap-0.5 w-full sm:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => setUnlockType('none')}
-                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                    className={`flex items-center justify-center px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-md transition-colors whitespace-nowrap ${
                       unlockType === 'none'
                         ? 'bg-white text-slate-900 shadow-2xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Aucun (Par défaut)
+                    <span className="sm:hidden">Aucun</span>
+                    <span className="hidden sm:inline">Aucun (Par défaut)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setUnlockType('pattern')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+                    className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-md transition-colors whitespace-nowrap ${
                       unlockType === 'pattern'
                         ? 'bg-white text-slate-900 shadow-2xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Grid3X3 className="w-3.5 h-3.5" />
-                    <span>Schéma Android (3x3)</span>
+                    <Grid3X3 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">Schéma</span>
+                    <span className="hidden sm:inline">Schéma Android (3x3)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setUnlockType('pin')}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors ${
+                    className={`flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-md transition-colors whitespace-nowrap ${
                       unlockType === 'pin'
                         ? 'bg-white text-slate-900 shadow-2xs font-semibold'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Code PIN / MDP</span>
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">Code PIN</span>
+                    <span className="hidden sm:inline">Code PIN / MDP</span>
                   </button>
                 </div>
               </div>
 
               {unlockType === 'none' && (
-                <div className="p-3 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs flex items-center justify-between">
-                  <span>Aucun code d'accès ni schéma requis (appareil sans code ou déverrouillé avant dépôt).</span>
-                  <span className="text-[10px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
+                <div className="p-3 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="leading-relaxed">Aucun code d'accès ni schéma requis (appareil sans code ou déverrouillé avant dépôt).</span>
+                  <span className="text-[10px] text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 font-semibold whitespace-nowrap self-start sm:self-center shrink-0">
                     ✓ Par défaut
                   </span>
                 </div>
@@ -633,30 +636,30 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
 
             {/* Accessories Checklist + Custom Addition */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5">
                 <label className="block text-xs text-slate-600">Accessoires laissés en dépôt</label>
                 <button
                   type="button"
                   onClick={() => setShowAddAccessory(!showAddAccessory)}
-                  className="text-xs text-blue-600 hover:text-blue-800 font-medium"
+                  className="text-[11px] sm:text-xs text-slate-700 hover:text-slate-900 font-medium text-left shrink-0"
                 >
                   + Ajouter un accessoire personnalisé
                 </button>
               </div>
 
               {showAddAccessory && (
-                <div className="flex gap-2 mb-2 p-2 bg-blue-50 border border-blue-200 rounded-lg text-xs">
+                <div className="flex gap-2 mb-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
                   <input
                     type="text"
                     placeholder="ex: Sacoche de transport, Carte SD 128Go..."
                     value={newAccessoryName}
                     onChange={(e) => setNewAccessoryName(e.target.value)}
-                    className="flex-1 p-1.5 rounded border border-blue-300 bg-white"
+                    className="flex-1 min-w-0 p-1.5 rounded border border-slate-300 bg-white"
                   />
                   <button
                     type="button"
                     onClick={handleAddNewAccessory}
-                    className="px-3 py-1 bg-blue-600 text-white rounded font-medium"
+                    className="px-3 py-1 bg-slate-900 text-white rounded font-medium shrink-0"
                   >
                     Ajouter
                   </button>
@@ -721,12 +724,12 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                       handleAddSymptom();
                     }
                   }}
-                  className="flex-1 text-xs p-2 rounded-md border border-slate-300 bg-white"
+                  className="flex-1 min-w-0 text-xs p-2 rounded-md border border-slate-300 bg-white"
                 />
                 <button
                   type="button"
                   onClick={handleAddSymptom}
-                  className="px-3 py-2 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-md transition-colors"
+                  className="px-3 py-2 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-md transition-colors shrink-0"
                 >
                   Ajouter
                 </button>
@@ -803,20 +806,20 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center justify-between pt-4 border-t border-slate-200">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-4 border-t border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors"
+              className="w-full sm:w-auto px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200 sm:border-transparent hover:bg-slate-50 sm:hover:bg-transparent transition-colors"
             >
               Annuler
             </button>
 
             <button
               type="submit"
-              className="flex items-center gap-2 px-6 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
             >
-              <Check className="w-4 h-4" />
+              <Check className="w-4 h-4 shrink-0" />
               <span>Valider & Générer Reçu Thermique</span>
             </button>
           </div>
