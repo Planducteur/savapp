@@ -163,9 +163,11 @@ export async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    logger.info('SERVER_START', `SAV.IO server started on port ${PORT} (${isProduction ? 'production' : 'development'})`);
-    console.log(`[SAV.IO] Server running on http://0.0.0.0:${PORT} (mode: ${isProduction ? 'production' : 'development'})`);
+  const bindHost = (process.env.SAVIO_BIND_HOST || '').trim() || (isProduction ? '0.0.0.0' : '127.0.0.1');
+
+  app.listen(PORT, bindHost, () => {
+    logger.info('SERVER_START', `SAV.IO server started on ${bindHost}:${PORT} (${isProduction ? 'production' : 'development'})`);
+    console.log(`[SAV.IO] Server running on http://${bindHost}:${PORT} (mode: ${isProduction ? 'production' : 'development'})`);
   });
 }
 

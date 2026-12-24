@@ -13,6 +13,7 @@ import {
   PaymentMethodFamily,
 } from '@/src/types';
 import { api, DEFAULT_DB_CONFIG, DEFAULT_PAYMENT_METHODS } from '@/src/services/api';
+import { systemService } from '@/src/services/systemService';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 import {
   getPasswordRules,
@@ -565,6 +566,14 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     setInstallProgress(100);
     setCurrentLog('');
     setLogs((prev) => [...prev, '> Installation terminée avec succès.']);
+
+    // Retirer l'installeur PHP et son verrou après installation réussie
+    try {
+      await systemService.removeInstaller();
+    } catch {
+      // L'installeur peut rester si le retrait échoue (droits, fichier verrouillé)
+    }
+
     await new Promise((r) => setTimeout(r, 250));
     setCurrentStep('complete');
   };

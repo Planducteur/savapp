@@ -1085,6 +1085,37 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     return rows.map((r) => safeJsonParse<any>(r.payload_json, null)).filter(Boolean);
   };
 
+  const pullStatements = [
+    `SELECT name, value FROM ${q('configuration')}`,
+    `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`,
+    `SELECT * FROM ${q('clients')}`,
+    `SELECT * FROM ${q('inventory')}`,
+    `SELECT * FROM ${q('tickets')}`,
+    ...(await Promise.all([
+      'catalog_services',
+      'invoices',
+      'devis',
+      'credit_notes',
+      'vouchers',
+      'agenda_events',
+      'interventions',
+      'warranties',
+      'police_register',
+      'expenses',
+      'stock_movements',
+      'modules',
+    ].map((t) => pullPayloadTable(t)))),
+    `SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`,
+    `SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`,
+  ];
+
+  // Une seule connexion PostgreSQL sérialise les requêtes : envoyer tout en parallèle
+  // déclenche "client.query() when the client is already executing a query". On enchaîne.
+  const results: any[] = [];
+  for (const stmt of pullStatements) {
+    results.push(await db.query(stmt as string));
+  }
+
   const [
     configRows,
     userRows,
@@ -1105,27 +1136,7 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     modules,
     posRows,
     auditRows,
-  ] = await Promise.all([
-    db.query(`SELECT name, value FROM ${q('configuration')}`),
-    db.query(`SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`),
-    db.query(`SELECT * FROM ${q('clients')}`),
-    db.query(`SELECT * FROM ${q('inventory')}`),
-    db.query(`SELECT * FROM ${q('tickets')}`),
-    pullPayloadTable('catalog_services'),
-    pullPayloadTable('invoices'),
-    pullPayloadTable('devis'),
-    pullPayloadTable('credit_notes'),
-    pullPayloadTable('vouchers'),
-    pullPayloadTable('agenda_events'),
-    pullPayloadTable('interventions'),
-    pullPayloadTable('warranties'),
-    pullPayloadTable('police_register'),
-    pullPayloadTable('expenses'),
-    pullPayloadTable('stock_movements'),
-    pullPayloadTable('modules'),
-    db.query(`SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`),
-    db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`),
-  ]);
+  ] = results;
 
   const configMap: Record<string, string> = {};
   for (const r of configRows) configMap[r.name] = r.value;
@@ -1144,7 +1155,7 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
 
   const clients = clientRows.map(mapClientRow);
   const inventory = invRows.map(mapInventoryRow);
-  const clientsById = new Map(clients.map((c) => [c.id, c]));
+  const clientsById: Map<string, any> = new Map(clients.map((c: any) => [c.id, c]));
   const tickets = ticketRows.map((t: any) => mapTicketRow(t, clientsById));
 
   for (const ticket of tickets) {
@@ -1607,7 +1618,7 @@ export async function syncFullStateToDb(
   const p = validatePrefix(prefix);
   const isPg = db.engine === 'postgresql';
   const state = stripPrototypePollution(rawState || {});
-  const isAdmin = !actor || actor.role === 'admin';
+  const isAdmin = Boolean(actor && actor.role === 'admin');
   const canDeleteSensitive = isAdmin;
 
   await db.beginTransaction();

@@ -105,6 +105,13 @@ export const systemService = {
     );
   },
 
+  async removeInstaller(): Promise<{ success: boolean; removed: string[]; message: string }> {
+    return httpClient.json<{ success: boolean; removed: string[]; message: string }>(
+      '/api/v1/system/install/remove-installer',
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  },
+
   async resetRateLimits(): Promise<{ cleared: number; security: SecurityPosture; message: string }> {
     return httpClient.json<{ success: boolean; cleared: number; security: SecurityPosture; message: string }>(
       '/api/v1/system/rate-limit/reset',

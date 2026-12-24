@@ -16,6 +16,7 @@ import {
   ENV_FILE_PATH,
   INSTALL_DIR,
   INSTALL_LOCK_PATH,
+  ROOT_DIR,
   SecretsKeyring,
   KeyVersion,
   loadOrInitSecretsKeyring,
@@ -1366,9 +1367,16 @@ export function recordRbacRejection(): void {
   rbacRejectedCount++;
 }
 
+// Ancien emplacement (install/install.lock) : lu uniquement pour les instances déjà installées.
+const LEGACY_INSTALL_LOCK_PATH = path.resolve(INSTALL_DIR, 'install.lock');
+
+function resolveInstallLockPath(): string {
+  return fs.existsSync(INSTALL_LOCK_PATH) ? INSTALL_LOCK_PATH : LEGACY_INSTALL_LOCK_PATH;
+}
+
 export function hasInstallLockFile(): boolean {
   try {
-    return fs.existsSync(INSTALL_LOCK_PATH);
+    return fs.existsSync(resolveInstallLockPath());
   } catch {
     return false;
   }
@@ -1379,7 +1387,7 @@ export function isInstallLocked(): boolean {
     if (!fs.existsSync(ENV_FILE_PATH)) {
       return false;
     }
-    return fs.existsSync(INSTALL_LOCK_PATH);
+    return fs.existsSync(resolveInstallLockPath());
   } catch {
     return false;
   }
@@ -1394,12 +1402,13 @@ export interface InstallLockInfo {
   dbName?: string;
   dbPrefix?: string;
   lockedBy?: string;
+  legacyPath?: string;
 }
 
 export function readInstallLockInfo(): InstallLockInfo | null {
   try {
     if (!hasInstallLockFile()) return null;
-    const raw = fs.readFileSync(INSTALL_LOCK_PATH, 'utf8');
+    const raw = fs.readFileSync(resolveInstallLockPath(), 'utf8');
     return JSON.parse(raw);
   } catch {
     return hasInstallLockFile() ? {} : null;
@@ -1420,6 +1429,8 @@ export function writeInstallLock(
     if (!fs.existsSync(INSTALL_DIR)) {
       fs.mkdirSync(INSTALL_DIR, { recursive: true });
     }
+    // Le verrou vit dans /var/ (hors /install) : le dossier d'installation reste nettoyable.
+    fs.mkdirSync(path.dirname(INSTALL_LOCK_PATH), { recursive: true });
     const payload: InstallLockInfo = {
       locked: true,
       lockedAt: new Date().toISOString(),
@@ -1429,8 +1440,15 @@ export function writeInstallLock(
       dbName: meta.dbName || '',
       dbPrefix: meta.dbPrefix || 'sav_',
       lockedBy: meta.lockedBy || 'installer',
+      legacyPath: path.relative(ROOT_DIR, LEGACY_INSTALL_LOCK_PATH),
     };
     writeProtectedFile(INSTALL_LOCK_PATH, JSON.stringify(payload, null, 2), 0o600);
+    // Migration : une ancienne instance avait le verrou dans /install
+    try {
+      if (fs.existsSync(LEGACY_INSTALL_LOCK_PATH)) fs.unlinkSync(LEGACY_INSTALL_LOCK_PATH);
+    } catch {
+      // ignore
+    }
     return true;
   } catch (err) {
     console.warn('[SAV.IO] Failed to write install.lock:', err);
@@ -1440,8 +1458,9 @@ export function writeInstallLock(
 
 export function removeInstallLock(): boolean {
   try {
-    if (fs.existsSync(INSTALL_LOCK_PATH)) {
-      fs.unlinkSync(INSTALL_LOCK_PATH);
+    const targets = [INSTALL_LOCK_PATH, LEGACY_INSTALL_LOCK_PATH];
+    for (const target of targets) {
+      if (fs.existsSync(target)) fs.unlinkSync(target);
     }
     return true;
   } catch (err) {

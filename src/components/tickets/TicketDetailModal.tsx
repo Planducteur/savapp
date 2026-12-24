@@ -471,11 +471,11 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const selectedPart = inventory.find((i) => i.id === selectedPartId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl my-8 overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto touch-manipulation">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl my-auto overflow-hidden flex flex-col max-h-[95dvh]">
         {/* Top Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 order-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-slate-900 font-mono tabular-nums">
                 {ticket.code}
@@ -501,7 +501,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   setSentToTablet(true);
                   setTimeout(() => setSentToTablet(false), 3000);
                 }}
-                className={`ml-2 flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`sm:ml-2 flex items-center gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-lg shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                   sentToTablet
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100'
@@ -512,40 +512,41 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     : 'Envoyer ce devis sur la tablette/deuxième écran face au client pour signature'
                 }
               >
-                <Tablet className="w-3.5 h-3.5" />
-                <span>{sentToTablet ? '✓ Transmis sur Écran Client' : 'Écran Client'}</span>
+                <Tablet className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{sentToTablet ? '✓ Transmis sur Écran Client' : 'Écran Client'}</span>
+                <span className="sm:hidden">{sentToTablet ? '✓ Transmis' : 'Écran'}</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 order-3 w-full sm:order-2 sm:w-auto">
             <button
               type="button"
               onClick={onOpenReceipt}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5 text-slate-600" />
-              <span>Reçu & Étiquettes</span>
+              <Printer className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <span className="hidden sm:inline">Reçu & Étiquettes</span>
+              <span className="sm:hidden">Reçu</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenDevis}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5 text-slate-600" />
-              <span>Devis & Signature</span>
+              <FileText className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <span className="hidden sm:inline">Devis & Signature</span>
+              <span className="sm:hidden">Devis</span>
             </button>
-
-
 
             <button
               type="button"
               onClick={onOpenTiime}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
               title="Créer ou consulter la facture normale dans la rubrique Factures"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-700" />
+              <ShieldCheck className="w-3.5 h-3.5 text-slate-700 shrink-0" />
               <span>
                 {(() => {
                   const inv = api.getTicketInvoice(ticket);
@@ -554,19 +555,21 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 })()}
               </span>
             </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition-colors ml-2"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            title="Fermer"
+            className="order-2 sm:order-3 ml-auto sm:ml-0 p-2 sm:p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 bg-white sm:bg-transparent border border-slate-200 sm:border-0 rounded-lg transition-colors shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Status Workflow Ribbon */}
-        <div className="px-6 py-2.5 bg-slate-100 border-b border-slate-200 overflow-x-auto shrink-0">
+        <div className="px-3 sm:px-6 py-2.5 bg-slate-100 border-b border-slate-200 overflow-x-auto shrink-0">
           <div className="flex items-center gap-1 min-w-max">
             {STATUS_ORDER.map((st, idx) => {
               const isCurrent = ticket.status === st;
@@ -611,9 +614,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
         </div>
 
         {/* Modal Main Content - 2 Columns */}
-        <div className="p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="p-4 sm:p-6 overflow-y-auto min-h-0 grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6">
           {/* Left Column (7 cols): Diagnostics, Parts Allocation, Labor */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="md:col-span-7 min-w-0 space-y-6">
             {/* Device & Issue Summary Card */}
             <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
 
@@ -812,7 +815,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   Aucune pièce prélevée pour ce ticket.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <div className="border border-slate-200 rounded-lg overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
@@ -919,7 +922,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   Aucune ligne de main d'œuvre saisie.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <div className="border border-slate-200 rounded-lg overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
@@ -951,7 +954,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           </div>
 
           {/* Right Column (5 cols): Financial Totals, Diagnostic Notes, etc. */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="md:col-span-5 min-w-0 space-y-6">
             {/* Live Financial Breakdown Card */}
             <div className="p-4 bg-slate-900 text-white rounded-xl shadow-sm space-y-4 font-mono">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
