@@ -670,7 +670,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   if (db.engine === 'postgresql') {
     const pgStatements: string[] = [
       `CREATE TABLE IF NOT EXISTS "${p}configuration" ("name" VARCHAR(128) PRIMARY KEY, "value" TEXT DEFAULT NULL, "date_upd" TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
-      `CREATE TABLE IF NOT EXISTS "${p}users" ("id_user" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "email" VARCHAR(128) NOT NULL UNIQUE, "password_hash" VARCHAR(255) DEFAULT NULL, "role" VARCHAR(32) NOT NULL DEFAULT 'technician', "title" VARCHAR(128) DEFAULT NULL, "phone" VARCHAR(64) DEFAULT NULL, "has_passkey" BOOLEAN DEFAULT FALSE, "has_totp_2fa" BOOLEAN DEFAULT FALSE, "failed_login_attempts" INTEGER NOT NULL DEFAULT 0, "locked_until" VARCHAR(64) DEFAULT NULL, "last_failed_login_at" VARCHAR(64) DEFAULT NULL, "totp_secret_enc" TEXT DEFAULT NULL, "totp_backup_codes_json" TEXT DEFAULT NULL, "totp_last_step" BIGINT NOT NULL DEFAULT 0, "password_updated_at" VARCHAR(64) DEFAULT NULL, "sso_subject" VARCHAR(191) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}users" ("id_user" VARCHAR(64) PRIMARY KEY, "first_name" VARCHAR(64) DEFAULT NULL, "last_name" VARCHAR(64) DEFAULT NULL, "name" VARCHAR(128) NOT NULL, "email" VARCHAR(128) NOT NULL UNIQUE, "password_hash" VARCHAR(255) DEFAULT NULL, "role" VARCHAR(32) NOT NULL DEFAULT 'technician', "title" VARCHAR(128) DEFAULT NULL, "phone" VARCHAR(64) DEFAULT NULL, "has_passkey" BOOLEAN DEFAULT FALSE, "has_totp_2fa" BOOLEAN DEFAULT FALSE, "failed_login_attempts" INTEGER NOT NULL DEFAULT 0, "locked_until" VARCHAR(64) DEFAULT NULL, "last_failed_login_at" VARCHAR(64) DEFAULT NULL, "totp_secret_enc" TEXT DEFAULT NULL, "totp_backup_codes_json" TEXT DEFAULT NULL, "totp_last_step" BIGINT NOT NULL DEFAULT 0, "password_updated_at" VARCHAR(64) DEFAULT NULL, "sso_subject" VARCHAR(191) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}auth_sessions" ("id_session" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "refresh_token_hash" VARCHAR(128) NOT NULL, "prev_refresh_hash" VARCHAR(128) DEFAULT NULL, "user_agent" VARCHAR(255) DEFAULT NULL, "ip_address" VARCHAR(64) DEFAULT NULL, "expires_at" VARCHAR(64) NOT NULL, "revoked_at" VARCHAR(64) DEFAULT NULL, "last_used_at" VARCHAR(64) NOT NULL, "created_at" VARCHAR(64) NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}auth_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "purpose" VARCHAR(32) NOT NULL, "token_hash" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "used_at" VARCHAR(64) DEFAULT NULL, "created_ip" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS "${p}revoked_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) DEFAULT NULL, "sid" VARCHAR(64) DEFAULT NULL, "jti" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "revoked_at" VARCHAR(64) NOT NULL, "created_at" VARCHAR(64) NOT NULL)`,
@@ -696,6 +696,8 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     for (const sql of pgStatements) await db.query(sql);
 
     const pgAlters = [
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "first_name" VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "last_name" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "password_hash" VARCHAR(255) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "phone" VARCHAR(64) DEFAULT NULL`,
       `ALTER TABLE "${p}users" ADD COLUMN IF NOT EXISTS "failed_login_attempts" INTEGER NOT NULL DEFAULT 0`,
@@ -769,7 +771,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
 
   const statements: string[] = [
     `CREATE TABLE IF NOT EXISTS \`${p}configuration\` (\`name\` VARCHAR(128) NOT NULL, \`value\` LONGTEXT DEFAULT NULL, \`date_upd\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (\`name\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0, \`locked_until\` VARCHAR(64) DEFAULT NULL, \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL, \`totp_secret_enc\` TEXT DEFAULT NULL, \`totp_backup_codes_json\` TEXT DEFAULT NULL, \`totp_last_step\` BIGINT NOT NULL DEFAULT 0, \`password_updated_at\` VARCHAR(64) DEFAULT NULL, \`sso_subject\` VARCHAR(191) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`first_name\` VARCHAR(64) DEFAULT NULL, \`last_name\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0, \`locked_until\` VARCHAR(64) DEFAULT NULL, \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL, \`totp_secret_enc\` TEXT DEFAULT NULL, \`totp_backup_codes_json\` TEXT DEFAULT NULL, \`totp_last_step\` BIGINT NOT NULL DEFAULT 0, \`password_updated_at\` VARCHAR(64) DEFAULT NULL, \`sso_subject\` VARCHAR(191) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}auth_sessions\` (\`id_session\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`refresh_token_hash\` VARCHAR(128) NOT NULL, \`prev_refresh_hash\` VARCHAR(128) DEFAULT NULL, \`user_agent\` VARCHAR(255) DEFAULT NULL, \`ip_address\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`last_used_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_session\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}auth_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`purpose\` VARCHAR(32) NOT NULL, \`token_hash\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`used_at\` VARCHAR(64) DEFAULT NULL, \`created_ip\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_token_hash\` (\`token_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}revoked_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) DEFAULT NULL, \`sid\` VARCHAR(64) DEFAULT NULL, \`jti\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_jti\` (\`jti\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -796,6 +798,8 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
   for (const sql of statements) await db.query(sql);
 
   const mysqlAlters = [
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`first_name\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` ADD COLUMN \`last_name\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`password_hash\` VARCHAR(255) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`phone\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0`,
@@ -1087,7 +1091,7 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
 
   const pullStatements = [
     `SELECT name, value FROM ${q('configuration')}`,
-    `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, created_at FROM ${q('users')}`,
+    `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, failed_login_attempts, locked_until, created_at FROM ${q('users')}`,
     `SELECT * FROM ${q('clients')}`,
     `SELECT * FROM ${q('inventory')}`,
     `SELECT * FROM ${q('tickets')}`,
@@ -1141,17 +1145,27 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
   const configMap: Record<string, string> = {};
   for (const r of configRows) configMap[r.name] = r.value;
 
-  const users = userRows.map((u: any) => ({
-    id: u.id_user,
-    name: u.name,
-    email: u.email,
-    role: u.role,
-    title: u.title || '',
-    phone: u.phone || '',
-    hasPasskey: Boolean(u.has_passkey),
-    has2FA: Boolean(u.has_totp_2fa),
-    createdAt: u.created_at || undefined,
-  }));
+  const users = userRows.map((u: any) => {
+    const rawName = String(u.name || '').trim();
+    const parts = rawName.split(/\s+/).filter(Boolean);
+    const firstName = String(u.first_name ?? (parts[0] || '')).trim();
+    const lastName = String(u.last_name ?? (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
+    return {
+      id: u.id_user,
+      firstName,
+      lastName,
+      name: [firstName, lastName].filter(Boolean).join(' ') || rawName,
+      email: u.email,
+      role: u.role,
+      title: u.title || '',
+      phone: u.phone || '',
+      hasPasskey: Boolean(u.has_passkey),
+      has2FA: Boolean(u.has_totp_2fa),
+      failedLoginAttempts: Number(u.failed_login_attempts || 0),
+      lockedUntil: u.locked_until || undefined,
+      createdAt: u.created_at || undefined,
+    };
+  });
 
   const clients = clientRows.map(mapClientRow);
   const inventory = invRows.map(mapInventoryRow);
@@ -1252,6 +1266,8 @@ export async function upsertUserRecord(
   prefix: string,
   user: {
     id: string;
+    firstName?: string | null;
+    lastName?: string | null;
     name: string;
     email: string;
     passwordHash: string | null;
@@ -1264,29 +1280,58 @@ export async function upsertUserRecord(
   }
 ) {
   const p = validatePrefix(prefix);
+  const rawName = String(user.name || '').trim();
+  const parts = rawName.split(/\s+/).filter(Boolean);
+  const firstName =
+    user.firstName !== undefined && user.firstName !== null
+      ? String(user.firstName).trim().slice(0, 64)
+      : (parts[0] || '').slice(0, 64);
+  const lastName =
+    user.lastName !== undefined && user.lastName !== null
+      ? String(user.lastName).trim().slice(0, 64)
+      : (parts.length > 1 ? parts.slice(1).join(' ') : '').slice(0, 64);
+  const fullName = ([firstName, lastName].filter(Boolean).join(' ') || rawName).slice(0, 128);
+
   if (db.engine === 'postgresql') {
     await db.query(
-      `INSERT INTO "${p}users" ("id_user", "name", "email", "password_hash", "role", "title", "phone", "has_passkey", "has_totp_2fa", "created_at")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO "${p}users" ("id_user", "first_name", "last_name", "name", "email", "password_hash", "role", "title", "phone", "has_passkey", "has_totp_2fa", "created_at")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT ("id_user") DO UPDATE SET
+         "first_name" = EXCLUDED."first_name", "last_name" = EXCLUDED."last_name",
          "name" = EXCLUDED."name", "email" = EXCLUDED."email",
          "password_hash" = COALESCE(EXCLUDED."password_hash", "${p}users"."password_hash"),
          "role" = EXCLUDED."role", "title" = EXCLUDED."title", "phone" = EXCLUDED."phone",
          "has_passkey" = EXCLUDED."has_passkey", "has_totp_2fa" = EXCLUDED."has_totp_2fa"`,
-      [user.id, user.name, user.email, user.passwordHash, user.role, user.title, user.phone, user.hasPasskey, user.has2FA, user.createdAt]
+      [
+        user.id,
+        firstName || null,
+        lastName || null,
+        fullName,
+        user.email,
+        user.passwordHash,
+        user.role,
+        user.title,
+        user.phone,
+        user.hasPasskey,
+        user.has2FA,
+        user.createdAt,
+      ]
     );
   } else {
     await db.query(
-      `INSERT INTO \`${p}users\` (\`id_user\`, \`name\`, \`email\`, \`password_hash\`, \`role\`, \`title\`, \`phone\`, \`has_passkey\`, \`has_totp_2fa\`, \`created_at\`)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO \`${p}users\` (\`id_user\`, \`first_name\`, \`last_name\`, \`name\`, \`email\`, \`password_hash\`, \`role\`, \`title\`, \`phone\`, \`has_passkey\`, \`has_totp_2fa\`, \`created_at\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
+         \`first_name\` = VALUES(\`first_name\`), \`last_name\` = VALUES(\`last_name\`),
          \`name\` = VALUES(\`name\`), \`email\` = VALUES(\`email\`),
          \`password_hash\` = COALESCE(VALUES(\`password_hash\`), \`password_hash\`),
          \`role\` = VALUES(\`role\`), \`title\` = VALUES(\`title\`), \`phone\` = VALUES(\`phone\`),
          \`has_passkey\` = VALUES(\`has_passkey\`), \`has_totp_2fa\` = VALUES(\`has_totp_2fa\`)`,
       [
         user.id,
-        user.name,
+        firstName || null,
+        lastName || null,
+        fullName,
         user.email,
         user.passwordHash,
         user.role,
@@ -1661,6 +1706,8 @@ export async function syncFullStateToDb(
         if (!u?.id || !u?.email) continue;
         await upsertUserRecord(db, p, {
           id: u.id,
+          firstName: u.firstName,
+          lastName: u.lastName,
           name: u.name || '',
           email: u.email,
           passwordHash: u.password ? await hashPassword(String(u.password)) : null,

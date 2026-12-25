@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}configuration` (
 
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}users` (
   `id_user` VARCHAR(64) NOT NULL,
+  `first_name` VARCHAR(64) DEFAULT NULL,
+  `last_name` VARCHAR(64) DEFAULT NULL,
   `name` VARCHAR(128) NOT NULL,
   `email` VARCHAR(128) NOT NULL,
   `password_hash` VARCHAR(255) DEFAULT NULL,

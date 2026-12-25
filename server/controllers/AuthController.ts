@@ -733,7 +733,7 @@ export function registerAuthRoutes(app: Express) {
       }
 
       const uRows = await db.query(
-        `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, failed_login_attempts, locked_until, created_at FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
         [sess.id_user]
       );
       const uRow = uRows[0];

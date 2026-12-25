@@ -38,6 +38,8 @@ INSERT INTO `sav_configuration` (`name`, `value`, `date_upd`) VALUES
 DROP TABLE IF EXISTS `sav_users`;
 CREATE TABLE `sav_users` (
   `id_user` VARCHAR(32) NOT NULL,
+  `first_name` VARCHAR(64) DEFAULT NULL,
+  `last_name` VARCHAR(64) DEFAULT NULL,
   `name` VARCHAR(128) NOT NULL,
   `email` VARCHAR(128) NOT NULL,
   `role` ENUM('admin','technician','receptionist') NOT NULL,
@@ -48,10 +50,10 @@ CREATE TABLE `sav_users` (
   UNIQUE KEY `email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `sav_users` (`id_user`, `name`, `email`, `role`, `title`, `has_passkey`, `has_totp_2fa`) VALUES
-('usr_1', 'Alexandre Mercier', 'admin@sav.io', 'admin', 'Directeur Général & Administrateur', 1, 1),
-('usr_2', 'Thomas Dubois', 'tech@sav.io', 'technician', 'Technicien Micro-Soudure & Console', 1, 0),
-('usr_3', 'Sophie Laurent', 'accueil@sav.io', 'receptionist', 'Responsable Accueil & Facturation', 0, 1);
+INSERT INTO `sav_users` (`id_user`, `first_name`, `last_name`, `name`, `email`, `role`, `title`, `has_passkey`, `has_totp_2fa`) VALUES
+('usr_1', 'Alexandre', 'Mercier', 'Alexandre Mercier', 'admin@sav.io', 'admin', 'Directeur Général & Administrateur', 1, 1),
+('usr_2', 'Thomas', 'Dubois', 'Thomas Dubois', 'tech@sav.io', 'technician', 'Technicien Micro-Soudure & Console', 1, 0),
+('usr_3', 'Sophie', 'Laurent', 'Sophie Laurent', 'accueil@sav.io', 'receptionist', 'Responsable Accueil & Facturation', 0, 1);
 
 -- --------------------------------------------------------
 -- Table: `sav_clients`
