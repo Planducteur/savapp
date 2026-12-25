@@ -13,9 +13,18 @@ import { execFileSync } from 'child_process';
 import AdmZip from 'adm-zip';
 import QRCode from 'qrcode';
 import { importPKCS8, SignJWT } from 'jose';
-import { CONFIG_DIR, resolveSessionSecretInfo } from '../config/constants';
-import { requireDbAuthIfUsersExist } from '../classes/DatabaseManager';
-import { createRateLimiter, requireCsrfToken } from '../classes/SecurityGuard';
+import { CONFIG_DIR, resolveSessionSecretInfo, validatePrefix } from '../config/constants';
+import {
+  currentDbConfig,
+  mapClientRow,
+  openConnection,
+  ph,
+  qId,
+  requireDbAuthIfUsersExist,
+  requireRole,
+} from '../classes/DatabaseManager';
+import { createRateLimiter, isTrustProxyEnabled, requireCsrfToken } from '../classes/SecurityGuard';
+import { safeJsonParse } from '../classes/ZipUtils';
 import { logger } from '../classes/Logger';
 
 const walletLimiter = createRateLimiter({
@@ -62,6 +71,121 @@ function sanitizeLoyaltyCode(raw: unknown): string | null {
     .toUpperCase();
   if (!SAFE_LOYALTY_CODE_RE.test(cleaned)) return null;
   return cleaned;
+}
+
+function buildCanonicalLoyaltyCode(clientId: string): string {
+  const alnum = String(clientId || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  const suffix = alnum.slice(-8) || '00000000';
+  return `SAV-CLI-${suffix}`;
+}
+
+interface VerifiedLoyaltyData {
+  clientId: string;
+  code: string;
+  holderName: string;
+  shopName: string;
+  points: number;
+}
+
+class WalletLookupError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function resolveVerifiedLoyaltyFromDb(body: any): Promise<VerifiedLoyaltyData> {
+  if (!currentDbConfig.host || !currentDbConfig.database || !currentDbConfig.user) {
+    throw new WalletLookupError(
+      503,
+      'Base de données non connectée : impossible de vérifier le solde de fidélité côté serveur.'
+    );
+  }
+
+  const rawClientId = String(body?.clientId ?? '').trim();
+  const code = body?.code ? sanitizeLoyaltyCode(body.code) : null;
+
+  if (!rawClientId && !code) {
+    throw new WalletLookupError(400, 'Identifiant client ou code carte de fidélité invalide.');
+  }
+  if (rawClientId.length > 64) {
+    throw new WalletLookupError(400, 'Identifiant client invalide.');
+  }
+
+  const p = validatePrefix(currentDbConfig.prefix);
+  const db = await openConnection(currentDbConfig);
+  try {
+    const clientsTable = qId(db.engine, `${p}clients`);
+    let matchedRow: any = null;
+
+    if (rawClientId) {
+      const sql = `SELECT ${qId(db.engine, 'id_client')}, ${qId(db.engine, 'civility')}, ${qId(db.engine, 'firstname')}, ${qId(db.engine, 'lastname')}, ${qId(db.engine, 'company')}, ${qId(db.engine, 'loyalty_points')}, ${qId(db.engine, 'archived')}, ${qId(db.engine, 'is_anonymized')}, ${qId(db.engine, 'extra_json')} FROM ${clientsTable} WHERE ${qId(db.engine, 'id_client')} = ${ph(db.engine, 1)} LIMIT 1`;
+      const rows = await db.query(sql, [rawClientId]);
+      matchedRow = rows[0] || null;
+    } else if (code) {
+      const falseVal = db.engine === 'postgresql' ? 'FALSE' : '0';
+      const sql = `SELECT ${qId(db.engine, 'id_client')}, ${qId(db.engine, 'civility')}, ${qId(db.engine, 'firstname')}, ${qId(db.engine, 'lastname')}, ${qId(db.engine, 'company')}, ${qId(db.engine, 'loyalty_points')}, ${qId(db.engine, 'archived')}, ${qId(db.engine, 'is_anonymized')}, ${qId(db.engine, 'extra_json')} FROM ${clientsTable} WHERE ${qId(db.engine, 'archived')} = ${falseVal}`;
+      const rows = await db.query(sql);
+      const compactTarget = code.replace(/[^A-Z0-9]/g, '');
+      for (const row of rows) {
+        const id = String(row.id_client || '');
+        const canonical = buildCanonicalLoyaltyCode(id);
+        const legacy = `SAV-CLI-${id.slice(-8).toUpperCase()}`;
+        if (
+          code === canonical ||
+          code === legacy ||
+          compactTarget === canonical.replace(/[^A-Z0-9]/g, '') ||
+          compactTarget === legacy.replace(/[^A-Z0-9]/g, '')
+        ) {
+          matchedRow = row;
+          break;
+        }
+      }
+    }
+
+    if (!matchedRow) {
+      throw new WalletLookupError(404, 'Client introuvable.');
+    }
+
+    const client = mapClientRow(matchedRow);
+    if (client.archived || client.anonymized) {
+      throw new WalletLookupError(404, 'Client archivé ou anonymisé.');
+    }
+
+    let shopName = 'Atelier SAV';
+    try {
+      const cfgTable = qId(db.engine, `${p}configuration`);
+      const cfgRows = await db.query(
+        `SELECT ${qId(db.engine, 'name')}, ${qId(db.engine, 'value')} FROM ${cfgTable} WHERE ${qId(db.engine, 'name')} IN (${ph(db.engine, 1)}, ${ph(db.engine, 2)})`,
+        ['SAV_SHOP_INFO_JSON', 'SAV_SHOP_NAME']
+      );
+      const infoRow = cfgRows.find((r: any) => r.name === 'SAV_SHOP_INFO_JSON');
+      const nameRow = cfgRows.find((r: any) => r.name === 'SAV_SHOP_NAME');
+      const parsedInfo = infoRow?.value ? safeJsonParse<any>(infoRow.value, null) : null;
+      shopName = sanitizeText(parsedInfo?.name || nameRow?.value, 'Atelier SAV', 64);
+    } catch {
+      shopName = 'Atelier SAV';
+    }
+
+    const holderName = sanitizeText(
+      [client.civility, client.firstName, client.lastName].filter(Boolean).join(' ').trim() || client.company,
+      'Client Fidèle',
+      64
+    );
+
+    return {
+      clientId: String(client.id),
+      code: buildCanonicalLoyaltyCode(String(client.id)),
+      holderName,
+      shopName,
+      points: sanitizePoints(client.loyaltyPoints),
+    };
+  } finally {
+    await db.end().catch(() => {});
+  }
 }
 
 function sanitizePoints(raw: unknown): number {
@@ -153,9 +277,18 @@ function resolvePublicBaseUrl(req: Request): string {
   if (/^https?:\/\//i.test(envUrl) && !envUrl.includes('MY_APP_URL')) {
     return envUrl;
   }
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('APP_URL doit être explicitement configuré en production.');
+  }
+  const trustProxy = isTrustProxyEnabled(req);
+  const forwardedProto = trustProxy
+    ? String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()
+    : '';
   const proto = forwardedProto === 'https' || req.secure ? 'https' : 'http';
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000')
+  const rawHost = trustProxy
+    ? req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000'
+    : req.headers.host || 'localhost:3000';
+  const host = String(rawHost)
     .split(',')[0]
     .trim()
     .replace(/[^a-zA-Z0-9.:[\]-]/g, '');
@@ -478,31 +611,37 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/link',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
-      const code = sanitizeLoyaltyCode(req.body?.code);
-      if (!code) {
-        res.status(400).json({ success: false, message: 'Code carte de fidélité invalide.' });
+      let verified: VerifiedLoyaltyData;
+      try {
+        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+      } catch (err: any) {
+        if (err instanceof WalletLookupError) {
+          res.status(err.status).json({ success: false, message: err.message });
+          return;
+        }
+        logger.info('WALLET_LOOKUP_ERROR', `Erreur vérification fidélité /link: ${(err as Error)?.message || 'erreur'}`);
+        res.status(500).json({ success: false, message: 'Erreur lors de la vérification du compte client.' });
         return;
       }
-      const holderName = sanitizeText(req.body?.holderName, 'Client Fidèle', 64);
-      const shopName = sanitizeText(req.body?.shopName, 'Atelier SAV', 64);
-      const points = sanitizePoints(req.body?.points);
+
       const pointsExpiresAt = sanitizeIsoDateOnly(req.body?.pointsExpiresAt);
 
       const token = signMobilePassToken({
         v: 1,
-        code,
-        holderName,
-        shopName,
-        points,
+        code: verified.code,
+        holderName: verified.holderName,
+        shopName: verified.shopName,
+        points: verified.points,
         pointsExpiresAt,
         exp: Math.floor(Date.now() / 1000) + PASS_TOKEN_TTL_SECONDS,
       });
 
-      const baseUrl = resolvePublicBaseUrl(req);
-      const url = `${baseUrl}/?card=${encodeURIComponent(token)}`;
       try {
+        const baseUrl = resolvePublicBaseUrl(req);
+        const url = `${baseUrl}/?card=${encodeURIComponent(token)}`;
         const qrDataUrl = await QRCode.toDataURL(url, {
           width: 240,
           margin: 1,
@@ -704,23 +843,28 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/google',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
-      const code = sanitizeLoyaltyCode(req.body?.code);
-      if (!code) {
-        res.status(400).json({ success: false, message: 'Code carte de fidélité invalide.' });
+      let verified: VerifiedLoyaltyData;
+      try {
+        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+      } catch (err: any) {
+        if (err instanceof WalletLookupError) {
+          res.status(err.status).json({ success: false, message: err.message });
+          return;
+        }
+        logger.info('WALLET_LOOKUP_ERROR', `Erreur vérification fidélité /google: ${(err as Error)?.message || 'erreur'}`);
+        res.status(500).json({ success: false, message: 'Erreur lors de la vérification du compte client.' });
         return;
       }
-      const holderName = sanitizeText(req.body?.holderName, 'Client Fidèle', 64);
-      const shopName = sanitizeText(req.body?.shopName, 'Atelier SAV', 64);
-      const points = sanitizePoints(req.body?.points);
 
       try {
         const saveUrl = await createGoogleSaveUrl({
-          code,
-          holderName,
-          shopName,
-          points,
+          code: verified.code,
+          holderName: verified.holderName,
+          shopName: verified.shopName,
+          points: verified.points,
           origin: resolvePublicBaseUrl(req),
         });
         if (!saveUrl) {
@@ -749,19 +893,29 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/samsung',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
-      const code = sanitizeLoyaltyCode(req.body?.code);
-      if (!code) {
-        res.status(400).json({ success: false, message: 'Code carte de fidélité invalide.' });
+      let verified: VerifiedLoyaltyData;
+      try {
+        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+      } catch (err: any) {
+        if (err instanceof WalletLookupError) {
+          res.status(err.status).json({ success: false, message: err.message });
+          return;
+        }
+        logger.info('WALLET_LOOKUP_ERROR', `Erreur vérification fidélité /samsung: ${(err as Error)?.message || 'erreur'}`);
+        res.status(500).json({ success: false, message: 'Erreur lors de la vérification du compte client.' });
         return;
       }
-      const holderName = sanitizeText(req.body?.holderName, 'Client Fidèle', 64);
-      const shopName = sanitizeText(req.body?.shopName, 'Atelier SAV', 64);
-      const points = sanitizePoints(req.body?.points);
 
       try {
-        const saveUrl = await createSamsungSaveUrl({ code, holderName, shopName, points });
+        const saveUrl = await createSamsungSaveUrl({
+          code: verified.code,
+          holderName: verified.holderName,
+          shopName: verified.shopName,
+          points: verified.points,
+        });
         if (!saveUrl) {
           res.json({
             success: true,
@@ -788,16 +942,21 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/apple',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
-    (req: Request, res: Response) => {
-      const code = sanitizeLoyaltyCode(req.body?.code);
-      if (!code) {
-        res.status(400).json({ success: false, message: 'Code carte de fidélité invalide.' });
+    async (req: Request, res: Response) => {
+      let verified: VerifiedLoyaltyData;
+      try {
+        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+      } catch (err: any) {
+        if (err instanceof WalletLookupError) {
+          res.status(err.status).json({ success: false, message: err.message });
+          return;
+        }
+        logger.info('WALLET_LOOKUP_ERROR', `Erreur vérification fidélité /apple: ${(err as Error)?.message || 'erreur'}`);
+        res.status(500).json({ success: false, message: 'Erreur lors de la vérification du compte client.' });
         return;
       }
-      const holderName = sanitizeText(req.body?.holderName, 'Client Fidèle', 64);
-      const shopName = sanitizeText(req.body?.shopName, 'Atelier SAV', 64);
-      const points = sanitizePoints(req.body?.points);
 
       const cfg = getProviderConfiguration().apple;
       if (!cfg.ready) {
@@ -813,10 +972,10 @@ export function registerWalletRoutes(app: Express): void {
 
       try {
         const pkpass = buildApplePkpassBuffer({
-          code,
-          holderName,
-          shopName,
-          points,
+          code: verified.code,
+          holderName: verified.holderName,
+          shopName: verified.shopName,
+          points: verified.points,
           passTypeId: cfg.passTypeId,
           teamId: cfg.teamId,
           certPem: cfg.certPem,
@@ -824,7 +983,7 @@ export function registerWalletRoutes(app: Express): void {
           wwdrPem: cfg.wwdrPem,
           passphrase: cfg.passphrase,
         });
-        const safeFilename = `carte-fidelite-${code.toLowerCase()}.pkpass`;
+        const safeFilename = `carte-fidelite-${verified.code.toLowerCase()}.pkpass`;
         res.setHeader('Content-Type', 'application/vnd.apple.pkpass');
         res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
         res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -54,7 +54,7 @@ jobs:
           if [ ! -f package-lock.json ]; then
             npm i --package-lock-only --ignore-scripts --no-audit --no-fund
           fi
-          npm audit --omit=dev --audit-level=high || true
+          npm audit --omit=dev --audit-level=high
 
       - name: Type check & build
         run: |

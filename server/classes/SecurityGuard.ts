@@ -13,6 +13,7 @@ import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { SignJWT, jwtVerify, importPKCS8, importSPKI, decodeProtectedHeader } from 'jose';
 import { Request, Response, NextFunction } from 'express';
 import {
+  CONFIG_DIR,
   ENV_FILE_PATH,
   INSTALL_DIR,
   INSTALL_LOCK_PATH,
@@ -296,7 +297,7 @@ export function needsPasswordRehash(storedHash: string): boolean {
 // ============================================================================
 
 const revokedSessionIds = new Map<string, number>();
-const REVOKED_SESSIONS_FILE = path.join(path.dirname(ENV_FILE_PATH), 'revoked-sessions.json');
+const REVOKED_SESSIONS_FILE = path.join(CONFIG_DIR, 'revoked-sessions.json');
 
 function loadRevokedSessionsFromDisk(): void {
   try {
@@ -507,8 +508,11 @@ export function isCrossSiteCookiesAllowed(isHttps: boolean, req?: Request): bool
   if (process.env.SAVIO_CROSS_SITE_COOKIES === 'false') return false;
   if (isAiStudioPreviewHost()) return true;
   if (req) {
-    const fwdHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
-    if (/^ais-(dev|pre)-/.test(fwdHost) || fwdHost.includes('.run.app')) return true;
+    const rawHost = isTrustProxyEnabled(req)
+      ? req.headers['x-forwarded-host'] || req.headers.host || ''
+      : req.headers.host || '';
+    const host = String(rawHost).split(',')[0].trim().toLowerCase();
+    if (/^ais-(dev|pre)-/.test(host) || host.endsWith('.run.app') || host.includes('.run.app:')) return true;
   }
   return false;
 }
@@ -1475,8 +1479,8 @@ export async function requireCsrfToken(req: Request, res: Response, next: NextFu
     next();
     return;
   }
-  // Machine-to-machine scoped API keys authenticate explicitly via X-API-Key header
-  if (typeof req.headers['x-api-key'] === 'string' && req.headers['x-api-key'].trim()) {
+  // Machine-to-machine scoped API keys only bypass CSRF when actually authenticated as authType === 'api_key'
+  if ((req as any).sessionUser?.authType === 'api_key') {
     next();
     return;
   }
@@ -1513,19 +1517,6 @@ let totalBlockedCount = 0;
 
 // Rate limiter uses in-memory Map (rateBuckets). For multi-instance production,
 // swap to a shared store (Redis/Upstash/KV) behind the same createRateLimiter API.
-interface RateLimiterBucketEntry {
-  hits: number[];
-  blockedUntil?: number;
-}
-
-let globalRateLimiterStore: Record<string, Record<string, RateLimiterBucketEntry>> | undefined;
-
-function ensureRateLimiterStore() {
-  if (!globalRateLimiterStore) {
-    globalRateLimiterStore = {};
-  }
-}
-
 export function resetRateLimiters(): number {
   const count = rateBuckets.size;
   rateBuckets.clear();
@@ -1541,25 +1532,19 @@ export function createRateLimiter(opts: {
   // Optional store key prefix for Redis integration
   storeKeyPrefix?: string;
 }) {
-  ensureRateLimiterStore();
-
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = extractClientIp(req);
-    const storeKey = `${opts.name}:${opts.storeKeyPrefix || ''}:${ip}`;
     const keyPart = opts.keyFn ? String(opts.keyFn(req) || ip).trim().slice(0, 128) : ip;
-    const key = `${opts.name}:${keyPart}`;
+    const bucketKey = `${opts.name}:${opts.storeKeyPrefix || ''}:${keyPart}`;
     const now = Date.now();
-    let bucket = globalRateLimiterStore?.[storeKey]?.[key];
+    let bucket = rateBuckets.get(bucketKey);
     if (!bucket) {
       bucket = { hits: [] };
-      if (!globalRateLimiterStore) ensureRateLimiterStore();
-      if (!globalRateLimiterStore![storeKey]) {
-        globalRateLimiterStore![storeKey] = {};
-      }
-      globalRateLimiterStore![storeKey]![key] = bucket;
+      rateBuckets.set(bucketKey, bucket);
     }
 
     if (bucket.blockedUntil && bucket.blockedUntil > now) {
+      totalBlockedCount++;
       const retryAfterSec = Math.max(1, Math.ceil((bucket.blockedUntil - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));
       res.status(429).json({
@@ -1575,6 +1560,7 @@ export function createRateLimiter(opts: {
     bucket.hits.push(now);
 
     if (bucket.hits.length > opts.maxRequests) {
+      totalBlockedCount++;
       bucket.blockedUntil = now + (opts.blockDurationMs || opts.windowMs);
       const retryAfterSec = Math.max(1, Math.ceil((bucket.blockedUntil - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));
@@ -1587,15 +1573,10 @@ export function createRateLimiter(opts: {
       return;
     }
 
-    if (globalRateLimiterStore && Object.keys(globalRateLimiterStore).length > 2000) {
-      for (const [k, b] of Object.entries(globalRateLimiterStore)) {
-        for (const [innerK, innerB] of Object.entries(b)) {
-          if ((!innerB.blockedUntil || innerB.blockedUntil < now) && innerB.hits.every((ts: number) => now - ts >= opts.windowMs)) {
-            delete b[innerK];
-          }
-        }
-        if (Object.keys(b).length === 0) {
-          delete globalRateLimiterStore[k];
+    if (rateBuckets.size > 2000) {
+      for (const [k, b] of rateBuckets.entries()) {
+        if ((!b.blockedUntil || b.blockedUntil < now) && b.hits.every((ts: number) => now - ts >= opts.windowMs)) {
+          rateBuckets.delete(k);
         }
       }
     }
@@ -1648,15 +1629,22 @@ export function secretRotationRateLimiter(_req: Request, res: Response, next: Ne
 
 const BLOCKED_PATH_PREFIXES = [
   '/.git',
+  '/.github',
+  '/.agents',
+  '/.claude',
   '/.env',
   '/config',
   '/var',
   '/server',
+  '/classes',
+  '/scripts',
+  '/deploy',
   '/node_modules',
   '/bun.lock',
   '/package-lock.json',
   '/install/sql',
   '/install/install.lock',
+  '/revoked-sessions.json',
   '/package.json',
   '/tsconfig.json',
 ];
@@ -1679,6 +1667,7 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       cleanPath.endsWith('secrets-keyring.json') ||
       cleanPath.endsWith('oidc-sso.json') ||
       cleanPath.endsWith('savapp-sync.json') ||
+      cleanPath.endsWith('revoked-sessions.json') ||
       /\.(php|phtml|phar)$/i.test(cleanPath) ||
       blockedPrefixes.some((pref) => cleanPath === pref || cleanPath.startsWith(`${pref}/`))
     ) {

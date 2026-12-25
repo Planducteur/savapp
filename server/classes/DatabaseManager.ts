@@ -300,8 +300,10 @@ function isSelfSignedCertError(err: any): boolean {
 }
 
 function canAutoRelaxSsl(cfg: ActiveDbConfig): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
   if (cfg.sslRejectUnauthorized !== undefined) return false;
   if (process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true') return false;
+  if ((process.env.DB_SSL_CA || '').trim()) return false;
   return true;
 }
 

@@ -210,11 +210,21 @@ function savio_sanitize_client_dto(array $input): array {
 }
 
 function savio_client_ip(): string {
-    $fwd = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
-    if ($fwd !== '') {
-        return trim(explode(',', $fwd)[0]);
+    $remoteAddr = trim((string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
+    $trustedRaw = trim((string)(getenv('SAVIO_TRUSTED_PROXIES') ?: ''));
+    if ($trustedRaw !== '' && $remoteAddr !== '') {
+        $trustedProxies = array_filter(array_map('trim', explode(',', $trustedRaw)));
+        if (in_array($remoteAddr, $trustedProxies, true)) {
+            $fwd = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+            if ($fwd !== '') {
+                $candidate = trim(explode(',', $fwd)[0]);
+                if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+                    return $candidate;
+                }
+            }
+        }
     }
-    return (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    return $remoteAddr !== '' ? $remoteAddr : '127.0.0.1';
 }
 
 function savio_log(string $rootDir, string $channel, string $level, string $action, string $details, array $meta = []): void {
@@ -453,6 +463,72 @@ function savio_verify_csrf_token_php(string $rootDir, string $token, ?array $ses
     return hash_equals($expected, $sig);
 }
 
+function savio_is_jwt_revoked(string $rootDir, array $payload): bool {
+    $sid = trim((string)($payload['sid'] ?? ''));
+    $jti = trim((string)($payload['jti'] ?? ''));
+    if ($sid === '' && $jti === '') return false;
+
+    $now = time();
+    $files = [
+        $rootDir . '/revoked-sessions.json',
+        $rootDir . '/config/revoked-sessions.json',
+    ];
+    foreach ($files as $file) {
+        if (!is_file($file) || !is_readable($file)) continue;
+        $raw = @file_get_contents($file);
+        if (!is_string($raw) || $raw === '') continue;
+        $map = json_decode($raw, true);
+        if (!is_array($map)) continue;
+        foreach ([$sid, $jti] as $candidate) {
+            if ($candidate === '' || !array_key_exists($candidate, $map)) continue;
+            $val = $map[$candidate];
+            if ($val === true || (is_numeric($val) && (int)$val >= $now)) {
+                return true;
+            }
+        }
+    }
+
+    try {
+        $cfg = savio_load_db_config($rootDir);
+        if ($cfg['host'] !== '' && $cfg['database'] !== '' && $cfg['username'] !== '') {
+            $pdo = savio_get_pdo($cfg);
+            $p = $cfg['prefix'];
+            if ($sid !== '') {
+                try {
+                    $st = $pdo->prepare("SELECT 1 FROM `{$p}revoked_tokens` WHERE `sid` = ? LIMIT 1");
+                    $st->execute([$sid]);
+                    if ($st->fetchColumn() !== false) return true;
+                } catch (Throwable) {
+                    // Table may not exist yet pre-migration
+                }
+                try {
+                    $st = $pdo->prepare("SELECT `revoked_at` FROM `{$p}auth_sessions` WHERE `id_session` = ? LIMIT 1");
+                    $st->execute([$sid]);
+                    $revokedAt = $st->fetchColumn();
+                    if ($revokedAt !== false && $revokedAt !== null && trim((string)$revokedAt) !== '') {
+                        return true;
+                    }
+                } catch (Throwable) {
+                    // Table may not exist yet pre-migration
+                }
+            }
+            if ($jti !== '') {
+                try {
+                    $st = $pdo->prepare("SELECT 1 FROM `{$p}revoked_tokens` WHERE `jti` = ? LIMIT 1");
+                    $st->execute([$jti]);
+                    if ($st->fetchColumn() !== false) return true;
+                } catch (Throwable) {
+                    // Table may not exist yet pre-migration
+                }
+            }
+        }
+    } catch (Throwable) {
+        // Non-fatal if DB config is unavailable; file revocation check already ran
+    }
+
+    return false;
+}
+
 function savio_verify_node_ed25519_jwt(string $rootDir, string $token): ?array {
     if (!function_exists('sodium_crypto_sign_verify_detached')) return null;
     $parts = explode('.', trim($token));
@@ -492,6 +568,7 @@ function savio_verify_node_ed25519_jwt(string $rootDir, string $token): ?array {
             $payload = json_decode($payloadRaw, true);
             if (!is_array($payload) || empty($payload['sub']) || empty($payload['exp'])) return null;
             if ((int)$payload['exp'] < time()) return null;
+            if (savio_is_jwt_revoked($rootDir, $payload)) return null;
             return $payload;
         }
     }
@@ -523,11 +600,17 @@ function savio_verify_bearer_token(string $rootDir, string $token): ?array {
 }
 
 function savio_validate_password_strength(string $password): ?string {
-    if (strlen($password) < 8) {
-        return 'Le mot de passe doit contenir au moins 8 caractères.';
+    $len = function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password);
+    if ($len < 13) {
+        return 'Le mot de passe doit contenir au moins 13 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial.';
     }
-    if (!preg_match('/[a-z]/', $password) || !preg_match('/[A-Z]/', $password) || !preg_match('/[0-9]/', $password)) {
-        return 'Le mot de passe doit contenir au moins une majuscule, une minuscule et un chiffre.';
+    if (
+        !preg_match('/[a-z]/', $password) ||
+        !preg_match('/[A-Z]/', $password) ||
+        !preg_match('/[0-9]/', $password) ||
+        !preg_match('/[^a-zA-Z0-9\s]/', $password)
+    ) {
+        return 'Le mot de passe doit contenir au moins une majuscule, une minuscule, un chiffre et un caractère spécial.';
     }
     return null;
 }
@@ -716,17 +799,57 @@ function savio_load_db_config(string $rootDir): array {
     return $cfg;
 }
 
+function savio_resolve_mysql_ssl_ca(): ?string {
+    $rawCa = trim((string)(getenv('DB_SSL_CA') ?: ''));
+    if ($rawCa !== '') {
+        if (str_contains($rawCa, '-----BEGIN')) {
+            $pem = str_replace('\\n', "\n", $rawCa);
+            $tmpFile = sys_get_temp_dir() . '/savio_mysql_ca_' . sha1($pem) . '.pem';
+            if (!is_file($tmpFile)) {
+                @file_put_contents($tmpFile, $pem, LOCK_EX);
+                @chmod($tmpFile, 0600);
+            }
+            return is_file($tmpFile) ? $tmpFile : null;
+        }
+        return is_file($rawCa) && is_readable($rawCa) ? $rawCa : null;
+    }
+    foreach (['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem'] as $sysCa) {
+        if (is_file($sysCa) && is_readable($sysCa)) {
+            return $sysCa;
+        }
+    }
+    return null;
+}
+
 function savio_get_pdo(array $cfg): PDO {
     if ($cfg['host'] === '' || $cfg['database'] === '' || $cfg['username'] === '') {
         throw new RuntimeException('Identifiants MySQL non configurés.');
     }
     savio_validate_db_host((string)$cfg['host'], (int)$cfg['port']);
     $dsn = "mysql:host={$cfg['host']};port={$cfg['port']};dbname={$cfg['database']};charset=utf8mb4";
-    return new PDO($dsn, $cfg['username'], $cfg['password'], [
+    $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
+    ];
+
+    $host = strtolower(trim((string)$cfg['host']));
+    $isLocal = ($host === 'localhost' || $host === '127.0.0.1' || $host === '::1');
+    $rejectUnauthEnv = strtolower(trim((string)(getenv('DB_SSL_REJECT_UNAUTHORIZED') ?: '')));
+    $verifyServerCert = $rejectUnauthEnv !== 'false' && (($cfg['sslRejectUnauthorized'] ?? true) !== false);
+
+    $sslCa = (!$isLocal || trim((string)(getenv('DB_SSL_CA') ?: '')) !== '')
+        ? savio_resolve_mysql_ssl_ca()
+        : null;
+
+    if ($sslCa !== null && defined('PDO::MYSQL_ATTR_SSL_CA')) {
+        $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+    }
+    if ((!$isLocal || $sslCa !== null) && defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
+        $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = $verifyServerCert;
+    }
+
+    return new PDO($dsn, $cfg['username'], $cfg['password'], $options);
 }
 
 function savio_sanitize_rel_path(string $raw): string {
@@ -735,10 +858,38 @@ function savio_sanitize_rel_path(string $raw): string {
     if ($norm === '' || str_contains($norm, "\0") || str_starts_with($norm, '/') || preg_match('/^[a-zA-Z]:/', $norm)) {
         throw new RuntimeException("Chemin d'archive dangereux : {$raw}");
     }
+    $forbiddenSegments = ['.git', 'node_modules', 'dist', 'build'];
+    $secretFilenames = [
+        '.env',
+        '.env.local',
+        '.env.production',
+        '.env.development',
+        'settings.inc.php',
+        'install.lock',
+        'core-checksums.json',
+        'ed25519-private.pem',
+        'ed25519-public.pem',
+        'webhook-secret.key',
+        'app-secret.key',
+        'secrets-keyring.json',
+        'oidc-sso.json',
+        'savapp-sync.json',
+        'install-unlock.token',
+    ];
     $parts = array_values(array_filter(explode('/', $norm), static fn($p) => $p !== ''));
     foreach ($parts as $seg) {
-        if ($seg === '..' || $seg === '.' || $seg === '.git' || $seg === 'node_modules' || (str_starts_with($seg, '.env') && $seg !== '.env.example')) {
-            throw new RuntimeException("Segment interdit dans l'archive : {$raw}");
+        $lowerSeg = strtolower($seg);
+        if ($seg === '..' || $seg === '.') {
+            throw new RuntimeException("Traversée de chemin interdite dans l'archive : {$raw}");
+        }
+        if ((str_starts_with($lowerSeg, '.env') && $lowerSeg !== '.env.example') || in_array($lowerSeg, $secretFilenames, true)) {
+            throw new RuntimeException("Fichier sensible interdit dans l'archive : {$raw}");
+        }
+        if (str_ends_with($lowerSeg, '.key') || str_ends_with($lowerSeg, '.pem')) {
+            throw new RuntimeException("Fichier de secret ou clé interdit dans l'archive : {$raw}");
+        }
+        if (in_array($lowerSeg, $forbiddenSegments, true)) {
+            throw new RuntimeException("Répertoire système exclu dans l'archive : {$raw}");
         }
     }
     return implode('/', $parts);
@@ -760,10 +911,31 @@ function savio_safe_resolve(string $baseDir, string $relPath): string {
     return $normTarget;
 }
 
+function savio_verify_zip_magic_bytes(string $zipPath): void {
+    $fh = @fopen($zipPath, 'rb');
+    if ($fh === false) {
+        throw new RuntimeException("Impossible d'ouvrir le fichier .zip.");
+    }
+    $header = fread($fh, 4);
+    fclose($fh);
+    if ($header === false || strlen($header) < 4) {
+        throw new RuntimeException("Fichier d'archive invalide ou corrompu (en-tête ZIP absent).");
+    }
+    $b0 = ord($header[0]);
+    $b1 = ord($header[1]);
+    $b2 = ord($header[2]);
+    $b3 = ord($header[3]);
+    $isPkZip = $b0 === 0x50 && $b1 === 0x4b && ($b2 === 0x03 || $b2 === 0x05) && ($b3 === 0x04 || $b3 === 0x06);
+    if (!$isPkZip) {
+        throw new RuntimeException('Signature binaire PKZIP invalide (fichier non conforme .zip rejeté).');
+    }
+}
+
 function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFiles, int $maxBytes, bool $enforceExtAllowlist = false, ?bool $allowPhp = null): array {
     if (!class_exists('ZipArchive')) {
         throw new RuntimeException('Extension PHP ZipArchive (ext-zip) manquante.');
     }
+    savio_verify_zip_magic_bytes($zipPath);
     $zip = new ZipArchive();
     if ($zip->open($zipPath) !== true) {
         throw new RuntimeException("Impossible d'ouvrir le fichier .zip.");
@@ -774,21 +946,35 @@ function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFi
     }
     if (!is_dir($stagingDir)) mkdir($stagingDir, 0775, true);
 
-    $totalSize = 0;
+    $declaredTotalSize = 0;
+    $actualTotalBytes = 0;
     $extracted = [];
     for ($i = 0; $i < $zip->numFiles; $i++) {
         $stat = $zip->statIndex($i);
+        if (!is_array($stat)) {
+            $zip->close();
+            savio_rrmdir($stagingDir);
+            throw new RuntimeException("Entrée ZIP illisible.");
+        }
+        $encMethod = (int)($stat['encryption_method'] ?? 0);
+        if ($encMethod !== 0) {
+            $zip->close();
+            savio_rrmdir($stagingDir);
+            throw new RuntimeException('Les archives chiffrées par mot de passe ne sont pas autorisées.');
+        }
         $extAttr = (int)($stat['external_attributes'] ?? 0);
         if ((($extAttr >> 16) & 0170000) === 0120000) {
             $zip->close();
+            savio_rrmdir($stagingDir);
             throw new RuntimeException('Les liens symboliques ne sont pas autorisés dans le ZIP.');
         }
         $entryName = (string)($stat['name'] ?? '');
-        $size = max(0, (int)($stat['size'] ?? 0));
-        $totalSize += $size;
-        if ($totalSize > $maxBytes) {
+        $declaredSize = max(0, (int)($stat['size'] ?? 0));
+        $declaredTotalSize += $declaredSize;
+        if ($declaredTotalSize > $maxBytes) {
             $zip->close();
-            throw new RuntimeException('Taille décompressée maximale dépassée.');
+            savio_rrmdir($stagingDir);
+            throw new RuntimeException('Taille décompressée maximale dépassée (protection Zip-Bomb).');
         }
         if (str_ends_with(str_replace('\\', '/', $entryName), '/')) {
             $dirRel = savio_sanitize_rel_path(rtrim($entryName, '/\\'));
@@ -799,6 +985,7 @@ function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFi
         if ($rel === '') continue;
         if ($enforceExtAllowlist && !savio_is_allowed_module_extension($rel, $allowPhp)) {
             $zip->close();
+            savio_rrmdir($stagingDir);
             throw new RuntimeException("Extension de fichier non autorisée dans l'archive : {$rel}");
         }
         $dest = savio_safe_resolve($stagingDir, $rel);
@@ -807,7 +994,30 @@ function savio_extract_to_unpack(string $zipPath, string $stagingDir, int $maxFi
         if ($stream === false) continue;
         $out = fopen($dest, 'wb');
         if ($out !== false) {
-            stream_copy_to_stream($stream, $out);
+            while (!feof($stream)) {
+                $chunk = fread($stream, 8192);
+                if ($chunk === false) {
+                    fclose($out);
+                    fclose($stream);
+                    @unlink($dest);
+                    $zip->close();
+                    savio_rrmdir($stagingDir);
+                    throw new RuntimeException("Erreur lors de la lecture du flux ZIP : {$rel}");
+                }
+                $chunkLen = strlen($chunk);
+                $actualTotalBytes += $chunkLen;
+                if ($actualTotalBytes > $maxBytes) {
+                    fclose($out);
+                    fclose($stream);
+                    @unlink($dest);
+                    $zip->close();
+                    savio_rrmdir($stagingDir);
+                    throw new RuntimeException('Ratio de décompression anormal détecté (protection anti Zip-Bomb).');
+                }
+                if ($chunkLen > 0) {
+                    fwrite($out, $chunk);
+                }
+            }
             fclose($out);
             $extracted[] = $rel;
         }

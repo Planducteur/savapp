@@ -715,7 +715,7 @@ export async function sendTransactionalEmail(opts: {
 }
 
 export function registerEmailRoutes(app: Express) {
-  app.get('/api/v1/email/status', requireAuthIfDbUsersExistOptional, async (_req: Request, res: Response) => {
+  app.get('/api/v1/email/status', requireAuthIfDbUsersExistOptional, requireRole(['admin']), async (_req: Request, res: Response) => {
     await hydrateEmailConfigFromDbIfConnected();
     const { config, source, sendmailAvailable } = getEffectiveEmailConfig();
     if (!config) {

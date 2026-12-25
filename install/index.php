@@ -84,39 +84,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $action = (string)($_POST['action'] ?? 'install_db');
 
-    if ($action === 'unpack_zip' && isset($_FILES['package_zip']) && $_FILES['package_zip']['error'] === UPLOAD_ERR_OK) {
-        try {
-            if (!$checks['zip']) {
-                throw new RuntimeException("L'extension PHP ZipArchive est requise.");
-            }
-            $tmpZip = (string)$_FILES['package_zip']['tmp_name'];
-            $jobDir = $unpackDir . '/job_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3));
-            $extracted = savio_extract_to_unpack($tmpZip, $jobDir, 2500, 100 * 1024 * 1024);
-
-            $copiedCount = 0;
-            foreach ($extracted as $rel) {
-                // Promotion uniquement pour modules/, public/, api/ (jamais settings.inc.php ni install.lock)
-                if (str_starts_with($rel, 'modules/') && !savio_is_allowed_module_extension($rel)) {
-                    continue;
-                }
-                if ((str_starts_with($rel, 'modules/') || str_starts_with($rel, 'public/') || str_starts_with($rel, 'api/'))
-                    && $rel !== 'config/settings.inc.php' && $rel !== 'install/install.lock') {
-                    $stagePath = savio_safe_resolve($jobDir, $rel);
-                    $destPath = savio_safe_resolve($rootDir, $rel);
-                    if (!is_dir(dirname($destPath))) mkdir(dirname($destPath), 0775, true);
-                    if (copy($stagePath, $destPath)) {
-                        $copiedCount++;
-                    }
-                }
-            }
-            savio_log($rootDir, 'app', 'INFO', 'PHP_INSTALL_UNPACK', "Archive ZIP décompressée ({$copiedCount} fichiers promus).");
-            $unpackLogs[] = "Archive décompressée dans /var/unpack/install/" . basename($jobDir);
-            $unpackLogs[] = "{$copiedCount} fichier(s) déployé(s) dans /modules/, /public/ et /api/.";
-            $success = "Archive .zip décompressée et appliquée via /var/unpack/ ({$copiedCount} fichiers).";
-        } catch (Throwable $e) {
-            savio_log($rootDir, 'security', 'WARN', 'PHP_INSTALL_UNPACK_ERROR', $e->getMessage(), ['status' => 'blocked']);
-            $error = savio_public_error($e, "Erreur lors de la décompression de l'archive.");
-        }
+    if ($action === 'unpack_zip') {
+        savio_log($rootDir, 'security', 'SECURITY', 'PHP_INSTALL_UNPACK_DISABLED', "Tentative d'upload ZIP bloquée dans /install/index.php (fonctionnalité désactivée pour sécurité).", ['status' => 'blocked']);
+        http_response_code(410);
+        $error = "L'import d'archives .zip depuis l'installeur PHP est désactivé par sécurité. Déployez vos fichiers via SFTP/CI-CD avant de lancer la configuration SQL.";
     } elseif ($action === 'install_db') {
         $dbHost = trim((string)($_POST['db_host'] ?? '127.0.0.1'));
         $dbPort = (int)($_POST['db_port'] ?? 3306);
@@ -240,19 +211,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
 
     <div class="card">
-      <h2>1. Décompresser un package Projet ou Module (.zip via /var/unpack/)</h2>
-      <form method="post" enctype="multipart/form-data">
-        <input type="hidden" name="action" value="unpack_zip" />
-        <input type="hidden" name="csrf_token" value="<?= esc($installCsrfToken) ?>" />
-        <label>Archive .zip (package SAV.IO ou module)</label>
-        <input type="file" name="package_zip" accept=".zip" required />
-        <button class="btn" type="submit">Décompresser dans /var/unpack/ et Déployer</button>
-      </form>
-      <?php if ($unpackLogs): ?>
-        <ul style="font-size:12px;color:#34d399;margin-top:10px;">
-          <?php foreach ($unpackLogs as $l): ?><li><?= esc($l) ?></li><?php endforeach; ?>
-        </ul>
-      <?php endif; ?>
+      <h2>1. Déploiement des fichiers</h2>
+      <p style="font-size:13px;color:#94a3b8;margin-bottom:0;">Pour des raisons de sécurité (prévention d'exécution de code non signé), l'upload direct d'archives <code>.zip</code> est désactivé dans l'installeur web. Déployez vos fichiers via SFTP ou votre pipeline CI/CD avant de configurer la base de données ci-dessous.</p>
     </div>
 
     <div class="card">

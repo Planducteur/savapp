@@ -12,6 +12,8 @@
  * ============================================================================
  */
 
+declare(strict_types=1);
+
 # Gate : login PHP activé uniquement si opt-in explicite
 const PHP_LOGIN_ACCOUNT_LOCKED = 'ACCOUNT_LOCKED';
 const PHP_LOGIN_MFA_REQUIRED = 'MFA_REQUIRED';
@@ -20,8 +22,6 @@ if (getenv('SAVIO_ENABLE_PHP_LOGIN') !== 'true') {
     echo json_encode(['success' => false, 'code' => 'PHP_LOGIN_DISABLED', 'error' => 'Connexion PHP désactivée (ACCOUNT_LOCKED / MFA_REQUIRED gérés par le serveur Node.js principal).']);
     exit;
 }
-
-declare(strict_types=1);
 
 $rootDir = is_dir(dirname(__DIR__) . '/modules') || is_dir(dirname(__DIR__) . '/install')
     ? dirname(__DIR__)
@@ -676,7 +676,15 @@ try {
                     echo json_encode(['success' => false, 'code' => 'INVALID_INPUT', 'error' => 'Données client invalides.']);
                     exit;
                 }
-                $encAddr = savio_encrypt_db_field($rootDir, $c['address']);
+                $encFirstName = savio_encrypt_db_field($rootDir, (string)$c['firstName']);
+                $encLastName = savio_encrypt_db_field($rootDir, (string)$c['lastName']);
+                $encCompany = ($c['company'] !== null && $c['company'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['company']) : null;
+                $encEmail = savio_encrypt_db_field($rootDir, (string)$c['email']);
+                $encPhone = savio_encrypt_db_field($rootDir, (string)$c['phone']);
+                $encAddr = savio_encrypt_db_field($rootDir, (string)$c['address']);
+                $encPostalCode = ($c['postalCode'] !== null && $c['postalCode'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['postalCode']) : null;
+                $encCity = ($c['city'] !== null && $c['city'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['city']) : null;
+                $encSiret = ($c['siret'] !== null && $c['siret'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['siret']) : null;
                 $stmt = $pdo->prepare("
                     INSERT INTO `{$DB_PREFIX}clients`
                     (`id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `rgpd_consent_date`, `is_anonymized`, `created_at`)
@@ -690,15 +698,15 @@ try {
                 $stmt->execute([
                     $c['id'],
                     $c['civility'],
-                    $c['firstName'],
-                    $c['lastName'],
-                    $c['company'],
-                    $c['email'],
-                    $c['phone'],
+                    $encFirstName,
+                    $encLastName,
+                    $encCompany,
+                    $encEmail,
+                    $encPhone,
                     $encAddr,
-                    $c['postalCode'],
-                    $c['city'],
-                    $c['siret'],
+                    $encPostalCode,
+                    $encCity,
+                    $encSiret,
                     $c['loyaltyPoints'],
                     $c['anonymized'],
                     date('c'),

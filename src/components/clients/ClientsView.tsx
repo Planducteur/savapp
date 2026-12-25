@@ -101,21 +101,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
   const requestWalletLink = async (client: Client, expiresAt?: string | null): Promise<string | null> => {
     try {
-      const shopInfo = api.getShopInfo();
       const code = getClientLoyaltyCode(client);
-      const fullName =
-        `${client.civility || ''} ${client.firstName || ''} ${client.lastName || ''}`.trim() ||
-        client.company ||
-        'Client Fidèle';
       const data = await httpClient.json<{ success: boolean; url?: string }>(
         '/api/v1/wallet/link',
         {
           method: 'POST',
           body: JSON.stringify({
+            clientId: client.id,
             code,
-            holderName: fullName,
-            shopName: shopInfo.name || 'Atelier SAV',
-            points: client.loyaltyPoints || 0,
             pointsExpiresAt: expiresAt || undefined,
           }),
         }

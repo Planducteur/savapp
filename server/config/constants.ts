@@ -48,6 +48,7 @@ export const SECRET_FILENAMES = new Set([
   'secrets-keyring.json',
   'oidc-sso.json',
   'savapp-sync.json',
+  'revoked-sessions.json',
   'install-unlock.token',
 ]);
 
