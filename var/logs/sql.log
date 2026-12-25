@@ -1,0 +1,2 @@
+{"id":"log_1798194173194_btuhf","timestamp":"2026-12-25T10:22:53.194Z","level":"INFO","channel":"sql","action":"DB_AUTOCONNECT","status":"ok","details":"Auto-connected to postgresql (aws-1-eu-west-1.pooler.supabase.com/postgres) via .env"}
+{"id":"log_1798202952203_xjui6","timestamp":"2026-12-25T12:49:12.203Z","level":"INFO","channel":"sql","action":"DB_CONNECT","ip":"127.0.0.1","status":"ok","details":"Connexion établie vers postgres (postgresql)"}

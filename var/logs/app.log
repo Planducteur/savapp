@@ -1,0 +1,3 @@
+{"id":"log_1798194175052_qv6o9","timestamp":"2026-12-25T10:22:55.052Z","level":"INFO","channel":"app","action":"SERVER_START","status":"ok","details":"SAV.IO server started on 127.0.0.1:3000 (development)"}
+{"id":"log_1798194301176_rwvst","timestamp":"2026-12-25T10:25:01.176Z","level":"INFO","channel":"app","action":"LOGIN_SUCCESS","actorId":"usr_admin_1797850798771","actorRole":"admin","ip":"127.0.0.1","status":"ok","details":"Connexion SQL réussie pour [EMAIL MASQUÉ] (admin)"}
+{"id":"log_1798202990378_6jcqz","timestamp":"2026-12-25T12:49:50.378Z","level":"INFO","channel":"app","action":"LOGIN_SUCCESS","actorId":"usr_admin_1798202956053","actorRole":"admin","ip":"127.0.0.1","status":"ok","details":"Connexion SQL réussie pour [EMAIL MASQUÉ] (admin)"}

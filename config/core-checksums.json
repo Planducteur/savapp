@@ -1,0 +1,216 @@
+{
+  "version": "2.7.0",
+  "generatedAt": "2026-12-21T23:33:32.498Z",
+  "checksums": {
+    "api/index.php": {
+      "hash": "b6b45df1e1e6f8d06306a28cc70aee24b2fed88128b258d156c54b3c33ac376e",
+      "scope": "php",
+      "sizeBytes": 46080
+    },
+    "classes/SavioCore.php": {
+      "hash": "cbd5c11dc019f5cff404cf4b12c88270bbba527fb12b44ceaf17273b94ab6efd",
+      "scope": "php",
+      "sizeBytes": 40006
+    },
+    "index.php": {
+      "hash": "69195e6863816adf58a4b307711cec88b1cc2f40fba9ebea5430c891cd5ab08e",
+      "scope": "php",
+      "sizeBytes": 4408
+    },
+    "install/index.php": {
+      "hash": "97a823ad1878d3aa3d510bf8f3a4262c90d17279c1d4fe715d202cd858596d72",
+      "scope": "php",
+      "sizeBytes": 16469
+    },
+    "install/sql/schema.sql": {
+      "hash": "14dce005c3520846e3508aac40506123bf7492f5457d22e6453f5caaedbc823e",
+      "scope": "php",
+      "sizeBytes": 8354
+    },
+    "modules/savio_accounting_other/hooks.json": {
+      "hash": "123fd862a84360e3420fb1649bc976eaea99923c1498d7b12216f04fe095b4e5",
+      "scope": "module",
+      "sizeBytes": 462
+    },
+    "modules/savio_accounting_other/manifest.json": {
+      "hash": "c25647d850ae100b99209dac3a828cfd2ef537ff8acfe22cddc57c61750f988e",
+      "scope": "module",
+      "sizeBytes": 652
+    },
+    "modules/savio_comptabilite/hooks.json": {
+      "hash": "7e1db32086b332f5d844511227cb597cc14fdfd73863c3a58153536baef6221b",
+      "scope": "module",
+      "sizeBytes": 840
+    },
+    "modules/savio_comptabilite/manifest.json": {
+      "hash": "cd053cb1162e1dbbc639bab8292e72378392e9a6ad720553acd65286c57b8b18",
+      "scope": "module",
+      "sizeBytes": 777
+    },
+    "modules/savio_indy/hooks.json": {
+      "hash": "2d7e6ee3f75d26e5c69de937b669fb35f2f391b6f73e2527a76e4e6e537e5581",
+      "scope": "module",
+      "sizeBytes": 458
+    },
+    "modules/savio_indy/manifest.json": {
+      "hash": "94cbe0edd6cf8219cbfacd92be7faf49ad774c3631115da23853130fbe3419b4",
+      "scope": "module",
+      "sizeBytes": 614
+    },
+    "modules/savio_pennylane/hooks.json": {
+      "hash": "3b75875a10a6b2c399ee091d423cf41a5010abad12a365732e791731a404d056",
+      "scope": "module",
+      "sizeBytes": 461
+    },
+    "modules/savio_pennylane/manifest.json": {
+      "hash": "e217829107a327c4027a9baf9db67ce2a52abab22e9beebb1a390a27ccf8e31c",
+      "scope": "module",
+      "sizeBytes": 648
+    },
+    "modules/savio_qualirepar/hooks.json": {
+      "hash": "25999fee04b9ef652ca2a8feac3cde198419b42339d2ff9682168e2e83482d28",
+      "scope": "module",
+      "sizeBytes": 391
+    },
+    "modules/savio_qualirepar/manifest.json": {
+      "hash": "5a4e9d59186b9aeda7787b4ebfebb6f2a6654daa2ec2b10d307d89afde36145f",
+      "scope": "module",
+      "sizeBytes": 579
+    },
+    "modules/savio_sms/hooks.json": {
+      "hash": "59ad8da907370ca7371bb632139efb7088ff6ffbd5567f63715e81d73819a4ad",
+      "scope": "module",
+      "sizeBytes": 214
+    },
+    "modules/savio_sms/manifest.json": {
+      "hash": "d5955241c7265eaa8bdc11168529251fcdb455ca0517a0784012af1e24898c6f",
+      "scope": "module",
+      "sizeBytes": 527
+    },
+    "modules/savio_tiime/hooks.json": {
+      "hash": "9a62b9360f0323bb74147276b8c48a857ecb6a39e013c479ace40337c5b59e5b",
+      "scope": "module",
+      "sizeBytes": 632
+    },
+    "modules/savio_tiime/manifest.json": {
+      "hash": "1df974fa976dff0541bfb13f78cd2a09fcddbf3852a319ed6a9714f6a9f86a85",
+      "scope": "module",
+      "sizeBytes": 647
+    },
+    "package.json": {
+      "hash": "e81010ef5e5d3128d857480ec54302972980107bb161106dc3d9ddfa20eb16a5",
+      "scope": "core",
+      "sizeBytes": 1559
+    },
+    "public/savio_api.php": {
+      "hash": "7adc29804ce47541881a22ef4ea83290d99dccfb594e8655b4a7f809ca2fbb16",
+      "scope": "php",
+      "sizeBytes": 1146
+    },
+    "server.ts": {
+      "hash": "b6d63e0df996926efdb663d4d39134d8bbd52adc51cc6340d68b45fd3741bb5c",
+      "scope": "core",
+      "sizeBytes": 689
+    },
+    "server/classes/CacheManager.ts": {
+      "hash": "da137dec1bbf915da2b7213a6fd56c27ea1ba4eac148281af01e12a291cfb75c",
+      "scope": "core",
+      "sizeBytes": 8184
+    },
+    "server/classes/DatabaseManager.ts": {
+      "hash": "a3eca3cace623722223eed018ae4d919426bb50375082caaef26cd131d3279ac",
+      "scope": "core",
+      "sizeBytes": 114616
+    },
+    "server/classes/IntegrityChecker.ts": {
+      "hash": "4d607e40abaa419829d4163e4c563fdf7adc9cefdcca5337a53e8de5ebde7303",
+      "scope": "core",
+      "sizeBytes": 7096
+    },
+    "server/classes/Logger.ts": {
+      "hash": "8bcdf1634468a0b6bf0e6d487eb68ed1e38386c05d5e24122d5f69bf74f73335",
+      "scope": "core",
+      "sizeBytes": 9085
+    },
+    "server/classes/SecurityGuard.ts": {
+      "hash": "7203a105d2d0847279695eaa40c3b9e8423da5a89688cd4780dd0bb41155ec4a",
+      "scope": "core",
+      "sizeBytes": 70095
+    },
+    "server/classes/ZipUtils.ts": {
+      "hash": "58784fb8f71d42be00508a85e42c0f4243436c2fbb38dda8259de31525129a81",
+      "scope": "core",
+      "sizeBytes": 14475
+    },
+    "server/config/constants.ts": {
+      "hash": "261033da1277fde35f7e3d689611dc64d848bda2513ef3efcb22ecd5d50fa7b6",
+      "scope": "core",
+      "sizeBytes": 13112
+    },
+    "server/config/securityPolicy.ts": {
+      "hash": "32f8329a26185a37bb63be397746d9407db5f8feca46f3bf813e9cd6b68c9b71",
+      "scope": "core",
+      "sizeBytes": 2764
+    },
+    "server/controllers/AuthController.ts": {
+      "hash": "42dd1a7e23a3a683f4aa685ca7624f36f0c2c7dd618dc476d107f96da69b10c6",
+      "scope": "core",
+      "sizeBytes": 97321
+    },
+    "server/controllers/DatabaseController.ts": {
+      "hash": "c739ddc32b47b021ecdd7c88b58d49c499c22f612eb15c5e86f62e9bb073cb75",
+      "scope": "core",
+      "sizeBytes": 43681
+    },
+    "server/controllers/EmailController.ts": {
+      "hash": "e72f5b418dfcc23682a1a484a47eda972ec8d5dc37e5dd4d90e1978778be2c27",
+      "scope": "core",
+      "sizeBytes": 40834
+    },
+    "server/controllers/ModulesProjectController.ts": {
+      "hash": "ccad261005611c6f206797a326e40f5fc2d13e1163054381276354811acf8fde",
+      "scope": "core",
+      "sizeBytes": 40400
+    },
+    "server/controllers/PublicController.ts": {
+      "hash": "97c7a0a96dd4879cd4635fb7d6c53500191a550cdeb5f5c90cfba1fd0aeba66c",
+      "scope": "core",
+      "sizeBytes": 39099
+    },
+    "server/controllers/SyncRegistryController.ts": {
+      "hash": "ad87c878b33cbb24ecabae7faed55ff3cf22916ac71988b19406f956b52478ce",
+      "scope": "core",
+      "sizeBytes": 88534
+    },
+    "server/controllers/SystemController.ts": {
+      "hash": "0f180d631e5d3e334f5b790ebf6f5ec872b1c31fac880673eab2a6c75d6e446e",
+      "scope": "core",
+      "sizeBytes": 21226
+    },
+    "server/server-entry.ts": {
+      "hash": "515a304b2947b62aa33221149b65031644bafd2d43f0d09c6f541cc917edce27",
+      "scope": "core",
+      "sizeBytes": 5868
+    },
+    "src/App.tsx": {
+      "hash": "319f171bece906ddd395fce3bec987fb6f76eb8e987b8523dff6c5ef74d7ebac",
+      "scope": "core",
+      "sizeBytes": 28632
+    },
+    "src/services/api.ts": {
+      "hash": "699a86e717198e3852c3884eebca40f5ebc9e0de4af505bf65578eaff0c056d9",
+      "scope": "core",
+      "sizeBytes": 333900
+    },
+    "src/services/httpClient.ts": {
+      "hash": "ec29e17e37b5864244da155d05ca119b618b955fb020d72fd6378d7d68b424d4",
+      "scope": "core",
+      "sizeBytes": 9685
+    },
+    "vite.config.ts": {
+      "hash": "bb2e5c01c6799684f661f46e4a3ac9bc02f8245e13edee25d846ff21618a13fa",
+      "scope": "core",
+      "sizeBytes": 1660
+    }
+  }
+}
