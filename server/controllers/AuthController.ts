@@ -1002,7 +1002,7 @@ export function registerAuthRoutes(app: Express) {
       const p = validatePrefix(currentDbConfig.prefix);
       await ensureAllTables(db, p);
       const secretBase32 = generateTotpSecret();
-      const otpauthUri = buildOtpAuthUri({ secretBase32, email: actor.email, issuer: 'SAV.IO Atelier' });
+      const otpauthUri = buildOtpAuthUri({ secretBase32, email: actor.email, issuer: 'sav.app Atelier' });
       const qrDataUrl = await QRCode.toDataURL(otpauthUri, { width: 220, margin: 1 });
       await db.query(
         `UPDATE ${qId(db.engine, `${p}users`)} SET totp_secret_enc = ${ph(db.engine, 1)} WHERE id_user = ${ph(db.engine, 2)}`,
@@ -1225,7 +1225,7 @@ export function registerAuthRoutes(app: Express) {
         const magicUrl = `${getAppBaseUrl(req)}/#magic_token=${encodeURIComponent(rawToken)}`;
         await sendTransactionalEmail({
           to: user.email,
-          subject: 'Votre lien de connexion sécurisé — SAV.IO',
+          subject: 'Votre lien de connexion sécurisé — sav.app',
           text: `Bonjour ${user.name},\n\nUtilisez ce lien à usage unique (valide 15 minutes) pour vous connecter :\n${magicUrl}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.`,
         });
         logger.security('INFO', 'MAGIC_LINK_ISSUED', `Lien magique généré pour ${user.email}`, {
@@ -1345,7 +1345,7 @@ export function registerAuthRoutes(app: Express) {
         const resetUrl = `${getAppBaseUrl(req)}/#reset_token=${encodeURIComponent(rawToken)}`;
         await sendTransactionalEmail({
           to: user.email,
-          subject: 'Réinitialisation de votre mot de passe — SAV.IO',
+          subject: 'Réinitialisation de votre mot de passe — sav.app',
           text: `Bonjour ${user.name},\n\nCliquez sur le lien ci-dessous (valide 20 minutes) pour définir un nouveau mot de passe :\n${resetUrl}\n\nSi vous n'êtes pas à l'origine de cette demande, contactez immédiatement votre administrateur.`,
         });
         logger.security('WARN', 'PASSWORD_RESET_REQUESTED', `Demande de réinitialisation de mot de passe pour ${user.email}`, {
@@ -2124,7 +2124,7 @@ export function registerAuthRoutes(app: Express) {
         const p = validatePrefix(currentDbConfig.prefix);
         await ensureAllTables(db, p);
 
-        const rawKey = `sk_savio_${crypto.randomBytes(24).toString('base64url')}`;
+        const rawKey = `sk_savapp_${crypto.randomBytes(24).toString('base64url')}`;
         const keyPrefix = rawKey.slice(0, 16);
         const keyHash = hashSecretToken(rawKey);
         const idKey = `key_${crypto.randomBytes(8).toString('hex')}`;

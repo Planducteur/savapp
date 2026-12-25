@@ -14,7 +14,7 @@ import {
   currentDbConfig,
   DbAdapter,
   deleteEnvDbFile,
-  dropAllSavioTables,
+  dropAllsavappTables,
   ensureAllTables,
   ensureEnvFileStillExists,
   formatDbDiagnostic,
@@ -138,7 +138,7 @@ function consumeOneShotUnlockToken(provided: string): boolean {
     // ignore read error
   }
   // Optional env-provided break-glass token (for initial recovery)
-  const envToken = (process.env.SAVIO_INSTALL_UNLOCK_TOKEN || '').trim();
+  const envToken = (process.env.savapp_INSTALL_UNLOCK_TOKEN || '').trim();
   if (envToken && envToken.length >= 24 && timingSafeHexEqual(providedHash, sha256Hex(envToken))) {
     return true;
   }
@@ -571,7 +571,7 @@ export function registerDatabaseRoutes(app: Express) {
       let db: DbAdapter | null = null;
       try {
         db = await openConnection(currentDbConfig);
-        const droppedTables = await dropAllSavioTables(db, currentDbConfig.prefix);
+        const droppedTables = await dropAllsavappTables(db, currentDbConfig.prefix);
         const targetHost = currentDbConfig.host;
         const targetDb = currentDbConfig.database;
 
@@ -766,7 +766,7 @@ export function registerDatabaseRoutes(app: Express) {
     const cached = cacheManager.get<any>('sql_lists', cacheKey);
     if (cached) {
       res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
@@ -827,7 +827,7 @@ export function registerDatabaseRoutes(app: Express) {
       };
       const env = cacheManager.set('sql_lists', cacheKey, payload, 30);
       res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.setHeader('X-savapp-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
@@ -857,7 +857,7 @@ export function registerDatabaseRoutes(app: Express) {
     const cached = cacheManager.get<any>('sql_lists', cacheKey);
     if (cached) {
       res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
@@ -925,7 +925,7 @@ export function registerDatabaseRoutes(app: Express) {
       };
       const env = cacheManager.set('sql_lists', cacheKey, payload, 30);
       res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.setHeader('X-savapp-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
@@ -955,7 +955,7 @@ export function registerDatabaseRoutes(app: Express) {
     const cached = cacheManager.get<any>('sql_lists', cacheKey);
     if (cached) {
       res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
@@ -1010,7 +1010,7 @@ export function registerDatabaseRoutes(app: Express) {
       };
       const env = cacheManager.set('sql_lists', cacheKey, payload, 30);
       res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.setHeader('X-savapp-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ success: false, message: formatDbDiagnostic(err, currentDbConfig) });
@@ -1181,7 +1181,7 @@ export function registerDatabaseRoutes(app: Express) {
     (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
-      const filePath = path.resolve(ROOT_DIR, 'install', 'sql', 'savio_mysql_ovh_hostinger.sql');
+      const filePath = path.resolve(ROOT_DIR, 'install', 'sql', 'savapp_mysql_ovh_hostinger.sql');
       if (fs.existsSync(filePath)) {
         logger.security('SECURITY', 'ADMIN_EXPORT_SQL', 'Export SQL phpMyAdmin téléchargé par administrateur.', {
           actorId: (req as any).sessionUser?.sub,
@@ -1190,7 +1190,7 @@ export function registerDatabaseRoutes(app: Express) {
           status: 'ok',
         });
         res.setHeader('Content-Type', 'application/sql');
-        res.setHeader('Content-Disposition', 'attachment; filename="savio_ovh_hostinger.sql"');
+        res.setHeader('Content-Disposition', 'attachment; filename="savapp_ovh_hostinger.sql"');
         res.sendFile(filePath);
       } else {
         res.status(404).json({ success: false, message: 'Fichier SQL introuvable.' });

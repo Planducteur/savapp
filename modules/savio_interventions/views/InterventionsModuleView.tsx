@@ -60,7 +60,7 @@ function getModuleConfig() {
     .find(
       (m) =>
         m.id === 'mod_interventions' ||
-        m.technicalName === 'savio_interventions' ||
+        m.technicalName === 'savapp_interventions' ||
         m.hooks.includes('displayInterventionsModule')
     );
   const cfg = mod?.config || {};

@@ -1,9 +1,9 @@
 <?php
 /**
  * ============================================================================
- * SAV.IO Enterprise - API Webservice PHP (Architecture type PrestaShop)
+ * sav.app Enterprise - API Webservice PHP (Architecture type PrestaShop)
  * ============================================================================
- * S'appuie sur le noyau partagé /classes/SavioCore.php (zéro duplication) :
+ * S'appuie sur le noyau partagé /classes/savappCore.php (zéro duplication) :
  * - En-têtes sécurité HTTP + compression Gzip + anti brute-force
  * - Cache /var/cache/ & journaux rotatifs /var/logs/
  * - Contrôle d'accès Bearer/RBAC pour mutations sensibles
@@ -17,7 +17,7 @@ declare(strict_types=1);
 # Gate : login PHP activé uniquement si opt-in explicite
 const PHP_LOGIN_ACCOUNT_LOCKED = 'ACCOUNT_LOCKED';
 const PHP_LOGIN_MFA_REQUIRED = 'MFA_REQUIRED';
-if (getenv('SAVIO_ENABLE_PHP_LOGIN') !== 'true') {
+if (getenv('savapp_ENABLE_PHP_LOGIN') !== 'true') {
     http_response_code(404);
     echo json_encode(['success' => false, 'code' => 'PHP_LOGIN_DISABLED', 'error' => 'Connexion PHP désactivée (ACCOUNT_LOCKED / MFA_REQUIRED gérés par le serveur Node.js principal).']);
     exit;
@@ -27,10 +27,10 @@ $rootDir = is_dir(dirname(__DIR__) . '/modules') || is_dir(dirname(__DIR__) . '/
     ? dirname(__DIR__)
     : __DIR__;
 
-require_once $rootDir . '/classes/SavioCore.php';
+require_once $rootDir . '/classes/savappCore.php';
 
-savio_send_security_headers(true);
-savio_handle_same_origin_cors();
+savapp_send_security_headers(true);
+savapp_handle_same_origin_cors();
 
 $unpackModulesDir = $rootDir . '/var/unpack/modules';
 $unpackProjectDir = $rootDir . '/var/unpack/project';
@@ -38,7 +38,7 @@ $modulesDir = $rootDir . '/modules';
 $installDir = $rootDir . '/install';
 $configFile = $rootDir . '/config/settings.inc.php';
 
-$cfg = savio_load_db_config($rootDir);
+$cfg = savapp_load_db_config($rootDir);
 $DB_HOST = $cfg['host'];
 $DB_PORT = $cfg['port'];
 $DB_NAME = $cfg['database'];
@@ -46,7 +46,7 @@ $DB_USER = $cfg['username'];
 $DB_PASS = $cfg['password'];
 $DB_PREFIX = $cfg['prefix'];
 
-function savio_obtain_uploaded_zip(array $body, int $maxZipBytes): array {
+function savapp_obtain_uploaded_zip(array $body, int $maxZipBytes): array {
     if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
         if ((int)($_FILES['file']['size'] ?? 0) > $maxZipBytes) {
             throw new RuntimeException('Le fichier .zip dépasse la taille maximale autorisée.');
@@ -62,7 +62,7 @@ function savio_obtain_uploaded_zip(array $body, int $maxZipBytes): array {
         if ($raw === false || strlen($raw) > $maxZipBytes) {
             throw new RuntimeException('Contenu zipBase64 invalide ou trop volumineux.');
         }
-        $tmp = tempnam(sys_get_temp_dir(), 'savio_zip_');
+        $tmp = tempnam(sys_get_temp_dir(), 'savapp_zip_');
         if ($tmp === false) {
             throw new RuntimeException('Impossible de créer un fichier temporaire.');
         }
@@ -72,14 +72,14 @@ function savio_obtain_uploaded_zip(array $body, int $maxZipBytes): array {
     throw new RuntimeException("Aucun fichier .zip fourni (multipart 'file' ou JSON 'zipBase64').");
 }
 
-function savio_php_require_mutation_auth(string $rootDir, array $cfg, bool $adminOnly = false, ?array $allowedRoles = null): array {
+function savapp_php_require_mutation_auth(string $rootDir, array $cfg, bool $adminOnly = false, ?array $allowedRoles = null): array {
     if ($cfg['host'] === '' || $cfg['database'] === '' || $cfg['username'] === '') {
         http_response_code(503);
         echo json_encode(['success' => false, 'code' => 'NO_DB', 'error' => 'Base de données non configurée.']);
         exit;
     }
     try {
-        $pdo = savio_get_pdo($cfg);
+        $pdo = savapp_get_pdo($cfg);
         $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$cfg['prefix']}users`")->fetch()['cnt'] ?? 0);
         if ($cnt === 0) {
             if (file_exists($rootDir . '/install/install.lock')) {
@@ -94,9 +94,9 @@ function savio_php_require_mutation_auth(string $rootDir, array $cfg, bool $admi
         echo json_encode(['success' => false, 'code' => 'DB_UNAVAILABLE', 'error' => 'Base de données indisponible.']);
         exit;
     }
-    $payload = savio_php_get_session($rootDir);
+    $payload = savapp_php_get_session($rootDir);
     if (!is_array($payload)) {
-        savio_log($rootDir, 'security', 'SECURITY', 'PHP_AUTH_REJECTED', 'Session absente ou invalide sur action PHP protégée');
+        savapp_log($rootDir, 'security', 'SECURITY', 'PHP_AUTH_REJECTED', 'Session absente ou invalide sur action PHP protégée');
         http_response_code(401);
         echo json_encode(['success' => false, 'code' => 'AUTH_REQUIRED', 'error' => 'Authentification requise.']);
         exit;
@@ -104,7 +104,7 @@ function savio_php_require_mutation_auth(string $rootDir, array $cfg, bool $admi
     $role = (string)($payload['role'] ?? '');
     $roles = $allowedRoles ?? ($adminOnly ? ['admin'] : ['admin', 'technician', 'receptionist']);
     if (!in_array($role, $roles, true)) {
-        savio_log($rootDir, 'security', 'SECURITY', 'PHP_RBAC_DENIED', "Rôle '{$role}' refusé sur action PHP", [
+        savapp_log($rootDir, 'security', 'SECURITY', 'PHP_RBAC_DENIED', "Rôle '{$role}' refusé sur action PHP", [
             'actorId' => (string)($payload['sub'] ?? ''),
             'actorRole' => $role,
         ]);
@@ -115,19 +115,19 @@ function savio_php_require_mutation_auth(string $rootDir, array $cfg, bool $admi
     return $payload;
 }
 
-function savio_php_get_session(string $rootDir): ?array {
+function savapp_php_get_session(string $rootDir): ?array {
     $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
     if (str_starts_with($authHeader, 'Bearer ')) {
         $token = trim(substr($authHeader, 7));
-        if ($token !== '') return savio_verify_bearer_token($rootDir, $token);
+        if ($token !== '') return savapp_verify_bearer_token($rootDir, $token);
     }
-    $cookieToken = trim((string)($_COOKIE['savio_access'] ?? ''));
-    return $cookieToken !== '' ? savio_verify_bearer_token($rootDir, $cookieToken) : null;
+    $cookieToken = trim((string)($_COOKIE['savapp_access'] ?? ''));
+    return $cookieToken !== '' ? savapp_verify_bearer_token($rootDir, $cookieToken) : null;
 }
 
-function savio_php_require_csrf(string $rootDir, ?array $session = null): void {
+function savapp_php_require_csrf(string $rootDir, ?array $session = null): void {
     $csrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
-    if ($csrf === '' || !savio_verify_csrf_token_php($rootDir, $csrf, $session)) {
+    if ($csrf === '' || !savapp_verify_csrf_token_php($rootDir, $csrf, $session)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'code' => 'CSRF_INVALID', 'message' => 'Jeton CSRF invalide ou expiré.']);
         exit;
@@ -142,18 +142,18 @@ if (!is_array($body)) $body = [];
 
 try {
     if ($route !== '') {
-        $session = savio_php_get_session($rootDir);
+        $session = savapp_php_get_session($rootDir);
         switch ($route) {
             case 'auth/csrf':
                 $subj = ($session && !empty($session['sub'])) ? ('usr:' . $session['sub']) : 'same-origin';
-                echo json_encode(['success' => true, 'csrfToken' => savio_issue_csrf_token($rootDir, $subj)]);
+                echo json_encode(['success' => true, 'csrfToken' => savapp_issue_csrf_token($rootDir, $subj)]);
                 exit;
 
             case 'auth/session':
                 $authRequired = false;
                 if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                     try {
-                        $pdo = savio_get_pdo($cfg);
+                        $pdo = savapp_get_pdo($cfg);
                         $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
                         $authRequired = $cnt > 0;
                     } catch (Throwable $ignored) {
@@ -164,7 +164,7 @@ try {
                     'authenticated' => is_array($session),
                     'authRequired' => $authRequired,
                     'user' => $session,
-                    'csrfToken' => savio_issue_csrf_token($rootDir, $subj),
+                    'csrfToken' => savapp_issue_csrf_token($rootDir, $subj),
                 ]);
                 exit;
 
@@ -190,7 +190,7 @@ try {
                     exit;
                 }
                 try {
-                    $pdo = savio_get_pdo($cfg);
+                    $pdo = savapp_get_pdo($cfg);
                     $uCount = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
                     $ver = (string)($pdo->query('SELECT VERSION() as v')->fetch()['v'] ?? 'MySQL');
                     echo json_encode([
@@ -211,8 +211,8 @@ try {
                 exit;
 
             case 'database/pull':
-                $actor = savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
-                $pdo = savio_get_pdo($cfg);
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+                $pdo = savapp_get_pdo($cfg);
                 $isAdminActor = ($actor['role'] ?? '') === 'admin';
                 $actorId = (string)($actor['sub'] ?? '');
                 $mode = (string)($_GET['mode'] ?? 'full');
@@ -242,18 +242,18 @@ try {
                 if ($shouldLoad('clients')) {
                     $clientLimit = $mode === 'light' ? 50 : 500;
                     foreach ($pdo->query("SELECT `id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at` FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC LIMIT {$clientLimit}")->fetchAll() as $c) {
-                        $clients[] = savio_redact_client_for_actor($actor, [
+                        $clients[] = savapp_redact_client_for_actor($actor, [
                             'id' => $c['id_client'],
                             'civility' => $c['civility'] ?? 'M.',
-                            'firstName' => savio_decrypt_db_field($rootDir, (string)($c['firstname'] ?? '')),
-                            'lastName' => savio_decrypt_db_field($rootDir, (string)($c['lastname'] ?? '')),
-                            'company' => isset($c['company']) && $c['company'] !== null && $c['company'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['company']) : null,
-                            'email' => savio_decrypt_db_field($rootDir, (string)($c['email'] ?? '')),
-                            'phone' => savio_decrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
-                            'address' => savio_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
-                            'postalCode' => isset($c['postal_code']) && $c['postal_code'] !== null && $c['postal_code'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['postal_code']) : null,
-                            'city' => isset($c['city']) && $c['city'] !== null && $c['city'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['city']) : null,
-                            'siret' => isset($c['siret']) && $c['siret'] !== null && $c['siret'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['siret']) : null,
+                            'firstName' => savapp_decrypt_db_field($rootDir, (string)($c['firstname'] ?? '')),
+                            'lastName' => savapp_decrypt_db_field($rootDir, (string)($c['lastname'] ?? '')),
+                            'company' => isset($c['company']) && $c['company'] !== null && $c['company'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['company']) : null,
+                            'email' => savapp_decrypt_db_field($rootDir, (string)($c['email'] ?? '')),
+                            'phone' => savapp_decrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
+                            'address' => savapp_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
+                            'postalCode' => isset($c['postal_code']) && $c['postal_code'] !== null && $c['postal_code'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['postal_code']) : null,
+                            'city' => isset($c['city']) && $c['city'] !== null && $c['city'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['city']) : null,
+                            'siret' => isset($c['siret']) && $c['siret'] !== null && $c['siret'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['siret']) : null,
                             'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
                             'anonymized' => (bool)($c['is_anonymized'] ?? false),
                             'archived' => (bool)($c['archived'] ?? false),
@@ -273,7 +273,7 @@ try {
                     $tStmt->execute(($actor['role'] ?? '') === 'technician' ? [$actorId] : []);
                     foreach ($tStmt->fetchAll() as $t) {
                         $accessibleTicketIds[(string)$t['id_ticket']] = true;
-                        $tickets[] = savio_redact_ticket_for_actor($actor, [
+                        $tickets[] = savapp_redact_ticket_for_actor($actor, [
                             'id' => $t['id_ticket'],
                             'code' => $t['code'],
                             'clientId' => $t['id_client'],
@@ -316,7 +316,7 @@ try {
                     $inventory = $pdo->query("SELECT `id_item` as `id`, `sku`, `name`, `category`, `sub_category` as `subCategory`, `brand`, `model`, `stock_type` as `stockType`, `quantity`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ht` as `sellPriceHT`, `tva_rate` as `tvaRate`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory` ORDER BY `name` ASC LIMIT {$invCountLimit}")->fetchAll();
                 }
 
-                $modules = $shouldLoad('modules') ? savio_redact_modules_list(savio_read_modules_from_disk($modulesDir), $isAdminActor) : [];
+                $modules = $shouldLoad('modules') ? savapp_redact_modules_list(savapp_read_modules_from_disk($modulesDir), $isAdminActor) : [];
                 $shopInfo = null;
                 if ($shouldLoad('shopInfo')) {
                     $cfgRows = $pdo->query("SELECT `name`, `value` FROM `{$DB_PREFIX}configuration` WHERE `name` = 'SAV_SHOP_INFO_JSON'")->fetchAll();
@@ -329,7 +329,7 @@ try {
                 echo json_encode([
                     'success' => true,
                     'mode' => $mode,
-                    'data' => savio_redact_full_state_for_actor($actor, [
+                    'data' => savapp_redact_full_state_for_actor($actor, [
                         'users' => $users,
                         'clients' => $clients,
                         'tickets' => $tickets,
@@ -343,25 +343,25 @@ try {
 
             case 'modules':
                 $isAdminMods = $session && (($session['role'] ?? '') === 'admin');
-                echo json_encode(['success' => true, 'modules' => savio_redact_modules_list(savio_read_modules_from_disk($modulesDir), $isAdminMods)]);
+                echo json_encode(['success' => true, 'modules' => savapp_redact_modules_list(savapp_read_modules_from_disk($modulesDir), $isAdminMods)]);
                 exit;
 
             case 'webhooks/payment':
-                savio_rate_limit_check($rootDir, 'php_webhook', 60, 60);
-                $whSecret = trim((string)getenv('SAVIO_WEBHOOK_SECRET'));
+                savapp_rate_limit_check($rootDir, 'php_webhook', 60, 60);
+                $whSecret = trim((string)getenv('savapp_WEBHOOK_SECRET'));
                 if ($whSecret === '') {
-                    $whSecret = savio_resolve_php_secret($rootDir);
+                    $whSecret = savapp_resolve_php_secret($rootDir);
                 }
-                $check = savio_verify_hmac_sha512_antireplay(
+                $check = savapp_verify_hmac_sha512_antireplay(
                     $rootDir,
                     $rawBody,
-                    (string)($_SERVER['HTTP_X_SAVIO_SIGNATURE'] ?? ''),
-                    (string)($_SERVER['HTTP_X_SAVIO_TIMESTAMP'] ?? ''),
-                    (string)($_SERVER['HTTP_X_SAVIO_NONCE'] ?? ''),
+                    (string)($_SERVER['HTTP_X_savapp_SIGNATURE'] ?? ''),
+                    (string)($_SERVER['HTTP_X_savapp_TIMESTAMP'] ?? ''),
+                    (string)($_SERVER['HTTP_X_savapp_NONCE'] ?? ''),
                     $whSecret
                 );
                 if (!$check['valid']) {
-                    savio_log($rootDir, 'security', 'SECURITY', 'PHP_WEBHOOK_BLOCKED', (string)($check['code'] ?? 'INVALID'));
+                    savapp_log($rootDir, 'security', 'SECURITY', 'PHP_WEBHOOK_BLOCKED', (string)($check['code'] ?? 'INVALID'));
                     http_response_code(($check['code'] ?? '') === 'REPLAY_ATTACK_DETECTED' ? 409 : 401);
                     echo json_encode(['success' => false, 'code' => $check['code'], 'message' => $check['message']]);
                     exit;
@@ -370,7 +370,7 @@ try {
                 exit;
 
             case 'system/architecture':
-                savio_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
                 header('Cache-Control: no-store');
                 echo json_encode([
                     'architecture' => 'prestashop-php-compiled',
@@ -397,8 +397,8 @@ try {
                 echo json_encode(['success' => false, 'error' => 'Méthode POST requise.']);
                 exit;
             }
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
             header('Cache-Control: no-store');
             echo json_encode([
                 'success' => true,
@@ -408,17 +408,17 @@ try {
                     'unpackProject' => ['path' => '/var/unpack/project', 'exists' => is_dir($unpackProjectDir), 'writable' => is_writable($unpackProjectDir) || is_writable($rootDir)],
                     'cache' => ['path' => '/var/cache', 'exists' => is_dir($rootDir . '/var/cache'), 'writable' => is_writable($rootDir . '/var/cache') || is_writable($rootDir)],
                     'logs' => ['path' => '/var/logs', 'exists' => is_dir($rootDir . '/var/logs'), 'writable' => is_writable($rootDir . '/var/logs') || is_writable($rootDir)],
-                    'modules' => ['path' => '/modules', 'exists' => is_dir($modulesDir), 'count' => count(savio_read_modules_from_disk($modulesDir))],
+                    'modules' => ['path' => '/modules', 'exists' => is_dir($modulesDir), 'count' => count(savapp_read_modules_from_disk($modulesDir))],
                     'api' => ['path' => '/api/index.php', 'exists' => file_exists($rootDir . '/api/index.php')],
                 ],
             ]);
             break;
 
         case 'cache_clear':
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
-            $cleared = savio_cache_clear($rootDir);
-            savio_log($rootDir, 'app', 'INFO', 'PHP_CACHE_CLEARED', "Cache /var/cache/ vidé via PHP ({$cleared} fichiers)");
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
+            $cleared = savapp_cache_clear($rootDir);
+            savapp_log($rootDir, 'app', 'INFO', 'PHP_CACHE_CLEARED', "Cache /var/cache/ vidé via PHP ({$cleared} fichiers)");
             echo json_encode(['success' => true, 'clearedFiles' => $cleared, 'message' => "Cache PHP vidé ({$cleared} fichiers)."]);
             break;
 
@@ -428,10 +428,10 @@ try {
                 echo json_encode(['success' => false, 'error' => 'Méthode POST requise.']);
                 exit;
             }
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
             $start = microtime(true);
-            $pdo = savio_get_pdo($cfg);
+            $pdo = savapp_get_pdo($cfg);
             $info = $pdo->query('SELECT VERSION() as v, DATABASE() as db, NOW() as server_now')->fetch();
             $latency = round((microtime(true) - $start) * 1000, 2);
             $tblStmt = $pdo->prepare('SELECT count(*) as cnt FROM information_schema.tables WHERE table_schema = ?');
@@ -454,9 +454,9 @@ try {
                 echo json_encode(['success' => false, 'error' => 'Installation verrouillée (/install/install.lock).']);
                 exit;
             }
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
-            $pdo = savio_get_pdo($cfg);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
+            $pdo = savapp_get_pdo($cfg);
             $schemaFile = $installDir . '/sql/schema.sql';
             if (!file_exists($schemaFile)) {
                 throw new RuntimeException('Fichier /install/sql/schema.sql introuvable.');
@@ -470,7 +470,7 @@ try {
                     $executed++;
                 }
             }
-            savio_cache_clear($rootDir);
+            savapp_cache_clear($rootDir);
             echo json_encode([
                 'success' => true,
                 'message' => "Schéma complet ({$executed} instructions SQL) initialisé avec préfixe '{$DB_PREFIX}'.",
@@ -478,20 +478,20 @@ try {
             break;
 
         case 'modules_list':
-            $mlSession = savio_php_get_session($rootDir);
+            $mlSession = savapp_php_get_session($rootDir);
             $isAdminMl = $mlSession && (($mlSession['role'] ?? '') === 'admin');
-            $cachedModules = savio_cache_get($rootDir, 'modules', 'all_php');
+            $cachedModules = savapp_cache_get($rootDir, 'modules', 'all_php');
             if ($cachedModules !== null) {
-                header('X-SAVIO-Cache: HIT');
-                echo json_encode(['success' => true, 'modules' => savio_redact_modules_list($cachedModules, $isAdminMl), 'cached' => true]);
+                header('X-savapp-Cache: HIT');
+                echo json_encode(['success' => true, 'modules' => savapp_redact_modules_list($cachedModules, $isAdminMl), 'cached' => true]);
                 break;
             }
-            $diskModules = savio_read_modules_from_disk($modulesDir);
+            $diskModules = savapp_read_modules_from_disk($modulesDir);
             $byId = [];
             foreach ($diskModules as $m) $byId[$m['id']] = $m;
             if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                 try {
-                    $pdo = savio_get_pdo($cfg);
+                    $pdo = savapp_get_pdo($cfg);
                     $rows = $pdo->query("SELECT payload_json FROM `{$DB_PREFIX}modules`")->fetchAll();
                     foreach ($rows as $r) {
                         $dec = json_decode((string)$r['payload_json'], true);
@@ -503,30 +503,30 @@ try {
                 }
             }
             $list = array_values($byId);
-            savio_cache_set($rootDir, 'modules', 'all_php', $list, 120);
-            echo json_encode(['success' => true, 'modules' => savio_redact_modules_list($list, $isAdminMl)]);
+            savapp_cache_set($rootDir, 'modules', 'all_php', $list, 120);
+            echo json_encode(['success' => true, 'modules' => savapp_redact_modules_list($list, $isAdminMl)]);
             break;
 
         case 'module_install_zip':
-            savio_rate_limit_check($rootDir, 'php_zip_upload', 15, 300);
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
-            $zipInput = savio_obtain_uploaded_zip($body, 10 * 1024 * 1024);
+            savapp_rate_limit_check($rootDir, 'php_zip_upload', 15, 300);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
+            $zipInput = savapp_obtain_uploaded_zip($body, 10 * 1024 * 1024);
             $zipPath = $zipInput['path'];
             $jobId = 'mod_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3));
             $stagingDir = $unpackModulesDir . DIRECTORY_SEPARATOR . $jobId;
             try {
-                $extracted = savio_extract_to_unpack($zipPath, $stagingDir, 300, 20 * 1024 * 1024, true);
+                $extracted = savapp_extract_to_unpack($zipPath, $stagingDir, 300, 20 * 1024 * 1024, true);
                 $rootPrefix = '';
                 $manifestPath = null;
                 if (in_array('manifest.json', $extracted, true)) {
-                    $manifestPath = savio_safe_resolve($stagingDir, 'manifest.json');
+                    $manifestPath = savapp_safe_resolve($stagingDir, 'manifest.json');
                 } else {
                     foreach ($extracted as $rel) {
                         $parts = explode('/', $rel);
                         if (count($parts) === 2 && ($parts[1] === 'manifest.json' || $parts[1] === 'config.json')) {
                             $rootPrefix = $parts[0] . '/';
-                            $manifestPath = savio_safe_resolve($stagingDir, $rel);
+                            $manifestPath = savapp_safe_resolve($stagingDir, $rel);
                             break;
                         }
                     }
@@ -544,15 +544,15 @@ try {
                     throw new RuntimeException('Nom technique de module invalide.');
                 }
 
-                $targetDir = savio_safe_resolve($modulesDir, $techName);
+                $targetDir = savapp_safe_resolve($modulesDir, $techName);
                 if (!is_dir($targetDir)) mkdir($targetDir, 0775, true);
 
                 $finalFiles = [];
                 foreach ($extracted as $rel) {
                     $inner = ($rootPrefix !== '' && str_starts_with($rel, $rootPrefix)) ? substr($rel, strlen($rootPrefix)) : $rel;
-                    if ($inner === '' || !savio_is_allowed_module_extension($inner)) continue;
-                    $src = savio_safe_resolve($stagingDir, $rel);
-                    $dst = savio_safe_resolve($targetDir, $inner);
+                    if ($inner === '' || !savapp_is_allowed_module_extension($inner)) continue;
+                    $src = savapp_safe_resolve($stagingDir, $rel);
+                    $dst = savapp_safe_resolve($targetDir, $inner);
                     if (!is_dir(dirname($dst))) mkdir(dirname($dst), 0775, true);
                     copy($src, $dst);
                     $finalFiles[] = $inner;
@@ -566,19 +566,19 @@ try {
                     'installedAt' => date('c'),
                     'installPath' => "/modules/{$techName}",
                 ]);
-                file_put_contents(savio_safe_resolve($targetDir, 'manifest.json'), json_encode($moduleObj, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+                file_put_contents(savapp_safe_resolve($targetDir, 'manifest.json'), json_encode($moduleObj, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
                 if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                     try {
-                        $pdo = savio_get_pdo($cfg);
+                        $pdo = savapp_get_pdo($cfg);
                         $stmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}modules` (`id_module`, `payload_json`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `payload_json` = VALUES(`payload_json`)");
                         $stmt->execute([$moduleObj['id'], json_encode($moduleObj)]);
                     } catch (Throwable $ignored) {
                     }
                 }
 
-                savio_cache_clear($rootDir);
-                savio_log($rootDir, 'app', 'INFO', 'PHP_MODULE_INSTALLED', "Module {$techName} installé via PHP");
+                savapp_cache_clear($rootDir);
+                savapp_log($rootDir, 'app', 'INFO', 'PHP_MODULE_INSTALLED', "Module {$techName} installé via PHP");
                 echo json_encode([
                     'success' => true,
                     'module' => $moduleObj,
@@ -586,20 +586,20 @@ try {
                     'extractedFiles' => $finalFiles,
                 ]);
             } finally {
-                savio_rrmdir($stagingDir);
+                savapp_rrmdir($stagingDir);
                 if ($zipInput['isTemp']) @unlink($zipPath);
             }
             break;
 
         case 'module_uninstall':
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, true);
-            savio_php_require_csrf($rootDir, $actor);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+            savapp_php_require_csrf($rootDir, $actor);
             $techName = trim((string)($body['technicalName'] ?? $_GET['technicalName'] ?? ''));
             $moduleId = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
             if ($techName === '' || !preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $techName)) {
                 throw new RuntimeException('Nom technique de module invalide.');
             }
-            $targetDir = savio_safe_resolve($modulesDir, $techName);
+            $targetDir = savapp_safe_resolve($modulesDir, $techName);
             $manifestFile = $targetDir . DIRECTORY_SEPARATOR . 'manifest.json';
             if (file_exists($manifestFile)) {
                 $m = json_decode((string)file_get_contents($manifestFile), true);
@@ -610,21 +610,21 @@ try {
                 }
                 if ($moduleId === '' && !empty($m['id'])) $moduleId = (string)$m['id'];
             }
-            savio_rrmdir($targetDir);
+            savapp_rrmdir($targetDir);
             if ($moduleId !== '' && $DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                 try {
-                    $pdo = savio_get_pdo($cfg);
+                    $pdo = savapp_get_pdo($cfg);
                     $stmt = $pdo->prepare("DELETE FROM `{$DB_PREFIX}modules` WHERE `id_module` = ?");
                     $stmt->execute([$moduleId]);
                 } catch (Throwable $ignored) {
                 }
             }
-            savio_cache_clear($rootDir);
+            savapp_cache_clear($rootDir);
             echo json_encode(['success' => true, 'message' => "Module {$techName} désinstallé."]);
             break;
 
         case 'project_install_zip':
-            savio_log($rootDir, 'security', 'SECURITY', 'PHP_PROJECT_ZIP_REMOVED', 'Tentative d’appel à project_install_zip (action retirée pour prévention RCE).');
+            savapp_log($rootDir, 'security', 'SECURITY', 'PHP_PROJECT_ZIP_REMOVED', 'Tentative d’appel à project_install_zip (action retirée pour prévention RCE).');
             http_response_code(410);
             echo json_encode([
                 'success' => false,
@@ -634,8 +634,8 @@ try {
             exit;
 
         case 'clients':
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
-            $pdo = savio_get_pdo($cfg);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+            $pdo = savapp_get_pdo($cfg);
             if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 $page = max(1, (int)($_GET['page'] ?? 1));
                 $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
@@ -646,18 +646,18 @@ try {
                 $stmt->bindValue(2, $offset, PDO::PARAM_INT);
                 $stmt->execute();
                 $items = array_map(static function ($c) use ($rootDir, $actor) {
-                    return savio_redact_client_for_actor($actor, [
+                    return savapp_redact_client_for_actor($actor, [
                         'id' => $c['id_client'],
                         'civility' => $c['civility'] ?? 'M.',
-                        'firstName' => savio_decrypt_db_field($rootDir, (string)($c['firstname'] ?? '')),
-                        'lastName' => savio_decrypt_db_field($rootDir, (string)($c['lastname'] ?? '')),
-                        'company' => isset($c['company']) && $c['company'] !== null && $c['company'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['company']) : null,
-                        'email' => savio_decrypt_db_field($rootDir, (string)($c['email'] ?? '')),
-                        'phone' => savio_decrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
-                        'address' => savio_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
-                        'postalCode' => isset($c['postal_code']) && $c['postal_code'] !== null && $c['postal_code'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['postal_code']) : null,
-                        'city' => isset($c['city']) && $c['city'] !== null && $c['city'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['city']) : null,
-                        'siret' => isset($c['siret']) && $c['siret'] !== null && $c['siret'] !== '' ? savio_decrypt_db_field($rootDir, (string)$c['siret']) : null,
+                        'firstName' => savapp_decrypt_db_field($rootDir, (string)($c['firstname'] ?? '')),
+                        'lastName' => savapp_decrypt_db_field($rootDir, (string)($c['lastname'] ?? '')),
+                        'company' => isset($c['company']) && $c['company'] !== null && $c['company'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['company']) : null,
+                        'email' => savapp_decrypt_db_field($rootDir, (string)($c['email'] ?? '')),
+                        'phone' => savapp_decrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
+                        'address' => savapp_decrypt_db_field($rootDir, (string)($c['address'] ?? '')),
+                        'postalCode' => isset($c['postal_code']) && $c['postal_code'] !== null && $c['postal_code'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['postal_code']) : null,
+                        'city' => isset($c['city']) && $c['city'] !== null && $c['city'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['city']) : null,
+                        'siret' => isset($c['siret']) && $c['siret'] !== null && $c['siret'] !== '' ? savapp_decrypt_db_field($rootDir, (string)$c['siret']) : null,
                         'loyaltyPoints' => (int)($c['loyalty_points'] ?? 0),
                         'anonymized' => (bool)($c['is_anonymized'] ?? false),
                         'archived' => (bool)($c['archived'] ?? false),
@@ -667,24 +667,24 @@ try {
                 header('Cache-Control: no-store');
                 echo json_encode(['success' => true, 'data' => $items, 'total' => $total, 'page' => $page, 'limit' => $limit]);
             } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
-                savio_php_require_csrf($rootDir, $actor);
+                savapp_php_require_csrf($rootDir, $actor);
                 try {
-                    $c = savio_sanitize_client_dto(is_array($body['client'] ?? null) ? $body['client'] : $body);
+                    $c = savapp_sanitize_client_dto(is_array($body['client'] ?? null) ? $body['client'] : $body);
                 } catch (InvalidArgumentException $ve) {
-                    savio_log($rootDir, 'security', 'WARN', 'PHP_CLIENT_DTO_INVALID', $ve->getMessage());
+                    savapp_log($rootDir, 'security', 'WARN', 'PHP_CLIENT_DTO_INVALID', $ve->getMessage());
                     http_response_code(400);
                     echo json_encode(['success' => false, 'code' => 'INVALID_INPUT', 'error' => 'Données client invalides.']);
                     exit;
                 }
-                $encFirstName = savio_encrypt_db_field($rootDir, (string)$c['firstName']);
-                $encLastName = savio_encrypt_db_field($rootDir, (string)$c['lastName']);
-                $encCompany = ($c['company'] !== null && $c['company'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['company']) : null;
-                $encEmail = savio_encrypt_db_field($rootDir, (string)$c['email']);
-                $encPhone = savio_encrypt_db_field($rootDir, (string)$c['phone']);
-                $encAddr = savio_encrypt_db_field($rootDir, (string)$c['address']);
-                $encPostalCode = ($c['postalCode'] !== null && $c['postalCode'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['postalCode']) : null;
-                $encCity = ($c['city'] !== null && $c['city'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['city']) : null;
-                $encSiret = ($c['siret'] !== null && $c['siret'] !== '') ? savio_encrypt_db_field($rootDir, (string)$c['siret']) : null;
+                $encFirstName = savapp_encrypt_db_field($rootDir, (string)$c['firstName']);
+                $encLastName = savapp_encrypt_db_field($rootDir, (string)$c['lastName']);
+                $encCompany = ($c['company'] !== null && $c['company'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['company']) : null;
+                $encEmail = savapp_encrypt_db_field($rootDir, (string)$c['email']);
+                $encPhone = savapp_encrypt_db_field($rootDir, (string)$c['phone']);
+                $encAddr = savapp_encrypt_db_field($rootDir, (string)$c['address']);
+                $encPostalCode = ($c['postalCode'] !== null && $c['postalCode'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['postalCode']) : null;
+                $encCity = ($c['city'] !== null && $c['city'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['city']) : null;
+                $encSiret = ($c['siret'] !== null && $c['siret'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['siret']) : null;
                 $stmt = $pdo->prepare("
                     INSERT INTO `{$DB_PREFIX}clients`
                     (`id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `rgpd_consent_date`, `is_anonymized`, `created_at`)
@@ -711,7 +711,7 @@ try {
                     $c['anonymized'],
                     date('c'),
                 ]);
-                savio_cache_clear($rootDir);
+                savapp_cache_clear($rootDir);
                 echo json_encode(['success' => true, 'clientId' => $c['id'], 'message' => 'Client synchronisé sur MySQL']);
             } else {
                 http_response_code(405);
@@ -720,8 +720,8 @@ try {
             break;
 
         case 'tickets':
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
-            $pdo = savio_get_pdo($cfg);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+            $pdo = savapp_get_pdo($cfg);
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
@@ -737,7 +737,7 @@ try {
             $stmt->bindValue($idx++, $limit, PDO::PARAM_INT);
             $stmt->bindValue($idx, $offset, PDO::PARAM_INT);
             $stmt->execute();
-            $items = array_map(static fn($t) => savio_redact_ticket_for_actor($actor, [
+            $items = array_map(static fn($t) => savapp_redact_ticket_for_actor($actor, [
                 'id' => $t['id_ticket'],
                 'code' => $t['code'],
                 'clientId' => $t['id_client'],
@@ -762,8 +762,8 @@ try {
             break;
 
         case 'invoices':
-            $actor = savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist']);
-            $pdo = savio_get_pdo($cfg);
+            $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist']);
+            $pdo = savapp_get_pdo($cfg);
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
@@ -793,8 +793,8 @@ try {
             break;
 
         case 'inventory':
-            savio_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
-            $pdo = savio_get_pdo($cfg);
+            savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+            $pdo = savapp_get_pdo($cfg);
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
@@ -812,7 +812,7 @@ try {
             break;
     }
 } catch (Throwable $e) {
-    savio_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION', $e->getMessage());
+    savapp_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION', $e->getMessage());
     http_response_code(500);
-    echo json_encode(['success' => false, 'code' => 'INTERNAL_ERROR', 'error' => savio_public_error($e, 'INTERNAL_ERROR : Erreur interne API.')]);
+    echo json_encode(['success' => false, 'code' => 'INTERNAL_ERROR', 'error' => savapp_public_error($e, 'INTERNAL_ERROR : Erreur interne API.')]);
 }

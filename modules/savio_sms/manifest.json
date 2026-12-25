@@ -1,6 +1,6 @@
 {
   "id": "mod_sms",
-  "technicalName": "savio_sms",
+  "technicalName": "savapp_sms",
   "name": "Passerelle SMS Notification Client",
   "version": "1.5.3",
   "description": "Envoi automatique d'un SMS de notification lors des changements d'état (Diagnostic prêt, En attente accord, Matériel prêt).",

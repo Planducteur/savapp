@@ -1,5 +1,5 @@
 # ============================================================================
-# SAV.IO — Liste blanche de déploiement sécurisé (FTP / rsync / ZIP / VPS)
+# sav.app — Liste blanche de déploiement sécurisé (FTP / rsync / ZIP / VPS)
 # ============================================================================
 # Règle d'or : ne publier QUE les éléments explicitement autorisés ci-dessous.
 # Les secrets (.env, trousseau, clés privées) doivent être injectés côté serveur
@@ -8,7 +8,7 @@
 [ALLOW — À déployer]
 dist/
 api/index.php
-classes/SavioCore.php
+classes/savappCore.php
 public/assets/
 .htaccess
 index.php

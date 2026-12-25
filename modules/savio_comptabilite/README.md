@@ -1,4 +1,4 @@
-# Module SAV.IO : Comptabilité & Dossier Expert-Comptable (`savio_comptabilite`)
+# Module sav.app : Comptabilité & Dossier Expert-Comptable (`savapp_comptabilite`)
 
 Module optionnel installable et activable depuis **Modules & Hooks**.
 

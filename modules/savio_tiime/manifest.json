@@ -1,10 +1,10 @@
 {
   "id": "mod_tiime",
-  "technicalName": "savio_tiime",
+  "technicalName": "savapp_tiime",
   "name": "Connecteur Tiime (Synchro Factures)",
   "version": "2.5.0",
   "description": "Module optionnel de synchronisation différée ou automatique de vos factures normalisées (FAC-...) vers l'API Tiime.",
-  "author": "SAV.IO Core Team",
+  "author": "sav.app Core Team",
   "category": "accounting",
   "enabled": false,
   "isCore": false,

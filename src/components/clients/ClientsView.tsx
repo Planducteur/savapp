@@ -723,7 +723,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `clients_savio_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `clients_savapp_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -2886,7 +2886,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     CARTE FIDÉLITÉ ATELIER
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold text-rose-200">
-                    <span className="truncate max-w-[120px]">{shopInfo.name || 'SAV.IO'}</span>
+                    <span className="truncate max-w-[120px]">{shopInfo.name || 'sav.app'}</span>
                     <Gift className="w-4 h-4 text-rose-300 shrink-0" />
                   </div>
                 </div>

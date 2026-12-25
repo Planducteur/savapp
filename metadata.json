@@ -1,5 +1,5 @@
 {
-  "name": "SAV.IO - Repair & After-Sales Service Platform",
+  "name": "sav.app - Repair & After-Sales Service Platform",
   "description": "Enterprise-grade, modular SAV & repair shop management system with dual inventory, ESC/POS thermal printing, and French Tiime accounting compliance.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

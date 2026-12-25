@@ -2559,7 +2559,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             </div>
 
             <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-3">
-              <div className="font-bold text-sm uppercase">{shopInfo.name || 'SAV.IO BOUTIQUE'}</div>
+              <div className="font-bold text-sm uppercase">{shopInfo.name || 'sav.app BOUTIQUE'}</div>
               {(receiptSale.printCount || 0) >= 1 ? (
                 <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
                   <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>

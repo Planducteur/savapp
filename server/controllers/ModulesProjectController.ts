@@ -122,7 +122,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
     const cached = cacheManager.get<any[]>('modules', 'all_modules');
     if (cached) {
       res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
@@ -181,7 +181,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
       const list = Array.from(byId.values());
       const env = cacheManager.set('modules', 'all_modules', list, 120);
       res.setHeader('ETag', env.etag);
-      res.setHeader('X-SAVIO-Cache', 'MISS');
+      res.setHeader('X-savapp-Cache', 'MISS');
       res.json({ success: true, modules: list });
     } catch (err: any) {
       res.status(500).json({ success: false, message: publicErrorMessage(err, 'Impossible de lister les modules.') });
@@ -195,7 +195,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
     (_req: Request, res: Response) => {
     try {
       const zip = new AdmZip();
-      const techName = 'savio_loyalty_booster';
+      const techName = 'savapp_loyalty_booster';
       const manifest = {
         id: 'mod_loyalty_booster',
         technicalName: techName,
@@ -203,7 +203,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         version: '1.0.0',
         description:
           'Module exemple style PrestaShop : attribue des points fidélité lors des clôtures SAV et journalise les événements via Hooks.',
-        author: 'SAV.IO Extensions Lab',
+        author: 'sav.app Extensions Lab',
         category: 'notification',
         enabled: true,
         hooks: ['actionTicketCreated', 'actionTicketStatusChanged', 'actionInvoiceIssued', 'actionPosSaleCompleted'],
@@ -221,8 +221,8 @@ export function registerModulesAndProjectRoutes(app: Express) {
           message: "Points fidélité calculés automatiquement suite à l'émission de la facture.",
         },
       };
-      const jsCode = `/**\n * Module PrestaShop-style : Fidélité Client & Relance Garantie (${techName})\n * @license Apache-2.0\n */\n\nexport class SavioLoyaltyBoosterModule {\n  constructor() {\n    this.name = '${techName}';\n    this.tab = 'notification';\n    this.version = '1.0.0';\n  }\n\n  install(registerHook) {\n    return (\n      registerHook('actionTicketCreated') &&\n      registerHook('actionTicketStatusChanged') &&\n      registerHook('actionInvoiceIssued') &&\n      registerHook('actionPosSaleCompleted')\n    );\n  }\n\n  uninstall() {\n    return true;\n  }\n\n  hookActionTicketCreated({ ticket }) {\n    return { ticketCode: ticket?.code || null, loyaltyReady: true };\n  }\n\n  hookActionInvoiceIssued({ invoice, config }) {\n    const rate = Number(config?.pointsPerEuro ?? 1);\n    const points = Math.floor(Number(invoice?.totalTTC ?? 0) * rate);\n    return { invoiceNumber: invoice?.invoiceNumber, pointsAwarded: points };\n  }\n}\n\nexport default SavioLoyaltyBoosterModule;\n`;
-      const readme = `# Module SAV.IO : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de SAV.IO (architecture type PrestaShop).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/${techName}.js\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
+      const jsCode = `/**\n * Module PrestaShop-style : Fidélité Client & Relance Garantie (${techName})\n * @license Apache-2.0\n */\n\nexport class savappLoyaltyBoosterModule {\n  constructor() {\n    this.name = '${techName}';\n    this.tab = 'notification';\n    this.version = '1.0.0';\n  }\n\n  install(registerHook) {\n    return (\n      registerHook('actionTicketCreated') &&\n      registerHook('actionTicketStatusChanged') &&\n      registerHook('actionInvoiceIssued') &&\n      registerHook('actionPosSaleCompleted')\n    );\n  }\n\n  uninstall() {\n    return true;\n  }\n\n  hookActionTicketCreated({ ticket }) {\n    return { ticketCode: ticket?.code || null, loyaltyReady: true };\n  }\n\n  hookActionInvoiceIssued({ invoice, config }) {\n    const rate = Number(config?.pointsPerEuro ?? 1);\n    const points = Math.floor(Number(invoice?.totalTTC ?? 0) * rate);\n    return { invoiceNumber: invoice?.invoiceNumber, pointsAwarded: points };\n  }\n}\n\nexport default savappLoyaltyBoosterModule;\n`;
+      const readme = `# Module sav.app : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de sav.app (architecture type PrestaShop).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/${techName}.js\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
 
       zip.addFile(`${techName}/manifest.json`, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
       zip.addFile(`${techName}/${techName}.js`, Buffer.from(jsCode, 'utf8'));
@@ -616,7 +616,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
           zip.addFile(`${techName}/manifest.json`, Buffer.from(JSON.stringify({ ...mod, technicalName: techName }, null, 2), 'utf8'));
           zip.addFile(
             `${techName}/README.md`,
-            Buffer.from(`# ${mod.name}\n\nVersion: ${mod.version || '1.0.0'}\nAuteur: ${mod.author || 'SAV.IO'}\n`, 'utf8')
+            Buffer.from(`# ${mod.name}\n\nVersion: ${mod.version || '1.0.0'}\nAuteur: ${mod.author || 'sav.app'}\n`, 'utf8')
           );
         }
         const buf = zip.toBuffer();
@@ -729,10 +729,10 @@ export function registerModulesAndProjectRoutes(app: Express) {
   app.get('/api/v1/project/info', requireDbAuthIfUsersExist, requireRole(['admin']), (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const manifestPath = safeResolveUnder(INSTALL_DIR, 'savio-manifest.json');
+      const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
       const manifest = fs.existsSync(manifestPath)
         ? safeJsonParse(fs.readFileSync(manifestPath, 'utf8'), {})
-        : { name: 'SAV.IO Enterprise', version: '2.7.0', architecture: 'prestashop-modular' };
+        : { name: 'sav.app Enterprise', version: '2.7.0', architecture: 'prestashop-modular' };
       const fsModules = readFilesystemModules();
       res.json({
         success: true,
@@ -795,14 +795,14 @@ export function registerModulesAndProjectRoutes(app: Express) {
         }
       }
 
-      const manifestPath = safeResolveUnder(INSTALL_DIR, 'savio-manifest.json');
+      const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
       const baseManifest = fs.existsSync(manifestPath)
         ? safeJsonParse<any>(fs.readFileSync(manifestPath, 'utf8'), {})
         : {};
       const fsModules = readFilesystemModules();
 
       const projectMeta = {
-        name: baseManifest.name || 'SAV.IO Enterprise',
+        name: baseManifest.name || 'sav.app Enterprise',
         version: baseManifest.version || '2.7.0',
         architecture: 'prestashop-modular',
         buildTarget: target,
@@ -819,13 +819,13 @@ export function registerModulesAndProjectRoutes(app: Express) {
         })),
       };
 
-      const installGuide = `SAV.IO Enterprise — Build Compilé Prêt pour Hébergement Mutualisé (PHP / Apache)
+      const installGuide = `sav.app Enterprise — Build Compilé Prêt pour Hébergement Mutualisé (PHP / Apache)
 Version : ${projectMeta.version}
 Cible   : ${target === 'shared' ? 'Hébergement Mutualisé PHP 8+ (Build HTML/JS/CSS déjà compilé, zéro .tsx)' : 'Complet (Compilé + Sources TSX/TS)'}
 Exporté : ${projectMeta.exportedAt}
 
 1) DÉPLOIEMENT DIRECT SUR HÉBERGEUR MUTUALISÉ (OVH, HOSTINGER, O2SWITCH, IONOS, CPANEL) :
-   - Décompressez cette archive dans /www/ ou /public_html/ (ou un sous-dossier /savio/).
+   - Décompressez cette archive dans /www/ ou /public_html/ (ou un sous-dossier /savapp/).
    - Les fichiers frontend sont DÉJÀ COMPILÉS en HTML/JS/CSS dans /dist/, /assets/ et /index.html (aucun Node.js ni .tsx requis !).
    - Ouvrez https://votre-domaine.fr/ (index.php redirige automatiquement vers /install/index.php).
    - Renseignez votre base MySQL/MariaDB et votre compte administrateur :
@@ -836,15 +836,15 @@ Exporté : ${projectMeta.exportedAt}
    - .htaccess bloque l'accès direct à /config/, /var/, /classes/, /install/sql/ et active la compression Gzip.
 `;
 
-      zip.addFile('savio-project.json', Buffer.from(JSON.stringify(projectMeta, null, 2), 'utf8'));
+      zip.addFile('savapp-project.json', Buffer.from(JSON.stringify(projectMeta, null, 2), 'utf8'));
       zip.addFile('INSTALL.txt', Buffer.from(installGuide, 'utf8'));
 
       const zipBuf = zip.toBuffer();
       const safeVer = String(projectMeta.version).replace(/[^a-zA-Z0-9._-]/g, '');
       const filename =
         target === 'shared'
-          ? `savio-mutualise-compile-v${safeVer}.zip`
-          : `savio-prestashop-core-v${safeVer}.zip`;
+          ? `savapp-mutualise-compile-v${safeVer}.zip`
+          : `savapp-prestashop-core-v${safeVer}.zip`;
       logger.info('PROJECT_ZIP_EXPORTED', `Archive projet exportée (${filename}, mode=${target})`, {
         ip: extractClientIp(req),
       });
@@ -879,9 +879,9 @@ Exporté : ${projectMeta.exportedAt}
       const relPaths = fileEntries.map((e) => sanitizeZipRelPath(e.entryName));
 
       let wrapperPrefix = '';
-      if (!relPaths.includes('package.json') && !relPaths.includes('savio-project.json') && !relPaths.includes('index.php')) {
+      if (!relPaths.includes('package.json') && !relPaths.includes('savapp-project.json') && !relPaths.includes('index.php')) {
         const wrappedPkg = relPaths.find(
-          (p) => p.split('/').length === 2 && (p.endsWith('/package.json') || p.endsWith('/savio-project.json') || p.endsWith('/index.php'))
+          (p) => p.split('/').length === 2 && (p.endsWith('/package.json') || p.endsWith('/savapp-project.json') || p.endsWith('/index.php'))
         );
         if (wrappedPkg) wrapperPrefix = `${wrappedPkg.split('/')[0]}/`;
       }
@@ -894,8 +894,8 @@ Exporté : ${projectMeta.exportedAt}
         return entry ? safeJsonParse<any>(entry.getData().toString('utf8'), null) : null;
       };
 
-      const projectMeta = findJson('savio-project.json');
-      const installManifest = findJson('install/savio-manifest.json');
+      const projectMeta = findJson('savapp-project.json');
+      const installManifest = findJson('install/savapp-manifest.json');
       const pkgJson = findJson('package.json');
 
       const hasPackageJson = normalizedPaths.includes('package.json');
@@ -904,14 +904,14 @@ Exporté : ${projectMeta.exportedAt}
       const hasCompiledDist =
         normalizedPaths.includes('dist/index.html') ||
         normalizedPaths.some((p) => p.startsWith('assets/') && p.endsWith('.js'));
-      const hasInstallManifest = normalizedPaths.includes('install/savio-manifest.json') || Boolean(projectMeta);
-      const hasDataSnapshot = normalizedPaths.includes('savio-state.json') || normalizedPaths.includes('backup/savio-backup.json');
-      const hasPhpApi = normalizedPaths.includes('api/index.php') || normalizedPaths.includes('public/savio_api.php');
+      const hasInstallManifest = normalizedPaths.includes('install/savapp-manifest.json') || Boolean(projectMeta);
+      const hasDataSnapshot = normalizedPaths.includes('savapp-state.json') || normalizedPaths.includes('backup/savapp-backup.json');
+      const hasPhpApi = normalizedPaths.includes('api/index.php') || normalizedPaths.includes('public/savapp_api.php');
       const hasPhpInstaller = normalizedPaths.includes('install/index.php') || normalizedPaths.includes('index.php');
 
       if (!hasPackageJson && !hasCompiledDist && !hasInstallManifest && !hasPhpInstaller && !hasPhpApi && !normalizedPaths.some((p) => p.startsWith('modules/'))) {
         throw new Error(
-          'Archive non reconnue comme un package SAV.IO valide (dist/index.html, savio-project.json, install/index.php ou dossier modules/ requis).'
+          'Archive non reconnue comme un package sav.app valide (dist/index.html, savapp-project.json, install/index.php ou dossier modules/ requis).'
         );
       }
 
@@ -937,7 +937,7 @@ Exporté : ${projectMeta.exportedAt}
       res.json({
         success: true,
         inspection: {
-          name: projectMeta?.name || installManifest?.name || pkgJson?.name || 'Package SAV.IO',
+          name: projectMeta?.name || installManifest?.name || pkgJson?.name || 'Package sav.app',
           version: projectMeta?.version || installManifest?.version || pkgJson?.version || '2.7.0',
           architecture: projectMeta?.architecture || installManifest?.architecture || 'prestashop-modular',
           totalFiles: fileEntries.length,

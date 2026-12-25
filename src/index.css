@@ -62,7 +62,7 @@
   }
 }
 
-/* SAV.IO Design System Tokens & Components (ForgeUI-inspired motion & surface clarity) */
+/* sav.app Design System Tokens & Components (ForgeUI-inspired motion & surface clarity) */
 @layer components {
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 active:scale-[0.985] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.08)] transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0;

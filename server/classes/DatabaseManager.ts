@@ -757,9 +757,9 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `ALTER TABLE "${p}tickets" ENABLE ROW LEVEL SECURITY`,
       `ALTER TABLE "${p}auth_sessions" ENABLE ROW LEVEL SECURITY`,
       `ALTER TABLE "${p}api_keys" ENABLE ROW LEVEL SECURITY`,
-      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}tickets' AND policyname = 'savio_tickets_rls') THEN CREATE POLICY savio_tickets_rls ON "${p}tickets" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'receptionist', 'system') OR assigned_technician_id IS NULL OR assigned_technician_id = current_setting('app.current_user_id', true)); END IF; END $$;`,
-      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}auth_sessions' AND policyname = 'savio_sessions_rls') THEN CREATE POLICY savio_sessions_rls ON "${p}auth_sessions" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
-      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}api_keys' AND policyname = 'savio_apikeys_rls') THEN CREATE POLICY savio_apikeys_rls ON "${p}api_keys" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}tickets' AND policyname = 'savapp_tickets_rls') THEN CREATE POLICY savapp_tickets_rls ON "${p}tickets" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'receptionist', 'system') OR assigned_technician_id IS NULL OR assigned_technician_id = current_setting('app.current_user_id', true)); END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}auth_sessions' AND policyname = 'savapp_sessions_rls') THEN CREATE POLICY savapp_sessions_rls ON "${p}auth_sessions" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${p}api_keys' AND policyname = 'savapp_apikeys_rls') THEN CREATE POLICY savapp_apikeys_rls ON "${p}api_keys" USING (COALESCE(current_setting('app.current_user_role', true), '') IN ('', 'admin', 'system') OR id_user = current_setting('app.current_user_id', true)); END IF; END $$;`,
     ];
     for (const rlsSql of rlsBlocks) {
       try {
@@ -895,7 +895,7 @@ export async function backfillMissingTrackingTokens(db: DbAdapter, prefix: strin
   return updated;
 }
 
-const SAVIO_TABLE_SHORT_NAMES = [
+const savapp_TABLE_SHORT_NAMES = [
   'configuration',
   'users',
   'auth_sessions',
@@ -920,14 +920,14 @@ const SAVIO_TABLE_SHORT_NAMES = [
   'modules',
 ] as const;
 
-export async function dropAllSavioTables(db: DbAdapter, prefix: string): Promise<string[]> {
+export async function dropAllsavappTables(db: DbAdapter, prefix: string): Promise<string[]> {
   const p = validatePrefix(prefix);
   const dropped: string[] = [];
   if (db.engine === 'mysql') {
     await db.query('SET FOREIGN_KEY_CHECKS = 0');
   }
   try {
-    for (const shortName of [...SAVIO_TABLE_SHORT_NAMES].reverse()) {
+    for (const shortName of [...savapp_TABLE_SHORT_NAMES].reverse()) {
       const fullName = `${p}${shortName}`;
       const cascade = db.engine === 'postgresql' ? ' CASCADE' : '';
       await db.query(`DROP TABLE IF EXISTS ${qId(db.engine, fullName)}${cascade}`);
@@ -1145,9 +1145,17 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
   const clientsById: Map<string, any> = new Map(clients.map((c: any) => [c.id, c]));
   const tickets = ticketRows.map((t: any) => mapTicketRow(t, clientsById));
 
+  const invoicesByTicketId = new Map<string, any>();
+  const invoicesById = new Map<string, any>();
+  for (const inv of invoices) {
+    if (!inv) continue;
+    if (inv.id && !invoicesById.has(inv.id)) invoicesById.set(inv.id, inv);
+    if (inv.ticketId && !invoicesByTicketId.has(inv.ticketId)) invoicesByTicketId.set(inv.ticketId, inv);
+  }
   for (const ticket of tickets) {
     if (!ticket.invoiceId || !ticket.invoiceNumber) {
-      const matchedInv = invoices.find((inv: any) => inv && (inv.ticketId === ticket.id || inv.id === ticket.invoiceId));
+      const matchedInv =
+        invoicesByTicketId.get(ticket.id) || (ticket.invoiceId ? invoicesById.get(ticket.invoiceId) : undefined);
       if (matchedInv) {
         ticket.invoiceId = matchedInv.id;
         ticket.invoiceNumber = matchedInv.invoiceNumber;
@@ -1645,7 +1653,7 @@ export async function syncFullStateToDb(
     if (isAdmin) {
       if (state.shopInfo) {
         await upsertConfigEntry(db, p, 'SAV_SHOP_INFO_JSON', JSON.stringify(state.shopInfo));
-        await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'SAV.IO');
+        await upsertConfigEntry(db, p, 'SAV_SHOP_NAME', state.shopInfo.name || 'sav.app');
       }
       if (state.tiimeConfig) {
         const tiimePayload = {
@@ -2076,7 +2084,7 @@ async function resolveAuthenticatedActorFromDb(
     }
   }
 
-  // 2. Bearer JWT or HttpOnly Cookie (savio_access)
+  // 2. Bearer JWT or HttpOnly Cookie (savapp_access)
   const token = extractAccessTokenFromRequest(req);
   if (!token) return null;
   const session = await verifyAuthToken(token);
@@ -2325,7 +2333,7 @@ export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
     });
 
     const dbLines = [
-      '# Configuration Base de Données SAV.IO (gérée par l’assistant d’installation)',
+      '# Configuration Base de Données sav.app (gérée par l’assistant d’installation)',
       `DB_ENGINE=${formatEnvLineValue(cfg.engine)}`,
       `DB_HOST=${formatEnvLineValue(cfg.host)}`,
       `DB_PORT=${formatEnvLineValue(String(Number(cfg.port) || (cfg.engine === 'postgresql' ? 5432 : 3306)))}`,
@@ -2350,7 +2358,7 @@ export function persistDbConfigToEnvFile(cfg: ActiveDbConfig): void {
       fs.unlinkSync(legacySettings);
     }
   } catch (err) {
-    console.warn('[SAV.IO] Failed to write .env:', err);
+    console.warn('[sav.app] Failed to write .env:', err);
   }
 }
 
@@ -2366,7 +2374,7 @@ export function deleteEnvDbFile(): void {
     }
     removeInstallLock();
   } catch (err) {
-    console.warn('[SAV.IO] Failed to delete .env:', err);
+    console.warn('[sav.app] Failed to delete .env:', err);
   }
 }
 
@@ -2424,7 +2432,7 @@ export async function autoConnectFromEnv() {
       return;
     }
   } catch (err) {
-    console.warn('[SAV.IO] Failed to read .env:', err);
+    console.warn('[sav.app] Failed to read .env:', err);
     currentDbConfig = buildInitialEnvConfig();
     return;
   }
@@ -2454,7 +2462,7 @@ export async function autoConnectFromEnv() {
         );
       }
     } catch (err) {
-      console.warn('[SAV.IO] Auto-connect test via .env failed:', err);
+      console.warn('[sav.app] Auto-connect test via .env failed:', err);
     }
   }
 }
@@ -2571,7 +2579,7 @@ export async function reencryptAllDatabaseSecrets(
       }
     }
   } catch (err) {
-    console.warn('[SAV.IO] Re-encryption skipped for clients:', err);
+    console.warn('[sav.app] Re-encryption skipped for clients:', err);
   }
 
   // 2. Tickets: client_json snapshot (all SENSITIVE_CLIENT_JSON_KEYS)
@@ -2606,7 +2614,7 @@ export async function reencryptAllDatabaseSecrets(
       }
     }
   } catch (err) {
-    console.warn('[SAV.IO] Re-encryption skipped for tickets:', err);
+    console.warn('[sav.app] Re-encryption skipped for tickets:', err);
   }
 
   // 3. Users: 2FA secrets & backup codes
@@ -2650,7 +2658,7 @@ export async function reencryptAllDatabaseSecrets(
       }
     }
   } catch (err) {
-    console.warn('[SAV.IO] Re-encryption skipped for users:', err);
+    console.warn('[sav.app] Re-encryption skipped for users:', err);
   }
 
   // 4. Configuration: encrypted secrets & embedded encrypted API keys (e.g. SAV_TIIME_CONFIG_JSON)
@@ -2692,7 +2700,7 @@ export async function reencryptAllDatabaseSecrets(
       }
     }
   } catch (err) {
-    console.warn('[SAV.IO] Re-encryption skipped for configuration:', err);
+    console.warn('[sav.app] Re-encryption skipped for configuration:', err);
   }
 
   const totalUpdated = stats.clientsUpdated + stats.ticketsUpdated + stats.usersUpdated + stats.configUpdated;
@@ -2718,7 +2726,7 @@ export async function reencryptConnectedDatabase(): Promise<ReencryptionStats | 
       db = await openConnection(currentDbConfig);
       return await reencryptAllDatabaseSecrets(db, currentDbConfig.prefix);
     } catch (err) {
-      console.warn('[SAV.IO] Connected DB re-encryption failed:', err);
+      console.warn('[sav.app] Connected DB re-encryption failed:', err);
       return null as any;
     } finally {
       if (db) {

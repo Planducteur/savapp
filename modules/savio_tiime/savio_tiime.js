@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Connecteur Tiime (savio_tiime)
+ * Module PrestaShop-style : Connecteur Tiime (savapp_tiime)
  * @license Apache-2.0
  */
 
-export class SavioTiimeModule {
+export class savappTiimeModule {
   constructor() {
-    this.name = 'savio_tiime';
+    this.name = 'savapp_tiime';
     this.tab = 'accounting';
     this.version = '2.5.0';
-    this.author = 'SAV.IO Core Team';
+    this.author = 'sav.app Core Team';
     this.needInstance = 0;
   }
 
@@ -74,4 +74,4 @@ export class SavioTiimeModule {
   }
 }
 
-export default SavioTiimeModule;
+export default savappTiimeModule;

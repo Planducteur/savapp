@@ -1,6 +1,6 @@
 {
-  "name": "SAV.IO Enterprise",
-  "slug": "savio-prestashop-edition",
+  "name": "sav.app Enterprise",
+  "slug": "savapp-prestashop-edition",
   "version": "2.7.0",
   "architecture": "prestashop-modular",
   "description": "Plateforme modulaire de gestion SAV, atelier électronique, caisse NF525, facturation Factur-X et connecteurs comptables.",
@@ -14,11 +14,11 @@
     "Factur-X EN16931"
   ],
   "coreModules": [
-    "savio_tiime",
-    "savio_indy",
-    "savio_pennylane",
-    "savio_accounting_other",
-    "savio_qualirepar",
-    "savio_sms"
+    "savapp_tiime",
+    "savapp_indy",
+    "savapp_pennylane",
+    "savapp_accounting_other",
+    "savapp_qualirepar",
+    "savapp_sms"
   ]
 }

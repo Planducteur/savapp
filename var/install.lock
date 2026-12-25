@@ -1,0 +1,11 @@
+{
+  "locked": true,
+  "lockedAt": "2026-12-25T22:30:00.953Z",
+  "dbEngine": "postgresql",
+  "dbHost": "aws-1-eu-west-1.pooler.supabase.com",
+  "dbPort": 5432,
+  "dbName": "postgres",
+  "dbPrefix": "sav_",
+  "lockedBy": "status-verify",
+  "legacyPath": "install\\install.lock"
+}

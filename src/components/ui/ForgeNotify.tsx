@@ -37,7 +37,7 @@ export function useForgeNotify() {
  */
 export function emitForgeNotify(item: Omit<ForgeNotifyItem, 'id'>) {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('savio:notify', { detail: item }));
+    window.dispatchEvent(new CustomEvent('savapp:notify', { detail: item }));
   }
 }
 
@@ -79,8 +79,8 @@ export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const detail = (e as CustomEvent<Omit<ForgeNotifyItem, 'id'>>).detail;
       if (detail?.title) notify(detail);
     };
-    window.addEventListener('savio:notify', onExternalNotify);
-    return () => window.removeEventListener('savio:notify', onExternalNotify);
+    window.addEventListener('savapp:notify', onExternalNotify);
+    return () => window.removeEventListener('savapp:notify', onExternalNotify);
   }, [notify]);
 
   return (

@@ -1,6 +1,6 @@
 {
   "id": "mod_qualirepar",
-  "technicalName": "savio_qualirepar",
+  "technicalName": "savapp_qualirepar",
   "name": "Bonus Réparation QualiRépar (ADEME)",
   "version": "1.2.0",
   "description": "Déduction du bonus réparation éco-responsable financé par les éco-organismes (Ecosystem / Ecologic).",

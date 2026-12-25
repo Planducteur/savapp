@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
 import { Header } from './components/layout/Header';
@@ -27,18 +27,18 @@ const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
   React.lazy(async () => {
     try {
       const mod = await loader();
-      sessionStorage.removeItem('savio_chunk_reload');
+      sessionStorage.removeItem('savapp_chunk_reload');
       return { default: mod[exportName] };
     } catch (err) {
       await new Promise((r) => setTimeout(r, 400));
       try {
         const mod = await loader();
-        sessionStorage.removeItem('savio_chunk_reload');
+        sessionStorage.removeItem('savapp_chunk_reload');
         return { default: mod[exportName] };
       } catch {
-        const alreadyReloaded = sessionStorage.getItem('savio_chunk_reload') === '1';
+        const alreadyReloaded = sessionStorage.getItem('savapp_chunk_reload') === '1';
         if (!alreadyReloaded) {
-          sessionStorage.setItem('savio_chunk_reload', '1');
+          sessionStorage.setItem('savapp_chunk_reload', '1');
           window.location.reload();
         }
         throw err;
@@ -80,7 +80,7 @@ const AccountingTiimeView = lazyModuleView<{
   onOpenTiimeModal: (ticket: SAVTicket) => void;
   onDataUpdated?: () => void;
 }>(
-  '/modules/savio_tiime/views/AccountingTiimeView.tsx',
+  '/modules/savapp_tiime/views/AccountingTiimeView.tsx',
   'AccountingTiimeView',
   'Synchronisation Comptable'
 );
@@ -97,7 +97,7 @@ const TiimeInvoiceModal = lazyModuleView<{
   onNavigateToInvoices?: () => void;
   onNavigateToSync?: () => void;
 }>(
-  '/modules/savio_tiime/views/TiimeInvoiceModal.tsx',
+  '/modules/savapp_tiime/views/TiimeInvoiceModal.tsx',
   'TiimeInvoiceModal',
   'Facturation & Synchro Tiime'
 );
@@ -111,7 +111,7 @@ const FinancialDashboardView = lazyNamed(() => import('./components/dashboard/Fi
 const AccountingModuleView = lazyModuleView<{
   onDataUpdated?: () => void;
 }>(
-  '/modules/savio_comptabilite/views/AccountingModuleView.tsx',
+  '/modules/savapp_comptabilite/views/AccountingModuleView.tsx',
   'AccountingModuleView',
   'Comptabilité & Dossier Expert-Comptable'
 );
@@ -120,17 +120,44 @@ const InterventionsModuleView = lazyModuleView<{
   onDataUpdated: () => void;
   onSelectTicket?: (ticket: SAVTicket) => void;
 }>(
-  '/modules/savio_interventions/views/InterventionsModuleView.tsx',
+  '/modules/savapp_interventions/views/InterventionsModuleView.tsx',
   'InterventionsModuleView',
   'Interventions Extérieures & Sur Site'
 );
 const UpdatesView = lazyNamed(() => import('./components/updates/UpdatesView'), 'UpdatesView');
-const InstallerWizard = lazyNamed(() => import('@/install/InstallerWizard'), 'InstallerWizard');
+const installerWizardLoaders = import.meta.glob<Record<string, any>>('/install/InstallerWizard.tsx');
+
+const InstallerWizard: React.LazyExoticComponent<
+  React.ComponentType<{ onInstallationFinished: () => void }>
+> = React.lazy(async () => {
+  const loader = installerWizardLoaders['/install/InstallerWizard.tsx'];
+  if (!loader) {
+    return {
+      default: (() => (
+        <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-3 shadow-sm">
+            <h1 className="text-base font-bold text-slate-900">Installateur supprimé</h1>
+            <p className="text-xs text-slate-600">
+              Le dossier <span className="font-mono font-semibold">install/</span> a été retiré pour des raisons de sécurité.
+              Si l&apos;application n&apos;est pas encore installée ou connectée à la base de données, restaurez le dossier{' '}
+              <span className="font-mono">install/</span> puis rechargez la page.
+            </p>
+          </div>
+        </div>
+      )) as React.ComponentType<{ onInstallationFinished: () => void }>,
+    };
+  }
+  const mod = await loader();
+  return { default: mod.InstallerWizard as React.ComponentType<{ onInstallationFinished: () => void }> };
+});
+
+const MemoHeader = React.memo(Header);
+const MemoSidebar = React.memo(Sidebar);
 
 const PageLoadingSkeleton: React.FC = () => (
   <div className="space-y-4 p-4 sm:p-6">
     <div className="text-sm font-semibold">
-      <ForgeTextShimmer>Chargement de l&apos;espace SAV.IO...</ForgeTextShimmer>
+      <ForgeTextShimmer>Chargement de l&apos;espace sav.app...</ForgeTextShimmer>
     </div>
     <div className="h-8 w-56 rounded-xl bg-slate-200/80 animate-pulse" />
     <div className="h-36 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
@@ -208,7 +235,7 @@ export default function App() {
   // Menu state: 'expanded' | 'rail' | 'hidden'
   const [isMenuOpen, setIsMenuOpen] = useState<'expanded' | 'rail' | 'hidden'>(() => {
     try {
-      const saved = localStorage.getItem('savio_sidebar_mode') as any;
+      const saved = localStorage.getItem('savapp_sidebar_mode') as any;
       if (saved) {
         if (typeof window !== 'undefined' && window.innerWidth < 1024 && saved !== 'hidden') {
           return 'hidden';
@@ -224,23 +251,23 @@ export default function App() {
     }
   });
 
-  const handleToggleMenu = () => {
+  const handleToggleMenu = useCallback(() => {
     setIsMenuOpen((prev) => {
       const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
       if (isMobile) {
         const next = prev === 'hidden' ? 'expanded' : 'hidden';
         try {
-          localStorage.setItem('savio_sidebar_mode', next);
+          localStorage.setItem('savapp_sidebar_mode', next);
         } catch {}
         return next;
       }
       const next = prev === 'expanded' ? 'rail' : prev === 'rail' ? 'hidden' : 'expanded';
       try {
-        localStorage.setItem('savio_sidebar_mode', next);
+        localStorage.setItem('savapp_sidebar_mode', next);
       } catch {}
       return next;
     });
-  };
+  }, []);
 
   const [currentUser, setCurrentUser] = useState<User>(() => api.getCurrentUser());
   const [tickets, setTickets] = useState<SAVTicket[]>(() => api.getTickets());
@@ -257,40 +284,98 @@ export default function App() {
   const [modulesRevision, setModulesRevision] = useState(0);
 
   // Sync state helper
-  const reloadData = () => {
+  const reloadData = useCallback(() => {
     setTickets([...api.getTickets()]);
     setClients([...api.getClients()]);
     setInventory([...api.getInventory()]);
     setCurrentUser(api.getCurrentUser());
     setModulesRevision((v) => v + 1);
-  };
+  }, []);
 
-  const handleSwitchUser = (user: User) => {
+  const handleSwitchUser = useCallback((user: User) => {
     const updated = api.switchUser(user);
     setCurrentUser(updated);
-    if (updated.role !== 'admin' && ['clients', 'database', 'modules', 'updates', 'settings_system'].includes(currentTab)) {
-      setCurrentTab('tickets');
+    if (updated.role !== 'admin') {
+      setCurrentTab((prev) =>
+        ['clients', 'database', 'modules', 'updates', 'settings_system'].includes(prev) ? 'tickets' : prev
+      );
     }
-  };
+  }, []);
 
-  const handleTabChange = (tab: DashboardTab) => {
-    if (['clients', 'database', 'modules', 'updates', 'settings_system'].includes(tab) && currentUser.role !== 'admin') {
-      return;
-    }
-    setCurrentTab(tab);
-  };
+  const handleTabChange = useCallback(
+    (tab: DashboardTab) => {
+      if (['clients', 'database', 'modules', 'updates', 'settings_system'].includes(tab) && currentUser.role !== 'admin') {
+        return;
+      }
+      setCurrentTab(tab);
+    },
+    [currentUser.role]
+  );
 
-  const handleTicketCreated = (newTicket: SAVTicket) => {
-    reloadData();
-    setShowIntakeModal(false);
-    // Immediately open thermal receipt as specified in US-01
-    setSelectedTicketReceipt(newTicket);
-  };
+  const handleTicketCreated = useCallback(
+    (newTicket: SAVTicket) => {
+      reloadData();
+      setShowIntakeModal(false);
+      // Immediately open thermal receipt as specified in US-01
+      setSelectedTicketReceipt(newTicket);
+    },
+    [reloadData]
+  );
 
-  const handleTicketUpdated = (updatedTicket: SAVTicket) => {
-    reloadData();
-    setSelectedTicketDetail(updatedTicket);
-  };
+  const handleTicketUpdated = useCallback(
+    (updatedTicket: SAVTicket) => {
+      reloadData();
+      setSelectedTicketDetail(updatedTicket);
+    },
+    [reloadData]
+  );
+
+  const handleOpenWebAuthnModal = useCallback(() => setShowWebAuthnModal(true), []);
+  const handleOpenCustomerDisplay = useCallback(() => setIsCustomerDisplay(true), []);
+  const handleOpenNewTicket = useCallback(() => setShowIntakeModal(true), []);
+  const handleCloseSidebar = useCallback(() => setIsMenuOpen('hidden'), []);
+  const handleOpenTicketFromHeader = useCallback(
+    (ticket: SAVTicket) => {
+      handleTabChange('tickets');
+      setSelectedTicketDetail(ticket);
+    },
+    [handleTabChange]
+  );
+  const handleSidebarTabChange = useCallback(
+    (tab: DashboardTab) => {
+      handleTabChange(tab);
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setIsMenuOpen('hidden');
+      }
+    },
+    [handleTabChange]
+  );
+
+  const isInterventionsEnabled = useMemo(() => {
+    void modulesRevision;
+    return api
+      .getModules()
+      .some(
+        (m) =>
+          m.enabled &&
+          (m.id === 'mod_interventions' ||
+            m.technicalName === 'savapp_interventions' ||
+            m.hooks.includes('displayInterventionsModule'))
+      );
+  }, [modulesRevision]);
+
+  const isComptabiliteEnabled = useMemo(() => {
+    void modulesRevision;
+    return api
+      .getModules()
+      .some(
+        (m) =>
+          m.enabled &&
+          (m.id === 'mod_comptabilite' ||
+            m.technicalName === 'savapp_comptabilite' ||
+            m.hooks.includes('displayComptabiliteModule'))
+      );
+  }, [modulesRevision]);
 
   useEffect(() => {
     const handleOpenWebAuthn = () => {
@@ -347,9 +432,9 @@ export default function App() {
     };
     const handlePasskeyRegistered = () => reloadData();
 
-    window.addEventListener('savio-db-synced', handleSyncState);
-    window.addEventListener('savio-auth-expired', handleAuthExpired);
-    window.addEventListener('savio:auth-expired', handleAuthExpired);
+    window.addEventListener('savapp-db-synced', handleSyncState);
+    window.addEventListener('savapp-auth-expired', handleAuthExpired);
+    window.addEventListener('savapp:auth-expired', handleAuthExpired);
     window.addEventListener('passkeyRegistered', handlePasskeyRegistered);
 
     api
@@ -392,17 +477,17 @@ export default function App() {
       });
 
     return () => {
-      window.removeEventListener('savio-db-synced', handleSyncState);
-      window.removeEventListener('savio-auth-expired', handleAuthExpired);
-      window.removeEventListener('savio:auth-expired', handleAuthExpired);
+      window.removeEventListener('savapp-db-synced', handleSyncState);
+      window.removeEventListener('savapp-auth-expired', handleAuthExpired);
+      window.removeEventListener('savapp:auth-expired', handleAuthExpired);
       window.removeEventListener('passkeyRegistered', handlePasskeyRegistered);
     };
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     api.logout();
     setIsAuthenticated(false);
-  };
+  }, []);
 
   // 0. Public QR Code Online Tracking (?track=CODE) - no login or installation required
   if (trackingCode !== null) {
@@ -504,43 +589,35 @@ export default function App() {
     );
   }
 
-  // 4. Main SAV.IO Authenticated Dashboard
+  // 4. Main sav.app Authenticated Dashboard
   return (
     <MotionConfig reducedMotion="user">
     <ForgeNotifyProvider>
     <div className="min-h-screen forge-canvas-light flex flex-col text-slate-900">
       {/* Top Bar Navigation */}
-      <Header
+      <MemoHeader
         isMenuOpen={isMenuOpen !== 'hidden'}
         onToggleMenu={handleToggleMenu}
         currentUser={currentUser}
         onSwitchUser={handleSwitchUser}
-        onOpenWebAuthn={() => setShowWebAuthnModal(true)}
+        onOpenWebAuthn={handleOpenWebAuthnModal}
         onLogout={handleLogout}
-        onOpenCustomerDisplay={() => setIsCustomerDisplay(true)}
+        onOpenCustomerDisplay={handleOpenCustomerDisplay}
         onNavigateTab={handleTabChange}
-        onOpenTicket={(ticket) => {
-          handleTabChange('tickets');
-          setSelectedTicketDetail(ticket);
-        }}
+        onOpenTicket={handleOpenTicketFromHeader}
       />
 
       {/* Main Workspace Layout with Collapsible Left Menu */}
       <div className="flex-1 flex w-full relative min-w-0">
         {/* Left Navigation Menu (Collapsible / Rail) */}
-        <Sidebar
+        <MemoSidebar
           isOpen={isMenuOpen !== 'hidden'}
           isRail={isMenuOpen === 'rail'}
-          onClose={() => setIsMenuOpen('hidden')}
+          onClose={handleCloseSidebar}
           currentTab={currentTab}
-          onTabChange={(tab) => {
-            handleTabChange(tab);
-            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-              setIsMenuOpen('hidden');
-            }
-          }}
+          onTabChange={handleSidebarTabChange}
           currentUser={currentUser}
-          onNewTicket={() => setShowIntakeModal(true)}
+          onNewTicket={handleOpenNewTicket}
           modulesRevision={modulesRevision}
         />
 
@@ -594,15 +671,7 @@ export default function App() {
         )}
 
         {currentTab === 'interventions' &&
-          (api
-            .getModules()
-            .some(
-              (m) =>
-                m.enabled &&
-                (m.id === 'mod_interventions' ||
-                  m.technicalName === 'savio_interventions' ||
-                  m.hooks.includes('displayInterventionsModule'))
-            ) ? (
+          (isInterventionsEnabled ? (
             <InterventionsModuleView
               currentUser={currentUser}
               onDataUpdated={reloadData}
@@ -616,7 +685,7 @@ export default function App() {
               <h2 className="text-base font-bold text-slate-900">Module Interventions Extérieures désactivé</h2>
               <p className="text-xs text-slate-500">
                 Ce module n&apos;est pas activé ou a été désinstallé. Activez ou installez le module{' '}
-                <span className="font-mono font-semibold">savio_interventions</span> dans Modules &amp; Hooks.
+                <span className="font-mono font-semibold">savapp_interventions</span> dans Modules &amp; Hooks.
               </p>
               <button
                 type="button"
@@ -640,22 +709,14 @@ export default function App() {
         )}
 
         {currentTab === 'comptabilite' &&
-          (api
-            .getModules()
-            .some(
-              (m) =>
-                m.enabled &&
-                (m.id === 'mod_comptabilite' ||
-                  m.technicalName === 'savio_comptabilite' ||
-                  m.hooks.includes('displayComptabiliteModule'))
-            ) ? (
+          (isComptabiliteEnabled ? (
             <AccountingModuleView onDataUpdated={reloadData} />
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-md mx-auto my-12 space-y-3">
               <h2 className="text-base font-bold text-slate-900">Module Comptabilité désactivé</h2>
               <p className="text-xs text-slate-500">
                 Ce module n'est pas activé ou a été désinstallé. Activez ou installez le module{' '}
-                <span className="font-mono font-semibold">savio_comptabilite</span> dans Modules &amp; Hooks.
+                <span className="font-mono font-semibold">savapp_comptabilite</span> dans Modules &amp; Hooks.
               </p>
               <button
                 type="button"

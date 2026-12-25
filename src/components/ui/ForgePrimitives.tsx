@@ -609,14 +609,14 @@ export function applyForgeSpectrum(key: ForgeSpectrumKey) {
     root.style.setProperty('--forge-glow-light', def.glowLight);
     root.style.setProperty('--forge-glow-dark', def.glowDark);
     try {
-      localStorage.setItem('savio_forge_spectrum', def.key);
+      localStorage.setItem('savapp_forge_spectrum', def.key);
     } catch {}
   }
 }
 
 export function getSavedForgeSpectrum(): ForgeSpectrumKey {
   try {
-    const raw = localStorage.getItem('savio_forge_spectrum') as ForgeSpectrumKey | null;
+    const raw = localStorage.getItem('savapp_forge_spectrum') as ForgeSpectrumKey | null;
     if (raw && FORGE_SPECTRUMS.some((s) => s.key === raw)) return raw;
   } catch {}
   return 'blue';

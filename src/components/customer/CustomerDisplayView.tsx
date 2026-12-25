@@ -119,7 +119,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
     syncActiveTicket();
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'savio_active_customer_ticket') {
+      if (e.key === 'savapp_active_customer_ticket') {
         syncActiveTicket();
       }
     };
@@ -129,10 +129,10 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
     };
 
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('savio_customer_ticket_changed', handleCustom);
+    window.addEventListener('savapp_customer_ticket_changed', handleCustom);
     return () => {
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('savio_customer_ticket_changed', handleCustom);
+      window.removeEventListener('savapp_customer_ticket_changed', handleCustom);
     };
   }, []);
 

@@ -1,11 +1,11 @@
 /**
- * Module PrestaShop-style : Passerelle SMS Notification Client (savio_sms)
+ * Module PrestaShop-style : Passerelle SMS Notification Client (savapp_sms)
  * @license Apache-2.0
  */
 
-export class SavioSmsModule {
+export class savappSmsModule {
   constructor() {
-    this.name = 'savio_sms';
+    this.name = 'savapp_sms';
     this.tab = 'notification';
     this.version = '1.5.3';
     this.author = 'Telecom Integrations';
@@ -27,7 +27,7 @@ export class SavioSmsModule {
     }
     return {
       sent: true,
-      sender: config?.senderName || 'SAV.IO',
+      sender: config?.senderName || 'sav.app',
       recipientPhone: ticket?.clientPhone || null,
       ticketCode: ticket?.code || null,
       status: newStatus,
@@ -35,4 +35,4 @@ export class SavioSmsModule {
   }
 }
 
-export default SavioSmsModule;
+export default savappSmsModule;

@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Connecteur Indy (savio_indy)
+ * Module PrestaShop-style : Connecteur Indy (savapp_indy)
  * @license Apache-2.0
  */
 
-export class SavioIndyModule {
+export class savappIndyModule {
   constructor() {
-    this.name = 'savio_indy';
+    this.name = 'savapp_indy';
     this.tab = 'accounting';
     this.version = '1.4.0';
-    this.author = 'SAV.IO Core Team';
+    this.author = 'sav.app Core Team';
   }
 
   install(registerHook) {
@@ -52,4 +52,4 @@ export class SavioIndyModule {
   }
 }
 
-export default SavioIndyModule;
+export default savappIndyModule;

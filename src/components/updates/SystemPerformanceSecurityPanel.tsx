@@ -674,7 +674,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
 
             <div className="flex items-center justify-between gap-3 px-5 py-3">
               <span className="text-slate-700 dark:text-slate-300">
-                Secret de session serveur (SAVIO_SESSION_SECRET)
+                Secret de session serveur (savapp_SESSION_SECRET)
               </span>
               <span
                 className={`font-mono font-medium shrink-0 ${
@@ -1112,7 +1112,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 type="url"
                 value={ssoConfig.issuer}
                 onChange={(e) => setSsoConfig({ ...ssoConfig, issuer: e.target.value })}
-                placeholder="https://idp.entreprise.fr/realms/savio"
+                placeholder="https://idp.entreprise.fr/realms/savapp"
                 className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
               />
             </div>
@@ -1122,7 +1122,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 type="text"
                 value={ssoConfig.clientId}
                 onChange={(e) => setSsoConfig({ ...ssoConfig, clientId: e.target.value })}
-                placeholder="savio-web-client"
+                placeholder="savapp-web-client"
                 className="w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
               />
             </div>

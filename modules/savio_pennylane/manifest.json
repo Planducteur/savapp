@@ -1,10 +1,10 @@
 {
   "id": "mod_pennylane",
-  "technicalName": "savio_pennylane",
+  "technicalName": "savapp_pennylane",
   "name": "Connecteur Pennylane (API & PDP Agréée)",
   "version": "1.3.0",
   "description": "Envoi des factures normalisées au format Factur-X EN 16931 vers Pennylane et plateforme de dématérialisation partenaire.",
-  "author": "SAV.IO Core Team",
+  "author": "sav.app Core Team",
   "category": "accounting",
   "enabled": false,
   "isCore": false,

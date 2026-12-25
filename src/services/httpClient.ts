@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-const LEGACY_AUTH_TOKEN_KEY = 'savio_auth_token_v1';
-const LEGACY_CSRF_TOKEN_KEY = 'savio_csrf_token_v1';
-const LEGACY_SESSION_TOKEN_KEY = 'savio_auth_token_session';
+const LEGACY_AUTH_TOKEN_KEY = 'savapp_auth_token_v1';
+const LEGACY_CSRF_TOKEN_KEY = 'savapp_csrf_token_v1';
+const LEGACY_SESSION_TOKEN_KEY = 'savapp_auth_token_session';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export interface HttpClientOptions extends RequestInit {
@@ -28,7 +28,7 @@ class HttpClientService {
     try {
       localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
       localStorage.removeItem(LEGACY_CSRF_TOKEN_KEY);
-      localStorage.removeItem('savio_auth_token');
+      localStorage.removeItem('savapp_auth_token');
     } catch {
       // ignore storage restrictions
     }
@@ -201,8 +201,8 @@ class HttpClientService {
       }
     }
 
-    if (options.dbConfigHeader && !headers.has('X-SAVIO-CONFIG')) {
-      headers.set('X-SAVIO-CONFIG', JSON.stringify(options.dbConfigHeader));
+    if (options.dbConfigHeader && !headers.has('X-savapp-CONFIG')) {
+      headers.set('X-savapp-CONFIG', JSON.stringify(options.dbConfigHeader));
     }
 
     const res = await fetch(url, {
@@ -262,13 +262,13 @@ class HttpClientService {
       !url.includes('/api/v1/auth/login') &&
       typeof window !== 'undefined'
     ) {
-      window.dispatchEvent(new CustomEvent('savio:auth-expired'));
+      window.dispatchEvent(new CustomEvent('savapp:auth-expired'));
     } else if ((res.status === 400 || res.status === 503) && typeof window !== 'undefined') {
       try {
         const cloned = res.clone();
         const errPayload = await this.safeParseJson<{ code?: string }>(cloned);
         if (errPayload?.code === 'NO_DB') {
-          window.dispatchEvent(new CustomEvent('savio:auth-expired'));
+          window.dispatchEvent(new CustomEvent('savapp:auth-expired'));
         }
       } catch {
         // ignore

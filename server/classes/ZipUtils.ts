@@ -44,7 +44,7 @@ const ALLOWED_MODULE_EXTENSIONS = new Set([
 
 export function isAllowedModuleExtension(ext: string): boolean {
   if (ALLOWED_MODULE_EXTENSIONS.has(ext)) return true;
-  return ext === '.php' && process.env.SAVIO_ALLOW_PHP_MODULES === 'true';
+  return ext === '.php' && process.env.savapp_ALLOW_PHP_MODULES === 'true';
 }
 
 export function verifyZipMagicBytes(buffer: Buffer): void {
@@ -297,7 +297,7 @@ export function parseModuleZipBuffer(buffer: Buffer) {
     name: String(rawManifest.name).slice(0, 140),
     version: String(rawManifest.version || '1.0.0').slice(0, 32),
     description: String(rawManifest.description || 'Module installé depuis une archive .zip.').slice(0, 600),
-    author: String(rawManifest.author || 'Communauté SAV.IO').slice(0, 100),
+    author: String(rawManifest.author || 'Communauté sav.app').slice(0, 100),
     enabled: rawManifest.enabled !== undefined ? Boolean(rawManifest.enabled) : true,
     category,
     hooks,

@@ -1,4 +1,4 @@
 /**
- * Module PrestaShop-style : Passerelle Comptable Générique (savio_accounting_other)
+ * Module PrestaShop-style : Passerelle Comptable Générique (savapp_accounting_other)
  */
-export { default as SavioAccountingOtherModule } from './savio_accounting_other.js';
+export { default as savappAccountingOtherModule } from './savapp_accounting_other.js';

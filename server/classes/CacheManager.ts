@@ -29,6 +29,7 @@ class CacheManagerService {
   private hits = 0;
   private misses = 0;
   private lastClearedAt: string | null = null;
+  private diskWritesSincePrune = new Map<string, number>();
 
   private getEnvDir(): string {
     const dir = path.join(VAR_CACHE_DIR, this.env);
@@ -90,7 +91,7 @@ class CacheManagerService {
   set<T = any>(namespace: string, rawKey: string, payload: T, ttlSec?: number): CacheEntryEnvelope<T> {
     const effectiveTtl = Math.max(5, ttlSec ?? this.defaultTtlSec);
     const serializedPayload = JSON.stringify(payload);
-    const etag = `"savio-${crypto.createHash('sha1').update(serializedPayload).digest('hex').slice(0, 16)}"`;
+    const etag = `"savapp-${crypto.createHash('sha1').update(serializedPayload).digest('hex').slice(0, 16)}"`;
     const envelope: CacheEntryEnvelope<T> = {
       key: rawKey,
       namespace,
@@ -110,26 +111,36 @@ class CacheManagerService {
     }
 
     if (diskAllowed) {
-      try {
-        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-        fs.writeFileSync(tmpPath, JSON.stringify(envelope), 'utf8');
-        fs.renameSync(tmpPath, filePath);
-        const nsDir = path.dirname(filePath);
-        const entries = fs.readdirSync(nsDir).filter((f) => f.endsWith('.json'));
-        if (entries.length > 500) {
-          const sorted = entries
-            .map((f) => {
-              const p = path.join(nsDir, f);
-              return { p, mtime: fs.statSync(p).mtimeMs };
-            })
-            .sort((a, b) => a.mtime - b.mtime);
-          for (const old of sorted.slice(0, sorted.length - 500)) {
-            fs.unlinkSync(old.p);
+      const nsDir = path.dirname(filePath);
+      const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+      const envelopeJson = `{"key":${JSON.stringify(rawKey)},"namespace":${JSON.stringify(namespace)},"createdAt":${envelope.createdAt},"expiresAt":${envelope.expiresAt},"etag":${JSON.stringify(etag)},"payload":${serializedPayload}}`;
+      const writeCount = (this.diskWritesSincePrune.get(namespace) || 0) + 1;
+      const shouldPrune = writeCount >= 50;
+      this.diskWritesSincePrune.set(namespace, shouldPrune ? 0 : writeCount);
+
+      void fs.promises
+        .writeFile(tmpPath, envelopeJson, 'utf8')
+        .then(() => fs.promises.rename(tmpPath, filePath))
+        .then(async () => {
+          if (!shouldPrune) return;
+          const entries = (await fs.promises.readdir(nsDir)).filter((f) => f.endsWith('.json'));
+          if (entries.length > 500) {
+            const withMtime = await Promise.all(
+              entries.map(async (f) => {
+                const p = path.join(nsDir, f);
+                const st = await fs.promises.stat(p);
+                return { p, mtime: st.mtimeMs };
+              })
+            );
+            withMtime.sort((a, b) => a.mtime - b.mtime);
+            await Promise.all(
+              withMtime.slice(0, withMtime.length - 500).map((old) => fs.promises.unlink(old.p).catch(() => {}))
+            );
           }
-        }
-      } catch {
-        // Non-fatal disk write skip
-      }
+        })
+        .catch(() => {
+          void fs.promises.unlink(tmpPath).catch(() => {});
+        });
     }
     return envelope;
   }

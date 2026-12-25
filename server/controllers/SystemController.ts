@@ -50,7 +50,7 @@ export function registerSystemRoutes(app: Express) {
     res.setHeader('Cache-Control', 'no-store');
     const cached = cacheManager.get<any>('architecture', 'system_arch');
     if (cached) {
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       res.json(cached.payload);
       return;
     }
@@ -65,7 +65,7 @@ export function registerSystemRoutes(app: Express) {
             path: '/install',
             exists: fs.existsSync(INSTALL_DIR),
             phpInstaller: fs.existsSync(path.join(INSTALL_DIR, 'index.php')),
-            htmlLauncher: fs.existsSync(path.join(INSTALL_DIR, 'Install_SAVIO.html')),
+            htmlLauncher: fs.existsSync(path.join(INSTALL_DIR, 'Install_savapp.html')),
             schemaSql: fs.existsSync(path.join(INSTALL_DIR, 'sql', 'schema.sql')),
             locked: fs.existsSync(path.join(INSTALL_DIR, 'install.lock')),
           },
@@ -98,8 +98,8 @@ export function registerSystemRoutes(app: Express) {
           api: {
             path: '/api/index.php',
             exists: fs.existsSync(path.join(API_DIR, 'index.php')),
-            publicBridge: fs.existsSync(path.resolve(ROOT_DIR, 'public', 'savio_api.php')),
-            sharedPhpCore: fs.existsSync(path.join(CLASSES_DIR, 'SavioCore.php')),
+            publicBridge: fs.existsSync(path.resolve(ROOT_DIR, 'public', 'savapp_api.php')),
+            sharedPhpCore: fs.existsSync(path.join(CLASSES_DIR, 'savappCore.php')),
           },
           config: {
             path: '/config',
@@ -132,8 +132,8 @@ export function registerSystemRoutes(app: Express) {
 
       let cryptoReady = false;
       try {
-        const digest = crypto.createHash('sha256').update('savio-check').digest('hex');
-        const derived = crypto.scryptSync('savio-check', 'salt', 16);
+        const digest = crypto.createHash('sha256').update('savapp-check').digest('hex');
+        const derived = crypto.scryptSync('savapp-check', 'salt', 16);
         cryptoReady = digest.length === 64 && derived.length === 16;
       } catch {
         cryptoReady = false;
@@ -416,8 +416,8 @@ export function registerSystemRoutes(app: Express) {
       try {
         const targets = [
           { path: INSTALL_DIR, dir: true },
-          { path: path.join(ROOT_DIR, 'savio.zip'), dir: false },
-          { path: path.join(ROOT_DIR, 'savio.zip.sig'), dir: false },
+          { path: path.join(ROOT_DIR, 'savapp.zip'), dir: false },
+          { path: path.join(ROOT_DIR, 'savapp.zip.sig'), dir: false },
         ];
         for (const target of targets) {
           if (!fs.existsSync(target.path)) continue;

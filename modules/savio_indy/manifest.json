@@ -1,10 +1,10 @@
 {
   "id": "mod_indy",
-  "technicalName": "savio_indy",
+  "technicalName": "savapp_indy",
   "name": "Connecteur Indy (Comptabilité & TVA)",
   "version": "1.4.0",
   "description": "Synchronisation post-facturation de vos factures Factur-X / impots.gouv.fr vers votre espace comptable Indy.",
-  "author": "SAV.IO Core Team",
+  "author": "sav.app Core Team",
   "category": "accounting",
   "enabled": false,
   "isCore": false,

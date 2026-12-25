@@ -1,11 +1,11 @@
 /**
- * Module PrestaShop-style : Bonus Réparation QualiRépar ADEME (savio_qualirepar)
+ * Module PrestaShop-style : Bonus Réparation QualiRépar ADEME (savapp_qualirepar)
  * @license Apache-2.0
  */
 
-export class SavioQualireparModule {
+export class savappQualireparModule {
   constructor() {
-    this.name = 'savio_qualirepar';
+    this.name = 'savapp_qualirepar';
     this.tab = 'compliance';
     this.version = '1.2.0';
     this.author = 'Eco-Repair France';
@@ -48,4 +48,4 @@ export class SavioQualireparModule {
   }
 }
 
-export default SavioQualireparModule;
+export default savappQualireparModule;

@@ -66,10 +66,10 @@ jobs:
           NODE_ENV: production
           PORT: '3000'
           FORCE_HTTPS: 'false'
-          SAVIO_STRICT_FRAME_SELF: 'true'
-          SAVIO_DEBUG: 'false'
+          savapp_STRICT_FRAME_SELF: 'true'
+          savapp_DEBUG: 'false'
         run: |
-          node dist/server.mjs > /tmp/savio-ci.log 2>&1 &
+          node dist/server.mjs > /tmp/savapp-ci.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID || true" EXIT
           for i in $(seq 1 30); do

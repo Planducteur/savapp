@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Connecteur Pennylane (savio_pennylane)
+ * Module PrestaShop-style : Connecteur Pennylane (savapp_pennylane)
  * @license Apache-2.0
  */
 
-export class SavioPennylaneModule {
+export class savappPennylaneModule {
   constructor() {
-    this.name = 'savio_pennylane';
+    this.name = 'savapp_pennylane';
     this.tab = 'accounting';
     this.version = '1.3.0';
-    this.author = 'SAV.IO Core Team';
+    this.author = 'sav.app Core Team';
   }
 
   install(registerHook) {
@@ -53,4 +53,4 @@ export class SavioPennylaneModule {
   }
 }
 
-export default SavioPennylaneModule;
+export default savappPennylaneModule;

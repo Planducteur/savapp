@@ -116,8 +116,8 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
         setModel(nextModels[0] || '');
       }
     };
-    window.addEventListener('savio-taxonomy-updated', syncTaxonomy);
-    return () => window.removeEventListener('savio-taxonomy-updated', syncTaxonomy);
+    window.addEventListener('savapp-taxonomy-updated', syncTaxonomy);
+    return () => window.removeEventListener('savapp-taxonomy-updated', syncTaxonomy);
   }, [category, brand, model]);
 
   const handleCategoryChange = (newCategory: string) => {

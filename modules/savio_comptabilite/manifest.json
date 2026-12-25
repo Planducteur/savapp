@@ -1,10 +1,10 @@
 {
   "id": "mod_comptabilite",
-  "technicalName": "savio_comptabilite",
+  "technicalName": "savapp_comptabilite",
   "name": "Comptabilité & Dossier Expert-Comptable",
   "version": "1.0.0",
   "description": "Module comptable autonome : TVA par taux & CA3, journal des ventes, charges PCG, FEC DGFiP 18 colonnes, contrôle d'intégrité NF525, inventaire stock et dossier ZIP pour l'expert-comptable.",
-  "author": "SAV.IO Extensions",
+  "author": "sav.app Extensions",
   "category": "accounting",
   "enabled": false,
   "isCore": false,

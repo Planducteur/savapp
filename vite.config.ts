@@ -21,7 +21,6 @@ export default defineConfig(() => {
         'react/jsx-dev-runtime',
         'lucide-react',
         'qrcode',
-        'jspdf',
       ],
     },
     build: {
@@ -35,9 +34,6 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'vendor-icons';
-            }
-            if (id.includes('node_modules/jszip')) {
-              return 'vendor-utils';
             }
             return undefined;
           },

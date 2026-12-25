@@ -95,327 +95,55 @@ import {
 import { httpClient } from './httpClient';
 
 const STORAGE_KEYS = {
-  CLIENTS: 'savio_clients',
-  INVENTORY: 'savio_inventory',
-  CATALOG_SERVICES: 'savio_catalog_services',
-  TICKETS: 'savio_tickets',
-  MODULES: 'savio_modules',
-  Z_REPORT: 'savio_z_report',
-  AUDIT_LOGS: 'savio_audit_logs',
-  TIIME_CONFIG: 'savio_tiime_config',
-  CURRENT_USER: 'savio_current_user',
-  USERS: 'savio_users_list',
-  SHOP_INFO: 'savio_shop_info',
-  INSTALLED: 'savio_installed',
-  DB_CONFIG: 'savio_db_config',
-  IS_AUTHENTICATED: 'savio_is_authenticated',
-  AUTH_TOKEN: 'savio_auth_token',
-  LEGACY_PURGED: 'savio_demo_purged_v2',
-  INVOICES: 'savio_invoices',
-  DEVIS: 'savio_devis_list',
-  CREDIT_NOTES: 'savio_credit_notes',
-  VOUCHERS: 'savio_vouchers',
-  AGENDA: 'savio_agenda_events',
-  INTERVENTIONS: 'savio_interventions',
-  WARRANTIES: 'savio_warranties',
-  POLICE_REGISTER: 'savio_police_register',
-  PENDING_SYNC: 'savio_pending_sync',
-  HOOK_LOGS: 'savio_hook_logs',
-  POS_HELD_CARTS: 'savio_pos_held_carts',
-  POS_LAST_CLOSING_FLOAT: 'savio_pos_last_closing_float',
-  UNINSTALLED_MODULES: 'savio_uninstalled_modules',
-  STOCK_MOVEMENTS: 'savio_stock_movements',
-  EXPENSES: 'savio_accounting_expenses',
-  POS_SALES_HISTORY: 'savio_pos_sales_history',
-  Z_REPORTS_HISTORY: 'savio_z_reports_history',
+  CLIENTS: 'savapp_clients',
+  INVENTORY: 'savapp_inventory',
+  CATALOG_SERVICES: 'savapp_catalog_services',
+  TICKETS: 'savapp_tickets',
+  MODULES: 'savapp_modules',
+  Z_REPORT: 'savapp_z_report',
+  AUDIT_LOGS: 'savapp_audit_logs',
+  TIIME_CONFIG: 'savapp_tiime_config',
+  CURRENT_USER: 'savapp_current_user',
+  USERS: 'savapp_users_list',
+  SHOP_INFO: 'savapp_shop_info',
+  INSTALLED: 'savapp_installed',
+  DB_CONFIG: 'savapp_db_config',
+  IS_AUTHENTICATED: 'savapp_is_authenticated',
+  AUTH_TOKEN: 'savapp_auth_token',
+  LEGACY_PURGED: 'savapp_demo_purged_v2',
+  INVOICES: 'savapp_invoices',
+  DEVIS: 'savapp_devis_list',
+  CREDIT_NOTES: 'savapp_credit_notes',
+  VOUCHERS: 'savapp_vouchers',
+  AGENDA: 'savapp_agenda_events',
+  INTERVENTIONS: 'savapp_interventions',
+  WARRANTIES: 'savapp_warranties',
+  POLICE_REGISTER: 'savapp_police_register',
+  PENDING_SYNC: 'savapp_pending_sync',
+  HOOK_LOGS: 'savapp_hook_logs',
+  POS_HELD_CARTS: 'savapp_pos_held_carts',
+  POS_LAST_CLOSING_FLOAT: 'savapp_pos_last_closing_float',
+  UNINSTALLED_MODULES: 'savapp_uninstalled_modules',
+  STOCK_MOVEMENTS: 'savapp_stock_movements',
+  EXPENSES: 'savapp_accounting_expenses',
+  POS_SALES_HISTORY: 'savapp_pos_sales_history',
+  Z_REPORTS_HISTORY: 'savapp_z_reports_history',
 };
 
-export const DEFAULT_PAYMENT_METHODS: ShopPaymentMethod[] = [
-  { id: 'pm_card', label: 'Carte bancaire', family: 'card', enabled: true, isDefault: true, badge: 'Carte' },
-  { id: 'pm_cash', label: 'Espèces', family: 'cash', enabled: true, isDefault: false, badge: 'Espèces' },
-  { id: 'pm_cheque', label: 'Chèque', family: 'cheque', enabled: true, isDefault: false, badge: 'Chèque' },
-  { id: 'pm_transfer', label: 'Virement', family: 'transfer', enabled: true, isDefault: false, badge: 'Virement' },
-  { id: 'pm_alma', label: 'Alma 3x', family: 'finance', enabled: true, isDefault: false, badge: 'Financé' },
-];
+import {
+  DEFAULT_PAYMENT_METHODS,
+  DEFAULT_DEVICE_TAXONOMY,
+  computeFrTvaIntracom,
+  DEFAULT_SHOP_INFO,
+  DEFAULT_DB_CONFIG,
+} from '../data/defaults';
 
-export const DEFAULT_DEVICE_TAXONOMY: DeviceCategoryNode[] = [
-  {
-    name: 'Console',
-    brands: [
-      {
-        name: 'Sony',
-        models: [
-          'PlayStation 5 Disc Edition (CFI-1116A)',
-          'PlayStation 5 Digital Edition (CFI-1116B)',
-          'PlayStation 5 Slim (CFI-2000)',
-          'PlayStation 5 Pro',
-          'PlayStation 4 Pro (CUH-7200)',
-          'PlayStation 4 Slim (CUH-2200)',
-          'PlayStation Portal',
-          'Manette DualSense',
-        ],
-      },
-      {
-        name: 'Microsoft',
-        models: ['Xbox Series X 1To', 'Xbox Series S 512Go', 'Xbox One X', 'Xbox One S'],
-      },
-      {
-        name: 'Nintendo',
-        models: ['Switch OLED (HEG-001)', 'Switch Standard V2 (HAC-001-01)', 'Switch Lite (HDH-001)', 'Joy-Con'],
-      },
-      {
-        name: 'Valve',
-        models: ['Steam Deck OLED', 'Steam Deck LCD'],
-      },
-      {
-        name: 'Asus',
-        models: ['ROG Ally RC71L', 'ROG Ally X'],
-      },
-      {
-        name: 'Lenovo',
-        models: ['Legion Go'],
-      },
-    ],
-  },
-  {
-    name: 'Smartphone',
-    brands: [
-      {
-        name: 'Apple',
-        models: [
-          'iPhone 16 Pro Max',
-          'iPhone 16 Pro',
-          'iPhone 16',
-          'iPhone 15 Pro Max',
-          'iPhone 15 Pro',
-          'iPhone 15',
-          'iPhone 14 Pro',
-          'iPhone 14',
-          'iPhone 13',
-          'iPhone 12',
-          'iPhone SE',
-        ],
-      },
-      {
-        name: 'Samsung',
-        models: [
-          'Galaxy S24 Ultra',
-          'Galaxy S24+',
-          'Galaxy S24',
-          'Galaxy S23 Ultra',
-          'Galaxy S23',
-          'Galaxy A55 5G',
-          'Galaxy A54 5G',
-          'Galaxy Z Fold 5',
-          'Galaxy Z Flip 5',
-        ],
-      },
-      {
-        name: 'Google',
-        models: ['Pixel 9 Pro', 'Pixel 9', 'Pixel 8 Pro', 'Pixel 8', 'Pixel 7a'],
-      },
-      {
-        name: 'Xiaomi',
-        models: ['Xiaomi 14', 'Xiaomi 13 Pro', 'Redmi Note 13 Pro', 'Redmi Note 12 Pro'],
-      },
-      {
-        name: 'Huawei',
-        models: ['P60 Pro', 'Mate 50 Pro', 'P40 Pro'],
-      },
-      {
-        name: 'Sony',
-        models: ['Xperia 1 V', 'Xperia 5 V'],
-      },
-      {
-        name: 'Honor',
-        models: ['Magic 6 Pro', 'Honor 90'],
-      },
-      {
-        name: 'Oppo',
-        models: ['Find X5 Pro', 'Reno 10'],
-      },
-    ],
-  },
-  {
-    name: 'PC Portable',
-    brands: [
-      {
-        name: 'Apple',
-        models: ['MacBook Pro 16 M3', 'MacBook Pro 14 M3', 'MacBook Air 15 M3', 'MacBook Air 13 M2'],
-      },
-      {
-        name: 'Asus',
-        models: ['ROG Zephyrus G14', 'ZenBook 14 OLED', 'VivoBook 15', 'TUF Gaming A15'],
-      },
-      {
-        name: 'Lenovo',
-        models: ['ThinkPad X1 Carbon Gen 11', 'IdeaPad Gaming 3', 'Legion 5 Pro', 'Yoga Slim 7'],
-      },
-      {
-        name: 'Dell',
-        models: ['XPS 15 (9530)', 'XPS 13', 'Latitude 5540', 'Inspiron 16'],
-      },
-      {
-        name: 'HP',
-        models: ['Spectre x360', 'Envy 17', 'Omen 16 Gaming', 'Pavilion 15'],
-      },
-      {
-        name: 'Microsoft',
-        models: ['Surface Pro 9', 'Surface Laptop 5'],
-      },
-      {
-        name: 'Acer',
-        models: ['Nitro 5', 'Swift Go 14'],
-      },
-      {
-        name: 'MSI',
-        models: ['Katana 15', 'Stealth 14'],
-      },
-    ],
-  },
-  {
-    name: 'PC Fixe / Mac',
-    brands: [
-      {
-        name: 'Apple',
-        models: ['iMac 24 M3', 'Mac Mini M2', 'Mac Studio'],
-      },
-      {
-        name: 'HP',
-        models: ['Pavilion Desktop', 'Omen 45L'],
-      },
-      {
-        name: 'Dell',
-        models: ['OptiPlex 7010', 'XPS Desktop'],
-      },
-      {
-        name: 'Lenovo',
-        models: ['ThinkCentre M70q', 'Legion Tower 5'],
-      },
-      {
-        name: 'PC Assemblé / Sur mesure',
-        models: ['Tour Gaming Custom', 'Station Bureautique'],
-      },
-    ],
-  },
-  {
-    name: 'Tablette',
-    brands: [
-      {
-        name: 'Apple',
-        models: ['iPad Pro 13 M4', 'iPad Pro 11 M2', 'iPad Air 5', 'iPad 10e gén', 'iPad Mini 6'],
-      },
-      {
-        name: 'Samsung',
-        models: ['Galaxy Tab S9 Ultra', 'Galaxy Tab S9', 'Galaxy Tab A9+'],
-      },
-      {
-        name: 'Xiaomi',
-        models: ['Xiaomi Pad 6', 'Redmi Pad SE'],
-      },
-      {
-        name: 'Lenovo',
-        models: ['Tab P12', 'Tab M11'],
-      },
-      {
-        name: 'Microsoft',
-        models: ['Surface Go 3'],
-      },
-    ],
-  },
-  {
-    name: 'Audio / Hi-Fi',
-    brands: [
-      {
-        name: 'Apple',
-        models: ['AirPods Pro 2', 'AirPods Max', 'AirPods 3'],
-      },
-      {
-        name: 'Sony',
-        models: ['WH-1000XM5', 'WF-1000XM5', 'LinkBuds S'],
-      },
-      {
-        name: 'JBL',
-        models: ['Charge 5', 'Flip 6', 'Tune 770NC'],
-      },
-      {
-        name: 'Bose',
-        models: ['QuietComfort Ultra', 'SoundLink Flex'],
-      },
-      {
-        name: 'Marshall',
-        models: ['Major IV', 'Stanmore III'],
-      },
-    ],
-  },
-  {
-    name: 'Trottinette / Mobilité',
-    brands: [
-      {
-        name: 'Xiaomi',
-        models: ['Electric Scooter 4 Pro', 'Mi Electric Scooter 3', 'Electric Scooter 4 Ultra'],
-      },
-      {
-        name: 'Segway-Ninebot',
-        models: ['Max G2 E', 'F2 Pro E', 'E2 Plus'],
-      },
-      {
-        name: 'Dualtron',
-        models: ['Dualtron Mini', 'Dualtron Victor Luxury'],
-      },
-      {
-        name: 'DJI',
-        models: ['Mini 4 Pro', 'Air 3', 'Mavic 3 Pro'],
-      },
-    ],
-  },
-];
-
-export const computeFrTvaIntracom = (sirenOrSiret?: string): string => {
-  const digits = String(sirenOrSiret || '').replace(/\D/g, '');
-  if (digits.length < 9) return '';
-  const siren = digits.slice(0, 9);
-  const num = Number(siren);
-  if (!Number.isFinite(num) || num <= 0) return '';
-  const key = (12 + 3 * (num % 97)) % 97;
-  return `FR${String(key).padStart(2, '0')}${siren}`;
-};
-
-export const DEFAULT_SHOP_INFO: ShopInfo = {
-  name: 'Mon Atelier SAV',
-  legalForm: '',
-  email: '',
-  phone: '',
-  address: '',
-  postalCode: '',
-  city: '',
-  siret: '',
-  tvaIntracom: '',
-  rcsCity: '',
-  defaultTvaRate: 20,
-  intakeFeeDefault: 20,
-  website: '',
-  openingHours: '',
-  logoUrl: '',
-  paymentMethods: DEFAULT_PAYMENT_METHODS,
-  travelBaseZoneKm: 10,
-  travelBaseFeeTTC: 50,
-  travelExtraFeeTTC: 1,
-  travelExtraStepKm: 1,
-};
-
-export const DEFAULT_DB_CONFIG: DatabaseConfig = {
-  engine: 'postgresql',
-  host: '',
-  port: 5432,
-  database: 'postgres',
-  username: 'postgres',
-  password: '',
-  connectionString: '',
-  prefix: 'sav_',
-  isConnected: false,
-  seedDemoData: false,
-  syncStatus: 'offline',
+export {
+  DEFAULT_PAYMENT_METHODS,
+  DEFAULT_DEVICE_TAXONOMY,
+  computeFrTvaIntracom,
+  DEFAULT_SHOP_INFO,
+  DEFAULT_DB_CONFIG,
 };
 
 const EMPTY_GUEST_USER: User = {
@@ -543,9 +271,9 @@ class Store {
     this.modules = this.modules.filter(
       (m) =>
         m.id !== 'mod_escpos' &&
-        m.technicalName !== 'savio_escpos' &&
+        m.technicalName !== 'savapp_escpos' &&
         m.id !== 'mod_webauthn' &&
-        m.technicalName !== 'savio_webauthn'
+        m.technicalName !== 'savapp_webauthn'
     );
     if (this.modules.length !== beforeLen) {
       changed = true;
@@ -738,14 +466,14 @@ class Store {
   private wipeAllBrowserStorage() {
     try {
       Object.keys(localStorage)
-        .filter((key) => key.startsWith('savio_'))
+        .filter((key) => key.startsWith('savapp_'))
         .forEach((key) => localStorage.removeItem(key));
     } catch {
       // Storage may be unavailable in private browsing.
     }
     try {
       Object.keys(sessionStorage)
-        .filter((key) => key.startsWith('savio_'))
+        .filter((key) => key.startsWith('savapp_'))
         .forEach((key) => sessionStorage.removeItem(key));
     } catch {
       // Storage may be unavailable in private browsing.
@@ -804,9 +532,9 @@ class Store {
 
   private saveRaw<T>(key: string, value: T) {
     if (
-      key === 'savio_device_taxonomy' ||
-      key.startsWith('savio_catalog_') ||
-      key.startsWith('savio_stock_categories_hierarchy_')
+      key === 'savapp_device_taxonomy' ||
+      key.startsWith('savapp_catalog_') ||
+      key.startsWith('savapp_stock_categories_hierarchy_')
     ) {
       this.memoryCatalogs.set(key, value);
     }
@@ -830,7 +558,7 @@ class Store {
     this.wipeAllBrowserStorage();
     httpClient.clearSessionTokens();
     window.dispatchEvent(
-      new CustomEvent('savio-auth-expired', {
+      new CustomEvent('savapp-auth-expired', {
         detail: {
           message:
             message ||
@@ -844,7 +572,7 @@ class Store {
     if (this.syncTimer) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
       this.syncToDatabase().catch((err) => {
-        console.warn('[SAV.IO] Auto-sync DB failed:', err);
+        console.warn('[sav.app] Auto-sync DB failed:', err);
       });
     }, delayMs);
   }
@@ -862,7 +590,7 @@ class Store {
         this.handleAuthExpired(json?.message);
       }
     } catch (err) {
-      console.warn('[SAV.IO] Direct client upsert failed, fallback sync queued:', err);
+      console.warn('[sav.app] Direct client upsert failed, fallback sync queued:', err);
     }
   }
 
@@ -878,7 +606,7 @@ class Store {
         this.handleAuthExpired(json?.message);
       }
     } catch (err) {
-      console.warn('[SAV.IO] Direct client delete failed, fallback sync queued:', err);
+      console.warn('[sav.app] Direct client delete failed, fallback sync queued:', err);
     }
   }
 
@@ -895,7 +623,7 @@ class Store {
         this.handleAuthExpired(json?.message);
       }
     } catch (err) {
-      console.warn('[SAV.IO] Direct invoice upsert failed, fallback sync queued:', err);
+      console.warn('[sav.app] Direct invoice upsert failed, fallback sync queued:', err);
     }
   }
 
@@ -1976,7 +1704,7 @@ class Store {
 
   // Dynamic Hierarchical Catalog: Catégorie -> Marque -> Modèle
   getDeviceTaxonomy(): DeviceCategoryNode[] {
-    const stored = this.load<DeviceCategoryNode[] | null>('savio_device_taxonomy', null);
+    const stored = this.load<DeviceCategoryNode[] | null>('savapp_device_taxonomy', null);
     if (Array.isArray(stored) && stored.length > 0) {
       return stored;
     }
@@ -1987,7 +1715,7 @@ class Store {
   }
 
   saveDeviceTaxonomy(taxonomy: DeviceCategoryNode[]): DeviceCategoryNode[] {
-    this.save('savio_device_taxonomy', taxonomy);
+    this.save('savapp_device_taxonomy', taxonomy);
 
     // Keep legacy flat caches aligned
     const categories = taxonomy.map((c) => c.name);
@@ -2002,12 +1730,12 @@ class Store {
         }
       }
     }
-    this.saveRaw('savio_catalog_categories', categories);
-    this.saveRaw('savio_catalog_brands', Array.from(brandsSet));
-    this.saveRaw('savio_catalog_models_by_brand', modelsByBrand);
+    this.saveRaw('savapp_catalog_categories', categories);
+    this.saveRaw('savapp_catalog_brands', Array.from(brandsSet));
+    this.saveRaw('savapp_catalog_models_by_brand', modelsByBrand);
 
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('savio-taxonomy-updated'));
+      window.dispatchEvent(new CustomEvent('savapp-taxonomy-updated'));
     }
     return taxonomy;
   }
@@ -2188,8 +1916,8 @@ class Store {
   getStockCategoryHierarchy(stockType: StockType): StockCategoryDef[] {
     const key =
       stockType === 'atelier'
-        ? 'savio_stock_categories_hierarchy_atelier'
-        : 'savio_stock_categories_hierarchy_boutique';
+        ? 'savapp_stock_categories_hierarchy_atelier'
+        : 'savapp_stock_categories_hierarchy_boutique';
 
     const defaults: StockCategoryDef[] =
       stockType === 'atelier'
@@ -2377,8 +2105,8 @@ class Store {
   saveStockCategoryHierarchy(hierarchy: StockCategoryDef[], stockType: StockType): StockCategoryDef[] {
     const key =
       stockType === 'atelier'
-        ? 'savio_stock_categories_hierarchy_atelier'
-        : 'savio_stock_categories_hierarchy_boutique';
+        ? 'savapp_stock_categories_hierarchy_atelier'
+        : 'savapp_stock_categories_hierarchy_boutique';
     this.save(key, hierarchy);
     return hierarchy;
   }
@@ -2458,7 +2186,7 @@ class Store {
   }
 
   getAccessories(): string[] {
-    return this.load<string[]>('savio_catalog_accessories', [
+    return this.load<string[]>('savapp_catalog_accessories', [
       "Câble d'alimentation",
       'Adaptateur secteur',
       'Manette de jeu',
@@ -2474,14 +2202,14 @@ class Store {
     const list = this.getAccessories();
     if (name.trim() && !list.includes(name.trim())) {
       const updated = [...list, name.trim()];
-      this.save('savio_catalog_accessories', updated);
+      this.save('savapp_catalog_accessories', updated);
       return updated;
     }
     return list;
   }
 
   getAestheticConditions(): string[] {
-    return this.load<string[]>('savio_catalog_aesthetic_conditions', [
+    return this.load<string[]>('savapp_catalog_aesthetic_conditions', [
       'Impeccable / Comme neuf',
       'Rayures d\'usage normales',
       'Micro-rayures écran & châssis',
@@ -2502,7 +2230,7 @@ class Store {
     const trimmed = condition.trim();
     if (trimmed && !list.includes(trimmed)) {
       const updated = [...list, trimmed];
-      this.save('savio_catalog_aesthetic_conditions', updated);
+      this.save('savapp_catalog_aesthetic_conditions', updated);
       return updated;
     }
     return list;
@@ -2942,7 +2670,7 @@ class Store {
   // --- Customer Facing Display (Borne / 2ème Écran Client) ---
   setActiveCustomerTicket(ticketId: string | null) {
     this.activeCustomerTicketId = ticketId || null;
-    window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: ticketId }));
+    window.dispatchEvent(new CustomEvent('savapp_customer_ticket_changed', { detail: ticketId }));
   }
 
   getActiveCustomerTicketId(): string | null {
@@ -2951,7 +2679,7 @@ class Store {
 
   clearActiveCustomerTicket() {
     this.activeCustomerTicketId = null;
-    window.dispatchEvent(new CustomEvent('savio_customer_ticket_changed', { detail: null }));
+    window.dispatchEvent(new CustomEvent('savapp_customer_ticket_changed', { detail: null }));
   }
 
   // --- Facturation Électronique Normalisée (impots.gouv.fr / Factur-X EN 16931) & Synchro Modules ---
@@ -5162,7 +4890,7 @@ ${taxSummaryXml}
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'savio_loyalty_booster.zip';
+    a.download = 'savapp_loyalty_booster.zip';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -5180,7 +4908,7 @@ ${taxSummaryXml}
       const fnMatch = disp.match(/filename="?([^";]+)"?/i);
       const downloadName =
         fnMatch?.[1] ||
-        `savio-${target === 'shared' ? 'mutualise-compile' : 'prestashop-core'}-${new Date().toISOString().slice(0, 10)}.zip`;
+        `savapp-${target === 'shared' ? 'mutualise-compile' : 'prestashop-core'}-${new Date().toISOString().slice(0, 10)}.zip`;
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -5509,8 +5237,8 @@ ${taxSummaryXml}
       this.logAudit(
         'SYNC_APP_UPDATED',
         'module',
-        data.appliedVersion || 'savio',
-        data.message || 'Mise à jour SAV.IO appliquée depuis savapp-sync'
+        data.appliedVersion || 'savapp',
+        data.message || 'Mise à jour sav.app appliquée depuis savapp-sync'
       );
       return {
         success: true,
@@ -6498,7 +6226,7 @@ ${taxSummaryXml}
     this.installed = false;
     this.setAuthenticated(false);
     this.clearInMemoryBusinessState();
-    window.dispatchEvent(new CustomEvent('savio-db-synced'));
+    window.dispatchEvent(new CustomEvent('savapp-db-synced'));
   }
 
   async resetRemoteDatabase(): Promise<{ success: boolean; message?: string }> {
@@ -6523,7 +6251,7 @@ ${taxSummaryXml}
       this.setAuthenticated(false);
       this.clearInMemoryBusinessState();
       this.wipeAllBrowserStorage();
-      window.dispatchEvent(new CustomEvent('savio-db-synced'));
+      window.dispatchEvent(new CustomEvent('savapp-db-synced'));
       return { success: true, message: data.message };
     } catch (err: any) {
       return {
@@ -6675,20 +6403,20 @@ ${taxSummaryXml}
         }
         if (d.catalogs) {
           if (Array.isArray(d.catalogs.deviceTaxonomy)) {
-            this.saveRaw('savio_device_taxonomy', d.catalogs.deviceTaxonomy);
+            this.saveRaw('savapp_device_taxonomy', d.catalogs.deviceTaxonomy);
           }
-          if (Array.isArray(d.catalogs.categories)) this.saveRaw('savio_catalog_categories', d.catalogs.categories);
-          if (Array.isArray(d.catalogs.brands)) this.saveRaw('savio_catalog_brands', d.catalogs.brands);
-          if (Array.isArray(d.catalogs.accessories)) this.saveRaw('savio_catalog_accessories', d.catalogs.accessories);
-          if (d.catalogs.modelsByBrand) this.saveRaw('savio_catalog_models_by_brand', d.catalogs.modelsByBrand);
+          if (Array.isArray(d.catalogs.categories)) this.saveRaw('savapp_catalog_categories', d.catalogs.categories);
+          if (Array.isArray(d.catalogs.brands)) this.saveRaw('savapp_catalog_brands', d.catalogs.brands);
+          if (Array.isArray(d.catalogs.accessories)) this.saveRaw('savapp_catalog_accessories', d.catalogs.accessories);
+          if (d.catalogs.modelsByBrand) this.saveRaw('savapp_catalog_models_by_brand', d.catalogs.modelsByBrand);
           if (Array.isArray(d.catalogs.aestheticConditions)) {
-            this.saveRaw('savio_catalog_aesthetic_conditions', d.catalogs.aestheticConditions);
+            this.saveRaw('savapp_catalog_aesthetic_conditions', d.catalogs.aestheticConditions);
           }
           if (Array.isArray(d.catalogs.stockCategoriesAtelier)) {
-            this.saveRaw('savio_stock_categories_hierarchy_atelier', d.catalogs.stockCategoriesAtelier);
+            this.saveRaw('savapp_stock_categories_hierarchy_atelier', d.catalogs.stockCategoriesAtelier);
           }
           if (Array.isArray(d.catalogs.stockCategoriesBoutique)) {
-            this.saveRaw('savio_stock_categories_hierarchy_boutique', d.catalogs.stockCategoriesBoutique);
+            this.saveRaw('savapp_stock_categories_hierarchy_boutique', d.catalogs.stockCategoriesBoutique);
           }
         }
 
@@ -6711,7 +6439,7 @@ ${taxSummaryXml}
         this.isHydratingFromDb = false;
       }
 
-      window.dispatchEvent(new CustomEvent('savio-db-synced'));
+      window.dispatchEvent(new CustomEvent('savapp-db-synced'));
       return { success: true };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Erreur lors de la récupération depuis la BDD.' };
@@ -6764,7 +6492,7 @@ ${taxSummaryXml}
               categories: this.getCategories(),
               brands: this.getBrands(),
               accessories: this.getAccessories(),
-              modelsByBrand: this.load('savio_catalog_models_by_brand', {}),
+              modelsByBrand: this.load('savapp_catalog_models_by_brand', {}),
               aestheticConditions: this.getAestheticConditions(),
               stockCategoriesAtelier: this.getStockCategoryHierarchy('atelier'),
               stockCategoriesBoutique: this.getStockCategoryHierarchy('boutique'),
@@ -6824,7 +6552,7 @@ ${taxSummaryXml}
     this.lastClosingFloat = 0;
     this.zReport = { ...INITIAL_Z_REPORT };
     this.persistAllLocal();
-    window.dispatchEvent(new CustomEvent('savio-db-synced'));
+    window.dispatchEvent(new CustomEvent('savapp-db-synced'));
   }
 
   async runInstallation(payload: {
@@ -7090,7 +6818,7 @@ ${taxSummaryXml}
   getDatabaseTables(): DatabaseTableInfo[] {
     const prefix = this.dbConfig.prefix || 'sav_';
     const modelsCount = Object.values(
-      this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {})
+      this.load<Record<string, string[]>>('savapp_catalog_models_by_brand', {})
     ).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
 
     return [
@@ -7376,7 +7104,7 @@ ${taxSummaryXml}
     const categories = this.getCategories();
     const brands = this.getBrands();
     const accessories = this.getAccessories();
-    const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
+    const modelsByBrand = this.load<Record<string, string[]>>('savapp_catalog_models_by_brand', {});
 
     return {
       version: '3.0.0-full-backup',
@@ -7456,7 +7184,7 @@ ${taxSummaryXml}
     }
 
     return `-- ====================================================================
--- SAV.IO COMPLETE DATABASE DUMP (Disaster Recovery & Migration Archive)
+-- sav.app COMPLETE DATABASE DUMP (Disaster Recovery & Migration Archive)
 -- Engine   : ${this.dbConfig.engine.toUpperCase()} 11.4 / MySQL 8.0+
 -- Host     : ${this.dbConfig.host}:${this.dbConfig.port}
 -- Database : ${this.dbConfig.database}
@@ -7468,10 +7196,10 @@ ${taxSummaryXml}
 -- ====================================================================
 
 -- --------------------------------------------------------------------
--- ARCHIVE RESTAURATION INTEGRALE SAV.IO (Snapshot Payload)
+-- ARCHIVE RESTAURATION INTEGRALE sav.app (Snapshot Payload)
 -- Ce bloc permet la restauration automatique et fidèle sur toute nouvelle instance
 -- --------------------------------------------------------------------
--- SAVIO_SNAPSHOT_START:${encodedSnapshot}:SAVIO_SNAPSHOT_END
+-- savapp_SNAPSHOT_START:${encodedSnapshot}:savapp_SNAPSHOT_END
 
 SET FOREIGN_KEY_CHECKS = 0;
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
@@ -7492,7 +7220,7 @@ CREATE TABLE \`${prefix}configuration\` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO \`${prefix}configuration\` (\`name\`, \`value\`, \`date_upd\`) VALUES
-('SAV_SHOP_NAME', 'SAV.IO Atelier Électronique', '${dateStr}'),
+('SAV_SHOP_NAME', 'sav.app Atelier Électronique', '${dateStr}'),
 ('SAV_DEFAULT_TVA', '20.00', '${dateStr}'),
 ('SAV_INTAKE_FEE_DEFAULT', '20.00', '${dateStr}'),
 ('SAV_DEPOSIT_PAID_DEFAULT', '0.00', '${dateStr}'),
@@ -7740,7 +7468,7 @@ SET FOREIGN_KEY_CHECKS = 1;
   generateFormattedSqlDump(options?: Partial<SqlExportOptions>): string {
     const opts: SqlExportOptions = {
       targetHost: options?.targetHost || 'ovh',
-      databaseName: options?.databaseName || this.dbConfig.database || 'savio_production',
+      databaseName: options?.databaseName || this.dbConfig.database || 'savapp_production',
       tablePrefix: options?.tablePrefix || this.dbConfig.prefix || 'sav_',
       includeDropTable: options?.includeDropTable ?? true,
       includeCreateDb: options?.includeCreateDb ?? false,
@@ -7821,7 +7549,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 
     // Header & Target Info
     sections.push(`-- ====================================================================
--- SAV.IO EXPORT SQL FORMATÉ POUR BASE DE DONNÉES EXTERNE
+-- sav.app EXPORT SQL FORMATÉ POUR BASE DE DONNÉES EXTERNE
 -- Cible Hébergeur : ${targetHostLabel}
 -- Base de Données : ${opts.databaseName}
 -- Préfixe Tables  : ${prefix}
@@ -7833,10 +7561,10 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- ====================================================================
 
 -- --------------------------------------------------------------------
--- ARCHIVE RESTAURATION INTEGRALE SAV.IO (Snapshot Payload)
--- Permet la réimportation automatique sur une nouvelle instance SAV.IO
+-- ARCHIVE RESTAURATION INTEGRALE sav.app (Snapshot Payload)
+-- Permet la réimportation automatique sur une nouvelle instance sav.app
 -- --------------------------------------------------------------------
--- SAVIO_SNAPSHOT_START:${encodedSnapshot}:SAVIO_SNAPSHOT_END
+-- savapp_SNAPSHOT_START:${encodedSnapshot}:savapp_SNAPSHOT_END
 
 SET FOREIGN_KEY_CHECKS = 0;
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
@@ -7865,7 +7593,7 @@ USE \`${opts.databaseName}\`;`);
 ) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
 
       const configRows: string[][] = [
-        [sqlVal('SAV_SHOP_NAME'), sqlVal(this.shopInfo.name || 'SAV.IO Atelier Électronique'), sqlVal(dateStr)],
+        [sqlVal('SAV_SHOP_NAME'), sqlVal(this.shopInfo.name || 'sav.app Atelier Électronique'), sqlVal(dateStr)],
         [sqlVal('SAV_SHOP_INFO_JSON'), sqlVal(JSON.stringify(this.shopInfo)), sqlVal(dateStr)],
         [sqlVal('SAV_TIIME_CONFIG_JSON'), sqlVal(JSON.stringify(this.tiimeConfig)), sqlVal(dateStr)],
         [sqlVal('SAV_Z_REPORT_JSON'), sqlVal(JSON.stringify(this.zReport)), sqlVal(dateStr)],
@@ -8174,7 +7902,7 @@ USE \`${opts.databaseName}\`;`);
       this.getCategories().forEach((c) => catRows.push([sqlVal('category'), sqlVal(null), sqlVal(c)]));
       this.getBrands().forEach((b) => catRows.push([sqlVal('brand'), sqlVal(null), sqlVal(b)]));
       this.getAccessories().forEach((a) => catRows.push([sqlVal('accessory'), sqlVal(null), sqlVal(a)]));
-      const modelsByBrand = this.load<Record<string, string[]>>('savio_catalog_models_by_brand', {});
+      const modelsByBrand = this.load<Record<string, string[]>>('savapp_catalog_models_by_brand', {});
       Object.entries(modelsByBrand).forEach(([br, mList]) => {
         if (Array.isArray(mList)) {
           mList.forEach((m) => catRows.push([sqlVal('model'), sqlVal(br), sqlVal(m)]));
@@ -8283,7 +8011,7 @@ SET FOREIGN_KEY_CHECKS = 1;
       let payload: any = null;
 
       // 1. Try extracting embedded snapshot from SQL dump
-      const snapshotMatch = rawText.match(/--\s*SAVIO_SNAPSHOT_START:(.*?):SAVIO_SNAPSHOT_END/s);
+      const snapshotMatch = rawText.match(/--\s*savapp_SNAPSHOT_START:(.*?):savapp_SNAPSHOT_END/s);
       if (snapshotMatch && snapshotMatch[1]) {
         try {
           const b64 = snapshotMatch[1].trim();
@@ -8354,25 +8082,25 @@ SET FOREIGN_KEY_CHECKS = 1;
             this.saveDeviceTaxonomy(payload.catalogs.deviceTaxonomy);
           }
           if (Array.isArray(payload.catalogs.categories)) {
-            this.saveRaw('savio_catalog_categories', payload.catalogs.categories);
+            this.saveRaw('savapp_catalog_categories', payload.catalogs.categories);
           }
           if (Array.isArray(payload.catalogs.brands)) {
-            this.saveRaw('savio_catalog_brands', payload.catalogs.brands);
+            this.saveRaw('savapp_catalog_brands', payload.catalogs.brands);
           }
           if (Array.isArray(payload.catalogs.accessories)) {
-            this.saveRaw('savio_catalog_accessories', payload.catalogs.accessories);
+            this.saveRaw('savapp_catalog_accessories', payload.catalogs.accessories);
           }
           if (payload.catalogs.modelsByBrand) {
-            this.saveRaw('savio_catalog_models_by_brand', payload.catalogs.modelsByBrand);
+            this.saveRaw('savapp_catalog_models_by_brand', payload.catalogs.modelsByBrand);
           }
           if (Array.isArray(payload.catalogs.aestheticConditions)) {
-            this.saveRaw('savio_catalog_aesthetic_conditions', payload.catalogs.aestheticConditions);
+            this.saveRaw('savapp_catalog_aesthetic_conditions', payload.catalogs.aestheticConditions);
           }
           if (Array.isArray(payload.catalogs.stockCategoriesAtelier)) {
-            this.saveRaw('savio_stock_categories_hierarchy_atelier', payload.catalogs.stockCategoriesAtelier);
+            this.saveRaw('savapp_stock_categories_hierarchy_atelier', payload.catalogs.stockCategoriesAtelier);
           }
           if (Array.isArray(payload.catalogs.stockCategoriesBoutique)) {
-            this.saveRaw('savio_stock_categories_hierarchy_boutique', payload.catalogs.stockCategoriesBoutique);
+            this.saveRaw('savapp_stock_categories_hierarchy_boutique', payload.catalogs.stockCategoriesBoutique);
           }
         }
 
@@ -8429,7 +8157,7 @@ SET FOREIGN_KEY_CHECKS = 1;
         };
       }
 
-      throw new Error('Format de sauvegarde non reconnu. Assurez-vous d\'importer un fichier .sql ou .json généré par SAV.IO.');
+      throw new Error('Format de sauvegarde non reconnu. Assurez-vous d\'importer un fichier .sql ou .json généré par sav.app.');
     } catch (err: any) {
       return {
         success: false,

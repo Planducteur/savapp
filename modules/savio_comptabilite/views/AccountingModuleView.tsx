@@ -80,7 +80,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
 
   const accountingModule = api
     .getModules()
-    .find((m) => m.id === 'mod_comptabilite' || m.technicalName === 'savio_comptabilite');
+    .find((m) => m.id === 'mod_comptabilite' || m.technicalName === 'savapp_comptabilite');
   const modConfig = accountingModule?.config || {};
 
   // Charges & achats form state

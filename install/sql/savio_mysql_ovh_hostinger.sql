@@ -1,5 +1,5 @@
 -- ====================================================================
--- SAV.IO - SCRIPT D'INITIALISATION COMPLET BASE DE DONNÉES
+-- sav.app - SCRIPT D'INITIALISATION COMPLET BASE DE DONNÉES
 -- Compatible : OVH Web Cloud, Hostinger hPanel, o2switch, cPanel
 -- SGBD Recommandé : MariaDB 10.5+ / 11.x ou MySQL 8.0+
 -- Encodage : UTF-8 Unicode (utf8mb4_unicode_ci) - Moteur InnoDB
@@ -24,7 +24,7 @@ CREATE TABLE `sav_configuration` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `sav_configuration` (`name`, `value`, `date_upd`) VALUES
-('SAV_SHOP_NAME', 'SAV.IO Atelier Électronique', NOW()),
+('SAV_SHOP_NAME', 'sav.app Atelier Électronique', NOW()),
 ('SAV_DEFAULT_TVA', '20.00', NOW()),
 ('SAV_INTAKE_FEE_DEFAULT', '20.00', NOW()),
 ('SAV_DEPOSIT_PAID_DEFAULT', '0.00', NOW()),
@@ -51,9 +51,9 @@ CREATE TABLE `sav_users` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `sav_users` (`id_user`, `first_name`, `last_name`, `name`, `email`, `role`, `title`, `has_passkey`, `has_totp_2fa`) VALUES
-('usr_1', 'Alexandre', 'Mercier', 'Alexandre Mercier', 'admin@sav.io', 'admin', 'Directeur Général & Administrateur', 1, 1),
-('usr_2', 'Thomas', 'Dubois', 'Thomas Dubois', 'tech@sav.io', 'technician', 'Technicien Micro-Soudure & Console', 1, 0),
-('usr_3', 'Sophie', 'Laurent', 'Sophie Laurent', 'accueil@sav.io', 'receptionist', 'Responsable Accueil & Facturation', 0, 1);
+('usr_1', 'Alexandre', 'Mercier', 'Alexandre Mercier', 'admin@sav.app', 'admin', 'Directeur Général & Administrateur', 1, 1),
+('usr_2', 'Thomas', 'Dubois', 'Thomas Dubois', 'tech@sav.app', 'technician', 'Technicien Micro-Soudure & Console', 1, 0),
+('usr_3', 'Sophie', 'Laurent', 'Sophie Laurent', 'accueil@sav.app', 'receptionist', 'Responsable Accueil & Facturation', 0, 1);
 
 -- --------------------------------------------------------
 -- Table: `sav_clients`

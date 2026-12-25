@@ -397,7 +397,7 @@ function detectRealAttachmentMime(buf: Buffer): 'application/pdf' | 'application
 
 function getAllowedEmailDomains(): Set<string> {
   return new Set(
-    String(process.env.SAVIO_EMAIL_ALLOWED_DOMAINS || '')
+    String(process.env.savapp_EMAIL_ALLOWED_DOMAINS || '')
       .split(/[\s,]+/)
       .map((d) => d.trim().toLowerCase().replace(/^@+/, ''))
       .filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(d))

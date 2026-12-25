@@ -97,7 +97,7 @@ export async function registerPasskeyForUser(
     const cred = (await navigator.credentials.create({
       publicKey: {
         challenge: b64UrlToUint8(chData.challenge) as BufferSource,
-        rp: { name: api.getShopInfo().name || 'SAV.IO Enterprise', id: rpId },
+        rp: { name: api.getShopInfo().name || 'sav.app Enterprise', id: rpId },
         user: {
           id: userIdBytes,
           name: user.email || user.id,

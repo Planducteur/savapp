@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================================
- * SAV.IO - Passerelle API PHP (redirection unique vers /api/index.php)
+ * sav.app - Passerelle API PHP (redirection unique vers /api/index.php)
  * ============================================================================
  * Le mode autonome legacy (auth HMAC maison et sonde SQL directe) a été
  * définitivement retiré pour supprimer toute surface d'authentification parallèle.

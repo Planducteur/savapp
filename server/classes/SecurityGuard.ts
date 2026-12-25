@@ -65,7 +65,7 @@ function getMaxPreviousVersions(): number {
 }
 
 export function getAccessTokenTtlSeconds(): number {
-  const mins = Number(process.env.SAVIO_ACCESS_TTL_MIN || DEFAULT_ACCESS_TTL_MIN);
+  const mins = Number(process.env.savapp_ACCESS_TTL_MIN || DEFAULT_ACCESS_TTL_MIN);
   const clamped = Number.isFinite(mins)
     ? Math.min(Math.max(mins, MIN_ACCESS_TTL_MIN), MAX_ACCESS_TTL_MIN)
     : DEFAULT_ACCESS_TTL_MIN;
@@ -73,7 +73,7 @@ export function getAccessTokenTtlSeconds(): number {
 }
 
 export function getRefreshTokenTtlDays(): number {
-  const days = Number(process.env.SAVIO_REFRESH_TTL_DAYS || 30);
+  const days = Number(process.env.savapp_REFRESH_TTL_DAYS || 30);
   return Number.isFinite(days) ? Math.min(Math.max(days, 1), 365) : 30;
 }
 
@@ -93,14 +93,14 @@ function getAllWebhookSecrets(): string[] {
 
 function deriveDbKeyFromSecret(secret: string): Buffer {
   return Buffer.from(
-    crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'savio-db-aes256gcm-salt', 'savio-pii-and-secrets-v1', 32)
+    crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), 'savapp-db-aes256gcm-salt', 'savapp-pii-and-secrets-v1', 32)
   );
 }
 
 const DEFAULT_KEY_ROTATION_DAYS = 90;
 
 export function getKeyRotationMaxAgeDays(): number {
-  const raw = Number(process.env.SAVIO_KEY_ROTATION_DAYS || DEFAULT_KEY_ROTATION_DAYS);
+  const raw = Number(process.env.savapp_KEY_ROTATION_DAYS || DEFAULT_KEY_ROTATION_DAYS);
   return Number.isFinite(raw) ? Math.min(Math.max(Math.round(raw), 7), 365) : DEFAULT_KEY_ROTATION_DAYS;
 }
 
@@ -441,15 +441,15 @@ export async function verifyAuthToken(token: string): Promise<SessionPayload | n
 }
 
 export function generateRefreshToken(sid: string): string {
-  return `savio_rt_${sid}.${crypto.randomBytes(36).toString('base64url')}`;
+  return `savapp_rt_${sid}.${crypto.randomBytes(36).toString('base64url')}`;
 }
 
 export function parseRefreshTokenSid(rawToken: string): string | null {
   const s = String(rawToken || '').trim();
-  if (!s.startsWith('savio_rt_')) return null;
+  if (!s.startsWith('savapp_rt_')) return null;
   const dotIdx = s.indexOf('.');
-  if (dotIdx <= 'savio_rt_'.length) return null;
-  const sid = s.slice('savio_rt_'.length, dotIdx);
+  if (dotIdx <= 'savapp_rt_'.length) return null;
+  const sid = s.slice('savapp_rt_'.length, dotIdx);
   return /^[a-zA-Z0-9_-]{8,64}$/.test(sid) ? sid : null;
 }
 
@@ -462,7 +462,7 @@ export function generateTrackingToken(): string {
 }
 
 export function hashTrackingToken(token: string): string {
-  return hashSecretToken(`savio-track-v1:${String(token).trim()}`);
+  return hashSecretToken(`savapp-track-v1:${String(token).trim()}`);
 }
 
 export function isTrustProxyEnabled(req: Request): boolean {
@@ -503,9 +503,9 @@ function isAiStudioPreviewHost(): boolean {
 
 export function isCrossSiteCookiesAllowed(isHttps: boolean, req?: Request): boolean {
   if (!isHttps) return false;
-  if (process.env.SAVIO_STRICT_FRAME_SELF === 'true') return false;
-  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') return true;
-  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'false') return false;
+  if (process.env.savapp_STRICT_FRAME_SELF === 'true') return false;
+  if (process.env.savapp_CROSS_SITE_COOKIES === 'true') return true;
+  if (process.env.savapp_CROSS_SITE_COOKIES === 'false') return false;
   if (isAiStudioPreviewHost()) return true;
   if (req) {
     const rawHost = isTrustProxyEnabled(req)
@@ -518,10 +518,10 @@ export function isCrossSiteCookiesAllowed(isHttps: boolean, req?: Request): bool
 }
 
 export function getFrameAncestorsPolicy(): { strictSelf: boolean; directive: string } {
-  if (process.env.SAVIO_STRICT_FRAME_SELF === 'true') {
+  if (process.env.savapp_STRICT_FRAME_SELF === 'true') {
     return { strictSelf: true, directive: "frame-ancestors 'self'" };
   }
-  const rawAllowlist = (process.env.SAVIO_FRAME_ANCESTORS || '').trim();
+  const rawAllowlist = (process.env.savapp_FRAME_ANCESTORS || '').trim();
   if (rawAllowlist) {
     const origins = rawAllowlist
       .split(/[\s,]+/)
@@ -553,7 +553,7 @@ export function setAuthCookies(
   const refreshTtlMs = (opts.refreshTtlSec ?? getRefreshTokenTtlDays() * 86400) * 1000;
 
   const crossSite = isCrossSiteCookiesAllowed(isHttps, req);
-  res.cookie('savio_access', opts.accessToken, {
+  res.cookie('savapp_access', opts.accessToken, {
     httpOnly: true,
     secure: isHttps,
     sameSite: crossSite ? 'none' : 'lax',
@@ -563,7 +563,7 @@ export function setAuthCookies(
   } as any);
 
   if (opts.refreshToken) {
-    res.cookie('savio_refresh', opts.refreshToken, {
+    res.cookie('savapp_refresh', opts.refreshToken, {
       httpOnly: true,
       secure: isHttps,
       sameSite: crossSite ? 'none' : 'lax',
@@ -583,11 +583,11 @@ export function clearAuthCookies(req: Request, res: Response): void {
     sameSite: crossSite ? 'none' : 'lax',
     ...(crossSite ? { partitioned: true } : {}),
   } as any;
-  res.clearCookie('savio_access', { ...baseOpts, path: '/' });
-  res.clearCookie('savio_access', { ...baseOpts, path: '/api' });
-  res.clearCookie('savio_refresh', { ...baseOpts, path: '/' });
-  res.clearCookie('savio_refresh', { ...baseOpts, path: '/api/v1/auth' });
-  res.clearCookie('savio_csrf_sid', { ...baseOpts, path: '/' });
+  res.clearCookie('savapp_access', { ...baseOpts, path: '/' });
+  res.clearCookie('savapp_access', { ...baseOpts, path: '/api' });
+  res.clearCookie('savapp_refresh', { ...baseOpts, path: '/' });
+  res.clearCookie('savapp_refresh', { ...baseOpts, path: '/api/v1/auth' });
+  res.clearCookie('savapp_csrf_sid', { ...baseOpts, path: '/' });
 }
 
 export function extractAccessTokenFromRequest(req: Request): string | null {
@@ -597,13 +597,13 @@ export function extractAccessTokenFromRequest(req: Request): string | null {
     if (bearer) return bearer;
   }
   const cookies = parseCookies(req);
-  return cookies.savio_access ? String(cookies.savio_access).trim() : null;
+  return cookies.savapp_access ? String(cookies.savapp_access).trim() : null;
 }
 
 export function extractRefreshTokenFromRequest(req: Request, bodyToken?: unknown): string | null {
   const cookies = parseCookies(req);
-  if (cookies.savio_refresh && String(cookies.savio_refresh).trim()) {
-    return String(cookies.savio_refresh).trim();
+  if (cookies.savapp_refresh && String(cookies.savapp_refresh).trim()) {
+    return String(cookies.savapp_refresh).trim();
   }
   if (typeof bodyToken === 'string' && bodyToken.trim()) {
     return bodyToken.trim();
@@ -791,7 +791,7 @@ export function generateTotpSecret(): string {
 }
 
 export function buildOtpAuthUri(opts: { secretBase32: string; email: string; issuer?: string }): string {
-  const issuer = encodeURIComponent(opts.issuer || 'SAV.IO Atelier');
+  const issuer = encodeURIComponent(opts.issuer || 'sav.app Atelier');
   const account = encodeURIComponent(opts.email);
   return `otpauth://totp/${issuer}:${account}?secret=${opts.secretBase32}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
 }
@@ -958,7 +958,7 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
     return {
       valid: false,
       code: 'TIMESTAMP_MISSING',
-      message: 'Horodatage (X-SAVIO-Timestamp) absent ou invalide.',
+      message: 'Horodatage (X-savapp-Timestamp) absent ou invalide.',
     };
   }
 
@@ -977,7 +977,7 @@ export function verifyWebhookHmacSha512AntiReplay(opts: {
     return {
       valid: false,
       code: 'NONCE_MISSING',
-      message: 'Identifiant unique (X-SAVIO-Nonce) manquant ou trop court.',
+      message: 'Identifiant unique (X-savapp-Nonce) manquant ou trop court.',
     };
   }
 
@@ -1288,14 +1288,14 @@ export async function resolveCsrfSubject(req: Request, res?: Response): Promise<
     return `usr:${session.sub}`;
   }
   const cookies = parseCookies(req);
-  if (cookies.savio_csrf_sid && /^[a-f0-9]{32}$/.test(cookies.savio_csrf_sid)) {
-    return `anon:${cookies.savio_csrf_sid}`;
+  if (cookies.savapp_csrf_sid && /^[a-f0-9]{32}$/.test(cookies.savapp_csrf_sid)) {
+    return `anon:${cookies.savapp_csrf_sid}`;
   }
   const newSid = crypto.randomBytes(16).toString('hex');
   if (res) {
     const isHttps = isRequestHttps(req);
     const crossSite = isCrossSiteCookiesAllowed(isHttps, req);
-    res.cookie('savio_csrf_sid', newSid, {
+    res.cookie('savapp_csrf_sid', newSid, {
       httpOnly: true,
       sameSite: crossSite ? 'none' : 'lax',
       secure: isHttps,
@@ -1455,7 +1455,7 @@ export function writeInstallLock(
     }
     return true;
   } catch (err) {
-    console.warn('[SAV.IO] Failed to write install.lock:', err);
+    console.warn('[sav.app] Failed to write install.lock:', err);
     return false;
   }
 }
@@ -1468,7 +1468,7 @@ export function removeInstallLock(): boolean {
     }
     return true;
   } catch (err) {
-    console.warn('[SAV.IO] Failed to remove install.lock:', err);
+    console.warn('[sav.app] Failed to remove install.lock:', err);
     return false;
   }
 }
@@ -1678,7 +1678,7 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       res.status(403).json({
         success: false,
         code: 'FORBIDDEN_DIRECTORY',
-        message: 'Accès direct interdit (protection système SAV.IO).',
+        message: 'Accès direct interdit (protection système sav.app).',
       });
       return;
     }
@@ -1741,7 +1741,7 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
 
 export function strictCorsMiddleware() {
   const allowedOrigins = new Set(
-    (process.env.SAVIO_ALLOWED_ORIGINS || '')
+    (process.env.savapp_ALLOWED_ORIGINS || '')
       .split(',')
       .map((s) => s.trim())
       .filter((raw) => {
@@ -1807,9 +1807,9 @@ export function strictCorsMiddleware() {
 }
 
 export function isDebugModeAllowed(): boolean {
-  if (process.env.SAVIO_DEBUG !== 'true') return false;
+  if (process.env.savapp_DEBUG !== 'true') return false;
   const isProd = process.env.NODE_ENV === 'production';
-  if (isProd && process.env.SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
+  if (isProd && process.env.savapp_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
     return false;
   }
   return true;
@@ -1825,26 +1825,26 @@ export function publicErrorMessage(err: any, fallback = 'Erreur interne du serve
 export function assertSafeProductionConfig(isProduction: boolean): void {
   if (!isProduction) return;
   const dangerousFlags: string[] = [];
-  if (process.env.SAVIO_DEBUG === 'true') dangerousFlags.push('SAVIO_DEBUG=true');
-  if (process.env.SAVIO_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('SAVIO_ALLOW_PROJECT_ZIP_DEPLOY=true');
-  if (process.env.SAVIO_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('SAVIO_CROSS_SITE_COOKIES=true');
-  if (process.env.SAVIO_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('SAVIO_ENABLE_PHP_LOGIN=true');
-  if (process.env.SAVIO_TRACK_REQUIRE_TOKEN === 'false') dangerousFlags.push('SAVIO_TRACK_REQUIRE_TOKEN=false');
+  if (process.env.savapp_DEBUG === 'true') dangerousFlags.push('savapp_DEBUG=true');
+  if (process.env.savapp_ALLOW_PROJECT_ZIP_DEPLOY === 'true') dangerousFlags.push('savapp_ALLOW_PROJECT_ZIP_DEPLOY=true');
+  if (process.env.savapp_CROSS_SITE_COOKIES === 'true') dangerousFlags.push('savapp_CROSS_SITE_COOKIES=true');
+  if (process.env.savapp_ENABLE_PHP_LOGIN === 'true') dangerousFlags.push('savapp_ENABLE_PHP_LOGIN=true');
+  if (process.env.savapp_TRACK_REQUIRE_TOKEN === 'false') dangerousFlags.push('savapp_TRACK_REQUIRE_TOKEN=false');
 
   if (dangerousFlags.length > 0) {
     const msg = `Configuration production dangereuse détectée (${dangerousFlags.join(', ')}).`;
     logger.security('SECURITY', 'UNSAFE_PROD_CONFIG', msg, { status: 'blocked' });
-    if (process.env.SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
-      throw new Error(`${msg} Désactivez ces options ou définissez SAVIO_ALLOW_UNSAFE_PROD_OVERRIDE=true en fenêtre de maintenance.`);
+    if (process.env.savapp_ALLOW_UNSAFE_PROD_OVERRIDE !== 'true') {
+      throw new Error(`${msg} Désactivez ces options ou définissez savapp_ALLOW_UNSAFE_PROD_OVERRIDE=true en fenêtre de maintenance.`);
     }
-    console.warn(`[SAV.IO SECURITY WARNING] ${msg} (override explicite actif)`);
+    console.warn(`[sav.app SECURITY WARNING] ${msg} (override explicite actif)`);
   }
 
   if (process.env.FORCE_HTTPS !== 'true') {
     logger.security('WARN', 'PROD_HTTPS_NOT_FORCED', 'FORCE_HTTPS n’est pas activé en production.', { status: 'ok' });
   }
-  if (process.env.SAVIO_STRICT_FRAME_SELF !== 'true') {
-    logger.security('WARN', 'PROD_FRAME_NOT_STRICT', 'SAVIO_STRICT_FRAME_SELF n’est pas activé en production.', { status: 'ok' });
+  if (process.env.savapp_STRICT_FRAME_SELF !== 'true') {
+    logger.security('WARN', 'PROD_FRAME_NOT_STRICT', 'savapp_STRICT_FRAME_SELF n’est pas activé en production.', { status: 'ok' });
   }
 }
 
@@ -1865,9 +1865,10 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Vary', 'Accept-Encoding');
 
-      const maxCompressBytes = Number(process.env.SAVIO_MAX_COMPRESS_BYTES || 2 * 1024 * 1024);
+      const maxCompressBytes = Number(process.env.savapp_MAX_COMPRESS_BYTES || 16 * 1024 * 1024);
       if (buf.length < 1024 || buf.length > maxCompressBytes) {
-        return origJson(body);
+        res.setHeader('Content-Length', buf.length);
+        return res.send(buf);
       }
 
       if (supportsBr) {
@@ -1877,7 +1878,8 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
           (err, compressed) => {
             if (res.headersSent) return;
             if (err || !compressed) {
-              origJson(body);
+              res.setHeader('Content-Length', buf.length);
+              res.send(buf);
               return;
             }
             compressedResponsesCount++;
@@ -1892,7 +1894,8 @@ export function apiCompressionMiddleware(req: Request, res: Response, next: Next
       zlib.gzip(buf, { level: 6 }, (err, compressed) => {
         if (res.headersSent) return;
         if (err || !compressed) {
-          origJson(body);
+          res.setHeader('Content-Length', buf.length);
+          res.send(buf);
           return;
         }
         compressedResponsesCount++;
@@ -1920,7 +1923,7 @@ export function getSecurityPostureSummary() {
     blockedAttemptsSession: totalBlockedCount,
     securityHeadersEnabled: true,
     forceHttps: process.env.FORCE_HTTPS === 'true',
-    strictFrameSelf: process.env.SAVIO_STRICT_FRAME_SELF === 'true',
+    strictFrameSelf: process.env.savapp_STRICT_FRAME_SELF === 'true',
     compressionEnabled: true,
     compressedResponsesCount,
     rbacRoles: ['admin', 'technician', 'receptionist'],

@@ -105,10 +105,10 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
 
   useEffect(() => {
     const bump = () => setRevision((v) => v + 1);
-    window.addEventListener('savio-db-synced', bump);
+    window.addEventListener('savapp-db-synced', bump);
     const timer = window.setInterval(bump, 30000);
     return () => {
-      window.removeEventListener('savio-db-synced', bump);
+      window.removeEventListener('savapp-db-synced', bump);
       window.clearInterval(timer);
     };
   }, []);

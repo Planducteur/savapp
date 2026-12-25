@@ -1,5 +1,5 @@
 # ============================================================================
-# SAV.IO Enterprise - Configuration Apache .htaccess (Architecture PrestaShop)
+# sav.app Enterprise - Configuration Apache .htaccess (Architecture PrestaShop)
 # ============================================================================
 
 Options -Indexes -MultiViews
@@ -16,7 +16,7 @@ DirectoryIndex index.php index.html
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
     Header always set X-XSS-Protection "0"
-    Header always set X-SAVIO-NF525-Compliance "STRICT-ENFORCED"
+    Header always set X-savapp-NF525-Compliance "STRICT-ENFORCED"
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" env=HTTPS
     Header unset X-Powered-By
 </IfModule>
@@ -26,7 +26,7 @@ DirectoryIndex index.php index.html
     RewriteEngine On
     RewriteRule ^\.(git|github|agents|claude|codex|opencode|impeccable)(/|$) - [F,L]
     RewriteRule ^(config|var|server|classes|src|node_modules|scripts|graphify-out)(/|$) - [F,L]
-    RewriteRule ^install/(sql|install\.lock|savio-manifest\.json) - [F,L]
+    RewriteRule ^install/(sql|install\.lock|savapp-manifest\.json) - [F,L]
 
     # Route compilée des appels SPA /api/v1/* vers /api/index.php sur hébergement mutualisé
     RewriteCond %{REQUEST_FILENAME} !-f
@@ -56,10 +56,20 @@ DirectoryIndex index.php index.html
 # 4. Cache navigateur des assets statiques compilés
 <IfModule mod_expires.c>
     ExpiresActive On
-    ExpiresByType text/css "access plus 1 month"
-    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType text/html "access plus 0 seconds"
+    ExpiresByType text/css "access plus 1 year"
+    ExpiresByType application/javascript "access plus 1 year"
     ExpiresByType image/svg+xml "access plus 1 month"
     ExpiresByType image/png "access plus 1 month"
     ExpiresByType image/webp "access plus 1 month"
     ExpiresByType font/woff2 "access plus 1 year"
+</IfModule>
+
+<IfModule mod_headers.c>
+    <FilesMatch "^index\.html$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "\.(js|mjs|css)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
 </IfModule>

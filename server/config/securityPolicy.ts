@@ -15,7 +15,7 @@ export const COMMON_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.
   'Cross-Origin-Resource-Policy': 'same-origin',
   'X-Permitted-Cross-Domain-Policies': 'none',
   'X-XSS-Protection': '0',
-  'X-SAVIO-NF525-Compliance': 'STRICT-ENFORCED',
+  'X-savapp-NF525-Compliance': 'STRICT-ENFORCED',
 });
 
 /**

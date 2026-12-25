@@ -1,11 +1,11 @@
 <?php
 /**
  * ============================================================================
- * SAV.IO Enterprise - Installeur Web PHP (Dossier /install/ type PrestaShop)
+ * sav.app Enterprise - Installeur Web PHP (Dossier /install/ type PrestaShop)
  * ============================================================================
  * Étapes :
  * 1. Vérification environnement PHP (PHP 8+, ext-zip, pdo_mysql, écriture /var/unpack, /modules, /config)
- * 2. Décompression optionnelle d'un package savio.zip / module.zip via /var/unpack/
+ * 2. Décompression optionnelle d'un package savapp.zip / module.zip via /var/unpack/
  * 3. Connexion MySQL / MariaDB, exécution de /install/sql/schema.sql
  * 4. Création du compte administrateur & génération de /config/settings.inc.php
  * 5. Verrouillage automatique via /install/install.lock
@@ -15,8 +15,8 @@
 declare(strict_types=1);
 
 $rootDir = dirname(__DIR__);
-require_once $rootDir . '/classes/SavioCore.php';
-savio_send_security_headers(false);
+require_once $rootDir . '/classes/savappCore.php';
+savapp_send_security_headers(false);
 
 $installDir = __DIR__;
 $lockFile = $installDir . '/install.lock';
@@ -34,7 +34,7 @@ if (file_exists($lockFile) && file_exists($configFile)) {
     echo '<body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:40px;">';
     echo '<div style="max-width:600px;margin:0 auto;background:#020617;border:1px solid #334155;border-radius:14px;padding:28px;">';
     echo '<h2>Sécurité : Dossier /install verrouillé</h2>';
-    echo '<p>SAV.IO est déjà installé (<code>/install/install.lock</code> présent). Supprimez ou renommez le dossier <code>/install</code> en production.</p>';
+    echo '<p>sav.app est déjà installé (<code>/install/install.lock</code> présent). Supprimez ou renommez le dossier <code>/install</code> en production.</p>';
     echo '<a href="../index.php" style="color:#60a5fa;">Accéder à l\'application</a>';
     echo '</div></body></html>';
     exit;
@@ -70,7 +70,7 @@ $success = null;
 $unpackLogs = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    savio_rate_limit_check($rootDir, 'php_install', 15, 60);
+    savapp_rate_limit_check($rootDir, 'php_install', 15, 60);
     $originHeader = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
     $hostHeader = explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0];
     if ($originHeader !== '' && $hostHeader !== '' && parse_url($originHeader, PHP_URL_HOST) !== $hostHeader) {
@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string)($_POST['action'] ?? 'install_db');
 
     if ($action === 'unpack_zip') {
-        savio_log($rootDir, 'security', 'SECURITY', 'PHP_INSTALL_UNPACK_DISABLED', "Tentative d'upload ZIP bloquée dans /install/index.php (fonctionnalité désactivée pour sécurité).", ['status' => 'blocked']);
+        savapp_log($rootDir, 'security', 'SECURITY', 'PHP_INSTALL_UNPACK_DISABLED', "Tentative d'upload ZIP bloquée dans /install/index.php (fonctionnalité désactivée pour sécurité).", ['status' => 'blocked']);
         http_response_code(410);
         $error = "L'import d'archives .zip depuis l'installeur PHP est désactivé par sécurité. Déployez vos fichiers via SFTP/CI-CD avant de lancer la configuration SQL.";
     } elseif ($action === 'install_db') {
@@ -107,11 +107,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($dbName === '' || $dbUser === '') {
                 throw new RuntimeException("Nom de base et utilisateur SQL obligatoires.");
             }
-            savio_validate_db_host($dbHost, $dbPort);
+            savapp_validate_db_host($dbHost, $dbPort);
             if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
                 throw new RuntimeException("Email administrateur valide requis.");
             }
-            $pwdErr = savio_validate_password_strength($adminPass);
+            $pwdErr = savapp_validate_password_strength($adminPass);
             if ($pwdErr !== null) {
                 throw new RuntimeException($pwdErr);
             }
@@ -141,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             // Créer le compte administrateur
             $adminId = 'usr_admin_' . time();
-            $passHash = savio_hash_password_argon2id($adminPass);
+            $passHash = savapp_hash_password_argon2id($adminPass);
             $usrStmt = $pdo->prepare("INSERT INTO `{$dbPrefix}users` (`id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at`) VALUES (?, ?, ?, ?, 'admin', 'Directeur & Administrateur', 0, 0, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `password_hash` = VALUES(`password_hash`)");
             $usrStmt->execute([$adminId, $adminName, $adminEmail, $passHash, date('c')]);
 
@@ -151,23 +151,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $appSecret = bin2hex(random_bytes(32));
             $settingsContent = "<?php\n"
-                . "// Fichier généré par l'installeur SAV.IO le " . date('c') . "\n"
+                . "// Fichier généré par l'installeur sav.app le " . date('c') . "\n"
                 . "define('_DB_SERVER_', " . var_export($dbHost, true) . ");\n"
                 . "define('_DB_PORT_', " . var_export($dbPort, true) . ");\n"
                 . "define('_DB_NAME_', " . var_export($dbName, true) . ");\n"
                 . "define('_DB_USER_', " . var_export($dbUser, true) . ");\n"
                 . "define('_DB_PASSWD_', " . var_export($dbPass, true) . ");\n"
                 . "define('_DB_PREFIX_', " . var_export($dbPrefix, true) . ");\n"
-                . "define('_SAVIO_SECRET_', " . var_export($appSecret, true) . ");\n"
-                . "define('_SAVIO_INSTALLED_', true);\n";
+                . "define('_savapp_SECRET_', " . var_export($appSecret, true) . ");\n"
+                . "define('_savapp_INSTALLED_', true);\n";
             file_put_contents($configFile, $settingsContent);
             chmod($configFile, 0600);
             file_put_contents($lockFile, date('c'));
 
             $success = "Installation PHP terminée ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et /install verrouillé.";
         } catch (Throwable $e) {
-            savio_log($rootDir, 'app', 'ERROR', 'PHP_INSTALL_ERROR', $e->getMessage());
-            $error = savio_public_error($e, "Erreur lors de l'installation. Vérifiez les paramètres SQL et consultez les journaux.");
+            savapp_log($rootDir, 'app', 'ERROR', 'PHP_INSTALL_ERROR', $e->getMessage());
+            $error = savapp_public_error($e, "Erreur lors de l'installation. Vérifiez les paramètres SQL et consultez les journaux.");
         }
     }
 }
@@ -177,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SAV.IO — Installeur PHP &amp; Décompression</title>
+  <title>sav.app — Installeur PHP &amp; Décompression</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
     .wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 20px; }
@@ -198,7 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
   <div class="wrap">
     <div class="card">
-      <h1>Assistant d'Installation PHP SAV.IO (Architecture PrestaShop)</h1>
+      <h1>Assistant d'Installation PHP sav.app (Architecture PrestaShop)</h1>
       <p style="font-size:13px;color:#94a3b8;">Dossier d'installation : <code>/install/</code> · Dossier de décompression : <code>/var/unpack/</code> · Dossier des modules : <code>/modules/</code> · API PHP : <code>/api/index.php</code></p>
       <?php if ($success): ?><div class="alert alert-ok"><?= esc($success) ?></div><?php endif; ?>
       <?php if ($error): ?><div class="alert alert-err"><?= esc($error) ?></div><?php endif; ?>
@@ -223,7 +223,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="grid2">
           <div><label>Hôte MySQL</label><input name="db_host" value="127.0.0.1" required /></div>
           <div><label>Port</label><input name="db_port" type="number" value="3306" required /></div>
-          <div><label>Nom de la base</label><input name="db_name" placeholder="savio_prod" required /></div>
+          <div><label>Nom de la base</label><input name="db_name" placeholder="savapp_prod" required /></div>
           <div><label>Préfixe des tables</label><input name="db_prefix" value="sav_" required /></div>
           <div><label>Utilisateur SQL</label><input name="db_user" required /></div>
           <div><label>Mot de passe SQL</label><input name="db_pass" type="password" /></div>

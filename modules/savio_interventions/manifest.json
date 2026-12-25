@@ -1,10 +1,10 @@
 {
   "id": "mod_interventions",
-  "technicalName": "savio_interventions",
+  "technicalName": "savapp_interventions",
   "name": "Interventions Extérieures & Sur Site",
   "version": "1.0.0",
   "description": "Module autonome de gestion des interventions à domicile et sur site : planification, calcul automatique des frais kilométriques, suivi d'avancement, liens GPS et transfert direct en ticket SAV atelier.",
-  "author": "SAV.IO Extensions",
+  "author": "sav.app Extensions",
   "category": "custom",
   "enabled": true,
   "isCore": false,

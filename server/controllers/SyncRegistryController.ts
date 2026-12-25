@@ -80,11 +80,11 @@ function getDefaultPlatform(): TargetPlatform {
 }
 
 function loadSyncConfig(): StoredSyncRegistryConfig {
-  const envUrl = String(process.env.SAVIO_SYNC_REGISTRY_URL || '').trim().replace(/\/+$/, '');
-  const envRepo = String(process.env.SAVIO_SYNC_GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
-  const envApiKey = String(process.env.SAVIO_SYNC_API_KEY || '').trim();
-  const envAppId = String(process.env.SAVIO_SYNC_APP_ID || 'savio').trim() || 'savio';
-  const envChannelRaw = String(process.env.SAVIO_SYNC_CHANNEL || 'stable').trim() as ReleaseChannel;
+  const envUrl = String(process.env.savapp_SYNC_REGISTRY_URL || '').trim().replace(/\/+$/, '');
+  const envRepo = String(process.env.savapp_SYNC_GITHUB_REPO || DEFAULT_GITHUB_REPO).trim();
+  const envApiKey = String(process.env.savapp_SYNC_API_KEY || '').trim();
+  const envAppId = String(process.env.savapp_SYNC_APP_ID || 'savapp').trim() || 'savapp';
+  const envChannelRaw = String(process.env.savapp_SYNC_CHANNEL || 'stable').trim() as ReleaseChannel;
   const envChannel: ReleaseChannel = VALID_CHANNELS.has(envChannelRaw) ? envChannelRaw : 'stable';
 
   const fallback: StoredSyncRegistryConfig = {
@@ -153,7 +153,7 @@ function saveSyncConfig(cfg: StoredSyncRegistryConfig): void {
 }
 
 function readLocalAppManifest(): { version: string; coreModules: string[]; raw: Record<string, any> } {
-  const manifestPath = safeResolveUnder(INSTALL_DIR, 'savio-manifest.json');
+  const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
   const raw = fs.existsSync(manifestPath)
     ? safeJsonParse<Record<string, any>>(fs.readFileSync(manifestPath, 'utf8'), {})
     : {};
@@ -230,7 +230,7 @@ function extractRemoteErrorMessage(payload: any, fallback: string): string {
 function buildRegistryHeaders(cfg: StoredSyncRegistryConfig, licenseKey?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    'User-Agent': 'SAVIO-Enterprise-Sync/2.7',
+    'User-Agent': 'savapp-Enterprise-Sync/2.7',
   };
   if (cfg.apiKey) {
     headers['X-API-Key'] = cfg.apiKey;
@@ -281,7 +281,7 @@ async function safeGithubFetch(
       ...rest,
       redirect: 'manual',
       headers: {
-        'User-Agent': 'SAVIO-Enterprise-Sync/2.7',
+        'User-Agent': 'savapp-Enterprise-Sync/2.7',
         ...(rest.headers || {}),
       },
       signal: rest.signal || AbortSignal.timeout(timeoutMs),
@@ -519,12 +519,12 @@ function buildModuleZipInMemory(params: {
 
   const hooksList = params.hooks && params.hooks.length > 0 ? params.hooks : ['actionTicketStatusChanged'];
   const manifest = {
-    id: params.id || `mod_${techName.replace(/^savio_/, '')}`,
+    id: params.id || `mod_${techName.replace(/^savapp_/, '')}`,
     technicalName: techName,
     name: params.displayName || techName,
     version: params.version,
     description: params.description,
-    author: params.author || 'SAV.IO Core Team',
+    author: params.author || 'sav.app Core Team',
     category: params.category || 'custom',
     enabled: true,
     isCore: Boolean(params.isCore),
@@ -545,14 +545,14 @@ function buildModuleZipInMemory(params: {
   }
 
   const entryFile = params.entryPoint || `${techName}.js`;
-  const jsCode = `// Module SAV.IO ${techName} v${params.version}\nexport const moduleInfo = ${JSON.stringify(
+  const jsCode = `// Module sav.app ${techName} v${params.version}\nexport const moduleInfo = ${JSON.stringify(
     manifest,
     null,
     2
   )};\nexport function install(registerHook) {\n  return ${JSON.stringify(
     hooksList
   )}.every((h) => registerHook(h));\n}\n`;
-  const readme = `# Module SAV.IO : ${manifest.name} (${params.version})\n\n${params.description}\n`;
+  const readme = `# Module sav.app : ${manifest.name} (${params.version})\n\n${params.description}\n`;
 
   zip.addFile(`${techName}/manifest.json`, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
   zip.addFile(`${techName}/hooks.json`, Buffer.from(JSON.stringify(hooksJson, null, 2), 'utf8'));
@@ -687,7 +687,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
                 name: spec.name,
                 displayName: spec.displayName || spec.name,
                 category: spec.category || 'custom',
-                author: spec.author || 'SAV.IO Core Team',
+                author: spec.author || 'sav.app Core Team',
                 isCore: Boolean(spec.isCore),
                 hooks: spec.hooks || [],
                 config: spec.config || {},
@@ -717,7 +717,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
           for (const rel of relSpecs) {
             releases.push({
               id: rel.id,
-              appId: rel.appId || 'savio',
+              appId: rel.appId || 'savapp',
               version: rel.version,
               channel: rel.channel || 'stable',
               platform: rel.platform || 'universal',
@@ -725,7 +725,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
               yanked: false,
               releaseNotes: rel.releaseNotes || '',
               requiredModules: rel.requiredModules || {},
-              fileName: `${rel.appId || 'savio'}-${rel.version}-${rel.platform || 'universal'}.zip`,
+              fileName: `${rel.appId || 'savapp'}-${rel.version}-${rel.platform || 'universal'}.zip`,
               sizeBytes: 4096,
               sha256: '',
               downloads: Number(rel.downloads || 0),
@@ -754,7 +754,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
             : null;
           releases.push({
             id: `gh-${r.id}`,
-            appId: 'savio',
+            appId: 'savapp',
             version: tagVer,
             channel: r.prerelease ? 'beta' : 'stable',
             platform: 'universal',
@@ -762,7 +762,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
             yanked: Boolean(r.draft),
             releaseNotes: String(r.body || r.name || `Release ${r.tag_name}`).trim(),
             requiredModules: {},
-            fileName: zipAsset?.name || `savio-${tagVer}.zip`,
+            fileName: zipAsset?.name || `savapp-${tagVer}.zip`,
             sizeBytes: Number(zipAsset?.size || 0),
             sha256: '',
             downloads: Number(zipAsset?.download_count || 0),
@@ -811,7 +811,7 @@ async function fetchGithubRegistryBundle(repo: string): Promise<GithubSyncBundle
                 name: mJson.technicalName || modDir,
                 displayName: mJson.name || modDir,
                 category: mJson.category || 'custom',
-                author: mJson.author || 'SAV.IO Community',
+                author: mJson.author || 'sav.app Community',
                 isCore: Boolean(mJson.isCore),
                 hooks: Array.isArray(mJson.hooks) ? mJson.hooks : [],
                 config: mJson.config || {},
@@ -2098,12 +2098,12 @@ export function registerSyncRegistryRoutes(app: Express) {
 
           let wrapperPrefix = '';
           if (
-            !relPaths.includes('install/savio-manifest.json') &&
+            !relPaths.includes('install/savapp-manifest.json') &&
             !relPaths.includes('package.json') &&
-            !relPaths.includes('savio-project.json')
+            !relPaths.includes('savapp-project.json')
           ) {
             const wrapped = relPaths.find(
-              (p) => p.split('/').length === 2 && (p.endsWith('/package.json') || p.endsWith('/savio-project.json'))
+              (p) => p.split('/').length === 2 && (p.endsWith('/package.json') || p.endsWith('/savapp-project.json'))
             );
             if (wrapped) wrapperPrefix = `${wrapped.split('/')[0]}/`;
           }
@@ -2113,7 +2113,7 @@ export function registerSyncRegistryRoutes(app: Express) {
           stagingJobDir = safeResolveUnder(UNPACK_PROJECT_DIR, jobId);
           fs.mkdirSync(stagingJobDir, { recursive: true });
 
-          const archiveDest = safeResolveUnder(UNPACK_PROJECT_DIR, release.fileName || `savio-v${release.version}.zip`);
+          const archiveDest = safeResolveUnder(UNPACK_PROJECT_DIR, release.fileName || `savapp-v${release.version}.zip`);
           fs.writeFileSync(archiveDest, zipBuf);
 
           const safeCorePrefixes = ['dist/', 'assets/', 'public/', 'api/', 'classes/', 'install/'];
@@ -2174,8 +2174,8 @@ export function registerSyncRegistryRoutes(app: Express) {
           }
         }
 
-        // Update install/savio-manifest.json
-        const manifestDest = safeResolveUnder(INSTALL_DIR, 'savio-manifest.json');
+        // Update install/savapp-manifest.json
+        const manifestDest = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
         const currentManifestObj = readLocalAppManifest().raw;
         const mergedManifest = {
           ...currentManifestObj,
@@ -2248,7 +2248,7 @@ export function registerSyncRegistryRoutes(app: Express) {
         }
 
         cacheManager.clearAll();
-        logger.info('SYNC_APP_UPDATED', `Mise à jour SAV.IO v${release.version} appliquée depuis savapp-sync`, {
+        logger.info('SYNC_APP_UPDATED', `Mise à jour sav.app v${release.version} appliquée depuis savapp-sync`, {
           actorId: (req as any).sessionUser?.sub,
           ip: extractClientIp(req),
         });
@@ -2261,7 +2261,7 @@ export function registerSyncRegistryRoutes(app: Express) {
           updatedModules,
           moduleErrors,
           unpackDir: `/var/unpack/project/${jobId}`,
-          message: `SAV.IO mis à jour vers v${release.version}${
+          message: `sav.app mis à jour vers v${release.version}${
             updatedModules.length > 0 ? ` (${updatedModules.length} module(s) synchronisé(s))` : ''
           }.`,
         });

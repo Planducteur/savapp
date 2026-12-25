@@ -28,3 +28,5 @@
 {"id":"log_1798208224521_72pno","timestamp":"2026-12-25T14:17:04.521Z","level":"INFO","channel":"sql","action":"DB_AUTOCONNECT","status":"ok","details":"Auto-connected to postgresql (aws-1-eu-west-1.pooler.supabase.com/postgres) via .env"}
 {"id":"log_1798219423175_40zbj","timestamp":"2026-12-25T17:23:43.175Z","level":"INFO","channel":"sql","action":"DB_AUTOCONNECT","status":"ok","details":"Auto-connected to postgresql (aws-1-eu-west-1.pooler.supabase.com/postgres) via .env"}
 {"id":"log_1798219494373_oao20","timestamp":"2026-12-25T17:24:54.373Z","level":"INFO","channel":"sql","action":"DB_AUTOCONNECT","status":"ok","details":"Auto-connected to postgresql (aws-1-eu-west-1.pooler.supabase.com/postgres) via .env"}
+{"id":"log_1798237758464_fsvzl","timestamp":"2026-12-25T22:29:18.464Z","level":"INFO","channel":"sql","action":"DB_CONNECT","ip":"127.0.0.1","status":"ok","details":"Connexion établie vers postgres (postgresql)"}
+{"id":"log_1798237844757_2cneo","timestamp":"2026-12-25T22:30:44.757Z","level":"INFO","channel":"sql","action":"DB_AUTOCONNECT","status":"ok","details":"Auto-connected to postgresql (aws-1-eu-west-1.pooler.supabase.com/postgres) via .env"}

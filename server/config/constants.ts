@@ -190,7 +190,7 @@ export function enforceConfigSecretPermissions(): number {
 }
 
 export function resolveSessionSecretInfo(): { secret: string; source: SessionSecretSource; ephemeral: boolean } {
-  const envSecret = (process.env.SAVIO_SESSION_SECRET || process.env.SESSION_SECRET || '').trim();
+  const envSecret = (process.env.savapp_SESSION_SECRET || process.env.SESSION_SECRET || '').trim();
   if (envSecret.length >= 16) {
     return { secret: envSecret, source: 'env', ephemeral: false };
   }
@@ -216,8 +216,8 @@ export function resolveEd25519KeyPair(): {
   publicKeyPem: string;
   source: SessionSecretSource;
 } {
-  const envPriv = (process.env.SAVIO_ED25519_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-  const envPub = (process.env.SAVIO_ED25519_PUBLIC_KEY || '').replace(/\\n/g, '\n').trim();
+  const envPriv = (process.env.savapp_ED25519_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
+  const envPub = (process.env.savapp_ED25519_PUBLIC_KEY || '').replace(/\\n/g, '\n').trim();
   if (envPriv.includes('BEGIN PRIVATE KEY') && envPub.includes('BEGIN PUBLIC KEY')) {
     return { privateKeyPem: envPriv, publicKeyPem: envPub, source: 'env' };
   }
@@ -251,7 +251,7 @@ export function resolveEd25519KeyPair(): {
 }
 
 export function resolveWebhookHmacSecret(): string {
-  const envWebhook = (process.env.SAVIO_WEBHOOK_SECRET || '').trim();
+  const envWebhook = (process.env.savapp_WEBHOOK_SECRET || '').trim();
   if (envWebhook.length >= 24) {
     return envWebhook;
   }
@@ -342,7 +342,7 @@ export function loadOrInitSecretsKeyring(): SecretsKeyring {
       current: {
         kid: makeKid('wh'),
         createdAt: nowIso,
-        source: (process.env.SAVIO_WEBHOOK_SECRET || '').trim().length >= 24 ? 'env' : 'keyfile',
+        source: (process.env.savapp_WEBHOOK_SECRET || '').trim().length >= 24 ? 'env' : 'keyfile',
         secret: webhookSecret,
       },
       previous: [],

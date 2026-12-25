@@ -1,4 +1,4 @@
 /**
- * Module PrestaShop-style : Bonus Réparation QualiRépar (savio_qualirepar)
+ * Module PrestaShop-style : Bonus Réparation QualiRépar (savapp_qualirepar)
  */
-export { default as SavioQualireparModule } from './savio_qualirepar.js';
+export { default as savappQualireparModule } from './savapp_qualirepar.js';

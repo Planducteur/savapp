@@ -1,6 +1,6 @@
-# Module `savio_interventions` — Interventions Extérieures & Sur Site
+# Module `savapp_interventions` — Interventions Extérieures & Sur Site
 
-Module autonome SAV.IO pour planifier, suivre et clôturer les interventions à domicile ou en entreprise :
+Module autonome sav.app pour planifier, suivre et clôturer les interventions à domicile ou en entreprise :
 
 - Planification de missions avec sélection/création rapide du client et synchronisation d'adresse
 - Calcul automatique de la distance routière et des frais de déplacement depuis la boutique

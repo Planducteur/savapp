@@ -512,7 +512,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
     setCurrentStep('progress');
     setInstallProgress(15);
     setCurrentLog('Initialisation...');
-    setLogs(['> Initialisation du moteur d\'installation SAV.IO...']);
+    setLogs(['> Initialisation du moteur d\'installation sav.app...']);
 
     if (hasRemoteDb) {
       setLogs((prev) => [
@@ -540,7 +540,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       adminAccount: {
         ...adminAccount,
         firstName: adminAccount.firstName.trim() || 'Admin',
-        lastName: adminAccount.lastName.trim() || 'SAV.IO',
+        lastName: adminAccount.lastName.trim() || 'sav.app',
       },
       useExistingDb,
     });
@@ -599,7 +599,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-white">SAV.IO</span>
+                <span className="text-base font-bold tracking-tight text-white">sav.app</span>
                 <span className="text-xs px-2 py-0.5 rounded bg-blue-950 text-blue-400 border border-blue-800/80 font-mono">
                   Assistant d'Installation v2.4
                 </span>
@@ -666,7 +666,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
               <div className="space-y-4">
                 <div>
                   <h2 className="text-lg font-bold text-white tracking-tight">
-                    Bienvenue dans l'assistant d'installation SAV.IO
+                    Bienvenue dans l'assistant d'installation sav.app
                   </h2>
                 </div>
 
@@ -675,9 +675,9 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     Contrat de Licence Logicielle & Conditions d'Utilisation
                   </span>
                   <div className="p-3 bg-slate-950 rounded border border-slate-800/80 max-h-32 overflow-y-auto text-slate-400 text-[11px] font-mono leading-relaxed">
-                    SAV.IO — Logiciel Open-Source de Gestion d'Atelier Électronique et SAV.<br />
+                    sav.app — Logiciel Open-Source de Gestion d'Atelier Électronique et SAV.<br />
                     Licence AGPLv3 / Apache 2.0.<br /><br />
-                    1. Vous êtes autorisé à héberger, modifier et déployer SAV.IO sur vos propres serveurs MariaDB / MySQL.<br />
+                    1. Vous êtes autorisé à héberger, modifier et déployer sav.app sur vos propres serveurs MariaDB / MySQL.<br />
                     2. Le module NF525 garantit l'inaltérabilité et la conservation sécurisée des données de caisse conformément à la loi anti-fraude TVA 2018.<br />
                     3. La responsabilité des télédéclarations comptables incombe à l'exploitant de l'atelier conformément aux normes de facturation électronique (Factur-X / impots.gouv.fr).
                   </div>
@@ -920,7 +920,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         type="text"
                         value={dbConfig.database}
                         onChange={(e) => setDbConfig({ ...dbConfig, database: e.target.value })}
-                        placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: savio_production'}
+                        placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: savapp_production'}
                         className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
                       />
                     </div>
@@ -943,7 +943,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                         type="text"
                         value={dbConfig.username}
                         onChange={(e) => setDbConfig({ ...dbConfig, username: e.target.value })}
-                        placeholder={dbConfig.engine === 'postgresql' ? 'postgres ou postgres.projet' : 'ex: savio_user'}
+                        placeholder={dbConfig.engine === 'postgresql' ? 'postgres ou postgres.projet' : 'ex: savapp_user'}
                         className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600"
                       />
                     </div>
@@ -1762,8 +1762,8 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     <Sparkles className="w-4 h-4" />
                     <span>
                       {isConfirmedExistingDb || useExistingDb
-                        ? 'Reconnecter SAV.IO'
-                        : "Lancer l'Installation de SAV.IO"}
+                        ? 'Reconnecter sav.app'
+                        : "Lancer l'Installation de sav.app"}
                     </span>
                   </button>
                 </div>
@@ -1798,7 +1798,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
                 {/* Console Log window */}
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 font-mono text-[11px] text-emerald-400 space-y-1 h-48 overflow-y-auto shadow-inner">
-                  <div className="text-slate-500">// Console de déploiement SAV.IO</div>
+                  <div className="text-slate-500">// Console de déploiement sav.app</div>
                   {logs.map((log, index) => (
                     <div key={index} className={log.startsWith('> ERREUR') ? 'text-rose-400 font-semibold' : ''}>{log}</div>
                   ))}
@@ -1879,7 +1879,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
       {/* Footer */}
       <footer className="border-t border-slate-900 bg-slate-950 py-3 text-center text-xs text-slate-600 font-mono">
-        SAV.IO Enterprise Installer · Conforme Art. 286 I-3° bis du CGI (Anti-Fraude TVA)
+        sav.app Enterprise Installer · Conforme Art. 286 I-3° bis du CGI (Anti-Fraude TVA)
       </footer>
 
       {/* Payment Toast Notification */}

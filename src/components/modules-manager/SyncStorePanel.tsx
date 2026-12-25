@@ -74,7 +74,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
   const [registryUrl, setRegistryUrl] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [appIdInput, setAppIdInput] = useState('savio');
+  const [appIdInput, setAppIdInput] = useState('savapp');
   const [channelInput, setChannelInput] = useState<SyncReleaseChannel>('stable');
   const [platformInput, setPlatformInput] = useState<SyncTargetPlatform>('universal');
   const [configSaving, setConfigSaving] = useState(false);
@@ -119,7 +119,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
     if (res.success && res.config) {
       setConfig(res.config);
       setRegistryUrl(res.config.registryUrl || '');
-      setAppIdInput(res.config.appId || 'savio');
+      setAppIdInput(res.config.appId || 'savapp');
       setChannelInput(res.config.channel || 'stable');
       setPlatformInput(res.config.platform || 'universal');
       if (res.config.activeSourceLabel) {
@@ -165,7 +165,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
     const res = await api.saveSyncRegistryConfig({
       registryUrl: registryUrl.trim(),
       apiKey: apiKeyInput.trim() || undefined,
-      appId: appIdInput.trim() || 'savio',
+      appId: appIdInput.trim() || 'savapp',
       channel: channelInput,
       platform: platformInput,
     });
@@ -187,7 +187,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
     const res = await api.saveSyncRegistryConfig({
       registryUrl: '',
       clearApiKey: true,
-      appId: 'savio',
+      appId: 'savapp',
       channel: 'stable',
       platform: 'universal',
     });
@@ -210,7 +210,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
     const res = await api.testSyncRegistryConnection({
       registryUrl: registryUrl.trim(),
       apiKey: apiKeyInput.trim() || undefined,
-      appId: appIdInput.trim() || 'savio',
+      appId: appIdInput.trim() || 'savapp',
       channel: channelInput,
     });
     setTestingConn(false);
@@ -435,7 +435,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
           </span>
           {config && (
             <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800">
-              SAV.IO v{config.currentAppVersion}
+              sav.app v{config.currentAppVersion}
             </span>
           )}
         </div>
@@ -719,7 +719,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                       </div>
 
                       <p className="text-xs text-slate-600 leading-relaxed">
-                        {latestMeta?.description || 'Extension compatible SAV.IO.'}
+                        {latestMeta?.description || 'Extension compatible sav.app.'}
                       </p>
 
                       {latestMeta?.dependencies && Object.keys(latestMeta.dependencies).length > 0 && (
@@ -795,7 +795,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-slate-700" />
-                <span>Mises à jour de l&apos;application SAV.IO &amp; des modules</span>
+                <span>Mises à jour de l&apos;application sav.app &amp; des modules</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Synchronisation automatique avec savapp-sync sans écraser votre configuration (.env, /config/).
@@ -834,7 +834,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                       <span className="text-sm font-bold text-slate-900">
                         {updateCheck.updateAvailable && updateCheck.latestRelease
                           ? `Mise à jour disponible : v${updateCheck.latestRelease.version}`
-                          : `SAV.IO est à jour (v${updateCheck.currentVersion})`}
+                          : `sav.app est à jour (v${updateCheck.currentVersion})`}
                       </span>
                       {updateCheck.latestRelease?.mandatory && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
@@ -865,7 +865,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                           {applyingUpdate
                             ? 'Téléchargement & installation…'
                             : updateCheck.updateAvailable
-                            ? `Installer SAV.IO v${updateCheck.latestRelease.version}`
+                            ? `Installer sav.app v${updateCheck.latestRelease.version}`
                             : `Réinstaller v${updateCheck.latestRelease.version}`}
                         </span>
                       </button>
@@ -1087,7 +1087,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                 type="text"
                 value={licenseKeyInput}
                 onChange={(e) => setLicenseKeyInput(e.target.value)}
-                placeholder="Collez votre clé de licence (ex: SAVIO-LIC-...)"
+                placeholder="Collez votre clé de licence (ex: savapp-LIC-...)"
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-xs"
               />
             </div>

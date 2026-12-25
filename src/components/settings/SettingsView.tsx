@@ -1007,7 +1007,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   required
                   value={shopForm.name}
                   onChange={(e) => setShopForm({ ...shopForm, name: e.target.value })}
-                  placeholder="ex: SAV.IO Atelier Électronique & Réparation"
+                  placeholder="ex: sav.app Atelier Électronique & Réparation"
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>
@@ -2010,7 +2010,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       required
                       value={newUserForm.email}
                       onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                      placeholder="marc@sav.io"
+                      placeholder="marc@sav.app"
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                     />
                   </div>
@@ -2378,7 +2378,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span>Identifiants & Mot de Passe de Connexion</span>
                   </h4>
                   <span className="text-[11px] text-slate-500 block mt-0.5">
-                    Gérez votre mot de passe pour vous connecter à SAV.IO
+                    Gérez votre mot de passe pour vous connecter à sav.app
                   </span>
                 </div>
 

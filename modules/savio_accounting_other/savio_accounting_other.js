@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Connecteur Plateforme Comptable / PDP REST générique (savio_accounting_other)
+ * Module PrestaShop-style : Connecteur Plateforme Comptable / PDP REST générique (savapp_accounting_other)
  * @license Apache-2.0
  */
 
-export class SavioAccountingOtherModule {
+export class savappAccountingOtherModule {
   constructor() {
-    this.name = 'savio_accounting_other';
+    this.name = 'savapp_accounting_other';
     this.tab = 'accounting';
     this.version = '1.0.0';
-    this.author = 'SAV.IO Core Team';
+    this.author = 'sav.app Core Team';
   }
 
   install(registerHook) {
@@ -52,4 +52,4 @@ export class SavioAccountingOtherModule {
   }
 }
 
-export default SavioAccountingOtherModule;
+export default savappAccountingOtherModule;

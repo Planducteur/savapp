@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Interventions Extérieures & Sur Site (savio_interventions)
+ * Module PrestaShop-style : Interventions Extérieures & Sur Site (savapp_interventions)
  * @license Apache-2.0
  */
 
-export class SavioInterventionsModule {
+export class savappInterventionsModule {
   constructor() {
-    this.name = 'savio_interventions';
+    this.name = 'savapp_interventions';
     this.tab = 'custom';
     this.version = '1.0.0';
-    this.author = 'SAV.IO Extensions';
+    this.author = 'sav.app Extensions';
     this.needInstance = 0;
   }
 
@@ -70,4 +70,4 @@ export class SavioInterventionsModule {
   }
 }
 
-export default SavioInterventionsModule;
+export default savappInterventionsModule;

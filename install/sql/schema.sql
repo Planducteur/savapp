@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAV.IO Enterprise - Schéma SQL d'Installation (MySQL 8.0+ / MariaDB 10.5+)
+-- sav.app Enterprise - Schéma SQL d'Installation (MySQL 8.0+ / MariaDB 10.5+)
 -- Architecture type PrestaShop · Conformité NF525 / BOFIP / RGPD
 -- Le marqueur {{PREFIX}} est remplacé automatiquement par le préfixe choisi (ex: sav_)
 -- ============================================================================

@@ -1,4 +1,4 @@
 /**
- * Module PrestaShop-style : Passerelle SMS Notification Client (savio_sms)
+ * Module PrestaShop-style : Passerelle SMS Notification Client (savapp_sms)
  */
-export { default as SavioSmsModule } from './savio_sms.js';
+export { default as savappSmsModule } from './savapp_sms.js';

@@ -217,7 +217,7 @@ function normalizePemFromEnv(raw: string | undefined): string {
 
 function getWalletSigningKey(): Buffer {
   const { secret } = resolveSessionSecretInfo();
-  return crypto.createHmac('sha256', secret).update('savio-wallet-pass-v1').digest();
+  return crypto.createHmac('sha256', secret).update('savapp-wallet-pass-v1').digest();
 }
 
 function signMobilePassToken(payload: LoyaltyPassPayload): string {
@@ -506,7 +506,7 @@ function buildApplePkpassBuffer(opts: {
   const manifestBuf = Buffer.from(JSON.stringify(manifest), 'utf8');
 
   // Sign manifest.json with OpenSSL CMS/PKCS#7 detached DER signature inside an isolated temp dir
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'savio-pkpass-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'savapp-pkpass-'));
   try {
     fs.chmodSync(tmpDir, 0o700);
     const certPath = path.join(tmpDir, 'cert.pem');
@@ -540,8 +540,8 @@ function buildApplePkpassBuffer(opts: {
     ];
     const execEnv: NodeJS.ProcessEnv = { ...process.env };
     if (opts.passphrase) {
-      args.push('-passin', 'env:SAVIO_APPLE_KEY_PASS');
-      execEnv.SAVIO_APPLE_KEY_PASS = opts.passphrase;
+      args.push('-passin', 'env:savapp_APPLE_KEY_PASS');
+      execEnv.savapp_APPLE_KEY_PASS = opts.passphrase;
     }
 
     execFileSync('openssl', args, {
@@ -668,7 +668,7 @@ export function registerWalletRoutes(app: Express): void {
     if (!cfg.ready) return null;
     const privateKey = await importPKCS8(cfg.privateKeyPem, 'RS256');
     const safeIssuer = cfg.issuerId.replace(/[^0-9A-Za-z._-]/g, '');
-    const classId = `${safeIssuer}.savio_loyalty_default`;
+    const classId = `${safeIssuer}.savapp_loyalty_default`;
     const objectId = `${safeIssuer}.${payload.code.replace(/[^A-Za-z0-9._-]/g, '_')}`;
     const now = Math.floor(Date.now() / 1000);
 

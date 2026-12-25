@@ -80,7 +80,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<'list' | 'board'>(() => {
     try {
-      const saved = localStorage.getItem('savio_tickets_view_mode');
+      const saved = localStorage.getItem('savapp_tickets_view_mode');
       return saved === 'board' ? 'board' : 'list';
     } catch {
       return 'list';
@@ -88,7 +88,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   });
   const [activeFilter, setActiveFilter] = useState<'all' | TicketStatus>(() => {
     try {
-      return (localStorage.getItem('savio_tickets_status_filter') as TicketStatus) || 'all';
+      return (localStorage.getItem('savapp_tickets_status_filter') as TicketStatus) || 'all';
     } catch {
       return 'all';
     }
@@ -96,7 +96,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [urgencyFilter, setUrgencyFilter] = useState<string>(() => {
     try {
-      return localStorage.getItem('savio_tickets_urgency_filter') || 'all';
+      return localStorage.getItem('savapp_tickets_urgency_filter') || 'all';
     } catch {
       return 'all';
     }
@@ -123,7 +123,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       setActiveFilter('all');
     }
     try {
-      localStorage.setItem('savio_tickets_view_mode', nextMode);
+      localStorage.setItem('savapp_tickets_view_mode', nextMode);
     } catch {
       // ignore storage errors
     }
@@ -131,13 +131,13 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem('savio_tickets_status_filter', activeFilter);
+      localStorage.setItem('savapp_tickets_status_filter', activeFilter);
     } catch {}
   }, [activeFilter]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('savio_tickets_urgency_filter', urgencyFilter);
+      localStorage.setItem('savapp_tickets_urgency_filter', urgencyFilter);
     } catch {}
   }, [urgencyFilter]);
 

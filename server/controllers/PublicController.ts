@@ -91,7 +91,7 @@ function extractTrackingTokenFromRequest(req: Request): string {
 function isTrackingTokenValid(req: Request, ticketRow: any, devisData: any): boolean {
   const storedHash = String(ticketRow?.tracking_token_hash || devisData?.trackingTokenHash || '').trim();
   const providedToken = extractTrackingTokenFromRequest(req);
-  const requireToken = process.env.SAVIO_TRACK_REQUIRE_TOKEN !== 'false' || Boolean(storedHash);
+  const requireToken = process.env.savapp_TRACK_REQUIRE_TOKEN !== 'false' || Boolean(storedHash);
   if (!requireToken) return true;
   if (!providedToken || providedToken.length < 22) return false;
   if (storedHash) {
@@ -196,7 +196,7 @@ export function registerPublicRoutes(app: Express) {
     const cached = cacheManager.get<any[]>('companies_api', cacheKey);
     if (cached) {
       res.setHeader('ETag', cached.etag);
-      res.setHeader('X-SAVIO-Cache', 'HIT');
+      res.setHeader('X-savapp-Cache', 'HIT');
       if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
@@ -221,7 +221,7 @@ export function registerPublicRoutes(app: Express) {
             timeoutMs: 7000,
             headers: {
               Accept: 'application/json',
-              'User-Agent': 'SAVIO-Atelier/2.7 (recherche-entreprises-integration)',
+              'User-Agent': 'savapp-Atelier/2.7 (recherche-entreprises-integration)',
             },
           });
         };
@@ -355,7 +355,7 @@ export function registerPublicRoutes(app: Express) {
 
     const env = cacheManager.set('companies_api', cacheKey, outcome.results, 3600);
     res.setHeader('ETag', env.etag);
-    res.setHeader('X-SAVIO-Cache', 'MISS');
+    res.setHeader('X-savapp-Cache', 'MISS');
     res.json({ success: true, results: outcome.results });
   });
 
@@ -375,7 +375,7 @@ export function registerPublicRoutes(app: Express) {
           allowedHosts: ['api-adresse.data.gouv.fr'],
           allowHttp: false,
           timeoutMs: 5000,
-          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+          headers: { Accept: 'application/json', 'User-Agent': 'savapp-Atelier/2.7' },
         }
       );
       if (banResp.ok) {
@@ -404,7 +404,7 @@ export function registerPublicRoutes(app: Express) {
           allowedHosts: ['nominatim.openstreetmap.org'],
           allowHttp: false,
           timeoutMs: 5000,
-          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+          headers: { Accept: 'application/json', 'User-Agent': 'savapp-Atelier/2.7' },
         }
       );
       if (nomResp.ok) {
@@ -486,7 +486,7 @@ export function registerPublicRoutes(app: Express) {
           allowedHosts: ['router.project-osrm.org'],
           allowHttp: false,
           timeoutMs: 5000,
-          headers: { Accept: 'application/json', 'User-Agent': 'SAVIO-Atelier/2.7' },
+          headers: { Accept: 'application/json', 'User-Agent': 'savapp-Atelier/2.7' },
         });
         if (osrmResp.ok) {
           const osrmData: any = await osrmResp.json();
@@ -979,9 +979,9 @@ export function registerPublicRoutes(app: Express) {
 
     const verification = verifyWebhookHmacSha512AntiReplay({
       rawBody,
-      signatureHeader: String(req.headers['x-savio-signature'] || ''),
-      timestampHeader: String(req.headers['x-savio-timestamp'] || ''),
-      nonceHeader: String(req.headers['x-savio-nonce'] || ''),
+      signatureHeader: String(req.headers['x-savapp-signature'] || ''),
+      timestampHeader: String(req.headers['x-savapp-timestamp'] || ''),
+      nonceHeader: String(req.headers['x-savapp-nonce'] || ''),
     });
 
     const ip = extractClientIp(req);

@@ -7,6 +7,7 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import { enforceConfigSecretPermissions, ROOT_DIR, VAR_CACHE_DIR, VAR_LOGS_DIR } from './config/constants';
 import { autoConnectFromEnv, reencryptConnectedDatabase } from './classes/DatabaseManager';
 import {
@@ -81,7 +82,7 @@ export async function startServer() {
         await reencryptConnectedDatabase();
       }
     } catch (err) {
-      console.warn('[SAV.IO] Periodic key rotation/re-encryption failed:', err);
+      console.warn('[sav.app] Periodic key rotation/re-encryption failed:', err);
     }
   }, rotationCheckIntervalMs);
   if (typeof rotationTimer.unref === 'function') {
@@ -93,7 +94,9 @@ export async function startServer() {
     express.json({
       limit: '15mb',
       verify: (req: any, _res, buf) => {
-        req.rawBody = buf.toString('utf8');
+        if (typeof req.url === 'string' && req.url.startsWith('/api/v1/webhooks/')) {
+          req.rawBody = buf.toString('utf8');
+        }
       },
     })
   );
@@ -147,14 +150,80 @@ export async function startServer() {
 
   // Serve built static assets in production, or Vite SPA middleware in development
   if (isProduction) {
+    const distDir = path.resolve(ROOT_DIR, 'dist');
+    const staticCompressTypes: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+    };
+    const compressedStaticCache = new Map<string, Buffer>();
+
+    app.use((req: Request, res: Response, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      const ext = path.extname(req.path).toLowerCase();
+      const contentType = staticCompressTypes[ext];
+      if (!contentType) return next();
+
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      const encoding = acceptEncoding.includes('br') ? 'br' : acceptEncoding.includes('gzip') ? 'gzip' : null;
+      if (!encoding) return next();
+
+      const safePath = path.resolve(distDir, `.${req.path}`);
+      if (!safePath.startsWith(distDir + path.sep) || !fs.existsSync(safePath)) return next();
+
+      try {
+        const stat = fs.statSync(safePath);
+        if (!stat.isFile() || stat.size < 1024 || stat.size > 5 * 1024 * 1024) return next();
+        const cacheKey = `${encoding}:${safePath}:${stat.mtimeMs}`;
+        let compressed = compressedStaticCache.get(cacheKey);
+        if (!compressed) {
+          const raw = fs.readFileSync(safePath);
+          compressed =
+            encoding === 'br'
+              ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } })
+              : zlib.gzipSync(raw, { level: 6 });
+          if (compressedStaticCache.size > 120) {
+            const firstKey = compressedStaticCache.keys().next().value;
+            if (firstKey) compressedStaticCache.delete(firstKey);
+          }
+          compressedStaticCache.set(cacheKey, compressed);
+        }
+        const isHashedAsset = req.path.startsWith('/assets/');
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Encoding', encoding);
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader(
+          'Cache-Control',
+          isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate'
+        );
+        res.setHeader('Content-Length', compressed.length);
+        res.send(compressed);
+      } catch {
+        next();
+      }
+    });
+
     app.use(
-      express.static(path.resolve(ROOT_DIR, 'dist'), {
+      express.static(distDir, {
         etag: true,
-        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.endsWith('/index.html')) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          } else if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=604800');
+          }
+        },
       })
     );
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve(ROOT_DIR, 'dist', 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.sendFile(path.resolve(distDir, 'index.html'));
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
@@ -168,15 +237,15 @@ export async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const bindHost = (process.env.SAVIO_BIND_HOST || '').trim() || '0.0.0.0';
+  const bindHost = (process.env.savapp_BIND_HOST || '').trim() || '0.0.0.0';
 
   app.listen(PORT, bindHost, () => {
-    logger.info('SERVER_START', `SAV.IO server started on ${bindHost}:${PORT} (${isProduction ? 'production' : 'development'})`);
-    console.log(`[SAV.IO] Server running on http://${bindHost}:${PORT} (mode: ${isProduction ? 'production' : 'development'})`);
+    logger.info('SERVER_START', `sav.app server started on ${bindHost}:${PORT} (${isProduction ? 'production' : 'development'})`);
+    console.log(`[sav.app] Server running on http://${bindHost}:${PORT} (mode: ${isProduction ? 'production' : 'development'})`);
   });
 }
 
 // Auto-start server when executed
 startServer().catch((err) => {
-  console.error('[SAV.IO] Failed to start server:', err);
+  console.error('[sav.app] Failed to start server:', err);
 });

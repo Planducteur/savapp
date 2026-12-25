@@ -1,4 +1,4 @@
 /**
- * Module PrestaShop-style : Connecteur Pennylane (savio_pennylane)
+ * Module PrestaShop-style : Connecteur Pennylane (savapp_pennylane)
  */
-export { default as SavioPennylaneModule } from './savio_pennylane.js';
+export { default as savappPennylaneModule } from './savapp_pennylane.js';

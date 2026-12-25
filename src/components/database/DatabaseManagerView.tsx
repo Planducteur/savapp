@@ -52,7 +52,7 @@ export const DatabaseManagerView: React.FC = () => {
   // Formatted SQL Export States
   const [exportOptions, setExportOptions] = useState<SqlExportOptions>({
     targetHost: 'ovh',
-    databaseName: dbConfig.database || 'savio_production',
+    databaseName: dbConfig.database || 'savapp_production',
     tablePrefix: dbConfig.prefix || 'sav_',
     includeDropTable: true,
     includeCreateDb: false,
@@ -162,10 +162,10 @@ export const DatabaseManagerView: React.FC = () => {
         isSyncing: false,
       });
     };
-    window.addEventListener('savio-db-synced', onSynced);
+    window.addEventListener('savapp-db-synced', onSynced);
     return () => {
       clearInterval(interval);
-      window.removeEventListener('savio-db-synced', onSynced);
+      window.removeEventListener('savapp-db-synced', onSynced);
     };
   }, [checkDbStatus]);
 
@@ -349,8 +349,8 @@ export const DatabaseManagerView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const safeDbName = (exportOptions.databaseName || 'savio').replace(/[^a-zA-Z0-9_-]/g, '_');
-    a.download = `savio_export_${exportOptions.targetHost}_${safeDbName}_${new Date().toISOString().slice(0, 10)}.sql`;
+    const safeDbName = (exportOptions.databaseName || 'savapp').replace(/[^a-zA-Z0-9_-]/g, '_');
+    a.download = `savapp_export_${exportOptions.targetHost}_${safeDbName}_${new Date().toISOString().slice(0, 10)}.sql`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -361,7 +361,7 @@ export const DatabaseManagerView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `savio_backup_complet_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `savapp_backup_complet_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -378,7 +378,7 @@ export const DatabaseManagerView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `savio_mysql_ovh_hostinger_${new Date().toISOString().slice(0, 10)}.sql`;
+    a.download = `savapp_mysql_ovh_hostinger_${new Date().toISOString().slice(0, 10)}.sql`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -595,7 +595,7 @@ export const DatabaseManagerView: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Sélectionnez un fichier <strong>.sql</strong> exporté depuis SAV.IO ou phpMyAdmin, ou collez le script SQL ci-dessous pour restaurer l'intégralité des données :
+              Sélectionnez un fichier <strong>.sql</strong> exporté depuis sav.app ou phpMyAdmin, ou collez le script SQL ci-dessous pour restaurer l'intégralité des données :
             </p>
 
             <button
@@ -618,7 +618,7 @@ export const DatabaseManagerView: React.FC = () => {
                 rows={6}
                 value={pasteSqlText}
                 onChange={(e) => setPasteSqlText(e.target.value)}
-                placeholder="-- SAVIO_SNAPSHOT_START:ey... ou INSERT INTO sav_clients..."
+                placeholder="-- savapp_SNAPSHOT_START:ey... ou INSERT INTO sav_clients..."
                 className="w-full text-xs font-mono p-3 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white"
               />
             </div>
@@ -833,7 +833,7 @@ export const DatabaseManagerView: React.FC = () => {
                     type="text"
                     value={exportOptions.databaseName}
                     onChange={(e) => setExportOptions({ ...exportOptions, databaseName: e.target.value })}
-                    placeholder="ex: u123456789_savio ou nom_base"
+                    placeholder="ex: u123456789_savapp ou nom_base"
                     className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
@@ -1406,7 +1406,7 @@ export const DatabaseManagerView: React.FC = () => {
                   type="text"
                   value={dbConfig.database}
                   onChange={(e) => setDbConfig({ ...dbConfig, database: e.target.value })}
-                  placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: u123456789_savio'}
+                  placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: u123456789_savapp'}
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
@@ -1423,7 +1423,7 @@ export const DatabaseManagerView: React.FC = () => {
                   type="text"
                   value={dbConfig.username}
                   onChange={(e) => setDbConfig({ ...dbConfig, username: e.target.value })}
-                  placeholder={dbConfig.engine === 'postgresql' ? 'postgres ou postgres.ref' : 'ex: u123456789_savio'}
+                  placeholder={dbConfig.engine === 'postgresql' ? 'postgres ou postgres.ref' : 'ex: u123456789_savapp'}
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
               </div>

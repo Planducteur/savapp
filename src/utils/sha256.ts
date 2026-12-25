@@ -137,7 +137,7 @@ export function buildAuditCanonicalPayload(
   previousHash: string
 ): string {
   return JSON.stringify([
-    'SAVIO-NF525-V2',
+    'savapp-NF525-V2',
     previousHash,
     entry.id,
     entry.timestamp,

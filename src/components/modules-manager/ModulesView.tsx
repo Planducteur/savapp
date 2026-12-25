@@ -215,7 +215,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       await api.downloadExampleModuleZip();
       setBannerMessage({
         type: 'success',
-        text: 'Module exemple « savio_loyalty_booster.zip » téléchargé. Vous pouvez maintenant l’importer via « Installer un module (.zip) ».',
+        text: 'Module exemple « savapp_loyalty_booster.zip » téléchargé. Vous pouvez maintenant l’importer via « Installer un module (.zip) ».',
       });
     } catch (err: any) {
       setBannerMessage({
@@ -408,7 +408,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     {mod.enabled &&
                       onOpenComptabilite &&
                       (mod.id === 'mod_comptabilite' ||
-                        mod.technicalName === 'savio_comptabilite' ||
+                        mod.technicalName === 'savapp_comptabilite' ||
                         mod.hooks.includes('displayComptabiliteModule')) && (
                         <button
                           type="button"
@@ -423,7 +423,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     {mod.enabled &&
                       onOpenInterventions &&
                       (mod.id === 'mod_interventions' ||
-                        mod.technicalName === 'savio_interventions' ||
+                        mod.technicalName === 'savapp_interventions' ||
                         mod.hooks.includes('displayInterventionsModule')) && (
                         <button
                           type="button"

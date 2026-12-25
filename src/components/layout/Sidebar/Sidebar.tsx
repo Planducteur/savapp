@@ -89,21 +89,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     (m) =>
       m.enabled &&
       (m.id === 'mod_comptabilite' ||
-        m.technicalName === 'savio_comptabilite' ||
+        m.technicalName === 'savapp_comptabilite' ||
         m.hooks.includes('displayComptabiliteModule'))
   );
   const isInterventionsModuleActive = allModules.some(
     (m) =>
       m.enabled &&
       (m.id === 'mod_interventions' ||
-        m.technicalName === 'savio_interventions' ||
+        m.technicalName === 'savapp_interventions' ||
         m.hooks.includes('displayInterventionsModule'))
   );
 
   // Collapsible section states persisted in localStorage
   const [isOperationsOpen, setIsOperationsOpen] = React.useState(() => {
     try {
-      return localStorage.getItem('savio_sidebar_ops_open') === 'true';
+      return localStorage.getItem('savapp_sidebar_ops_open') === 'true';
     } catch {
       return false;
     }
@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [isAdminOpen, setIsAdminOpen] = React.useState(() => {
     try {
-      return localStorage.getItem('savio_sidebar_admin_open') === 'true';
+      return localStorage.getItem('savapp_sidebar_admin_open') === 'true';
     } catch {
       return false;
     }
@@ -121,7 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const next = !isOperationsOpen;
     setIsOperationsOpen(next);
     try {
-      localStorage.setItem('savio_sidebar_ops_open', String(next));
+      localStorage.setItem('savapp_sidebar_ops_open', String(next));
     } catch {}
   };
 
@@ -129,7 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const next = !isAdminOpen;
     setIsAdminOpen(next);
     try {
-      localStorage.setItem('savio_sidebar_admin_open', String(next));
+      localStorage.setItem('savapp_sidebar_admin_open', String(next));
     } catch {}
   };
 

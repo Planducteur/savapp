@@ -1,14 +1,14 @@
 /**
- * Module PrestaShop-style : Comptabilité & Dossier Expert-Comptable (savio_comptabilite)
+ * Module PrestaShop-style : Comptabilité & Dossier Expert-Comptable (savapp_comptabilite)
  * @license Apache-2.0
  */
 
-export class SavioComptabiliteModule {
+export class savappComptabiliteModule {
   constructor() {
-    this.name = 'savio_comptabilite';
+    this.name = 'savapp_comptabilite';
     this.tab = 'accounting';
     this.version = '1.0.0';
-    this.author = 'SAV.IO Extensions';
+    this.author = 'sav.app Extensions';
     this.needInstance = 0;
   }
 
@@ -68,4 +68,4 @@ export class SavioComptabiliteModule {
   }
 }
 
-export default SavioComptabiliteModule;
+export default savappComptabiliteModule;

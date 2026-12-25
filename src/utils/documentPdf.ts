@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { jsPDF } from 'jspdf';
 import { Invoice, ShopInfo, StandaloneDevis } from '../types';
 
 export interface GeneratedPdfResult {
@@ -101,6 +100,7 @@ export async function generateDocumentPdfBase64(params: {
   devis?: StandaloneDevis;
 }): Promise<GeneratedPdfResult> {
   const { type, shopInfo, invoice, devis } = params;
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = 210;
   const margin = 15;
