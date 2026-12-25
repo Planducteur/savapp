@@ -1690,7 +1690,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
       {/* Kiosk Bottom Status Bar */}
       <footer className="bg-slate-950/90 border-t border-slate-800/80 px-6 py-3 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} {shopInfo.name || "L'Atelier"}. Tous droits réservés.
+        © {new Date().getFullYear()} sav.app. Tous droits réservés.
       </footer>
     </div>
   );

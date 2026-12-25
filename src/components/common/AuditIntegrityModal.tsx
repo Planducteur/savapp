@@ -52,13 +52,7 @@ export const AuditIntegrityModal: React.FC<AuditIntegrityModalProps> = ({ isOpen
         {/* Header */}
         <div className="px-6 py-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                report.isValid
-                  ? 'bg-emerald-50 border-emerald-200/80 text-emerald-700'
-                  : 'bg-rose-50 border-rose-200/80 text-rose-700'
-              }`}
-            >
+            <div className="w-10 h-10 rounded-xl border border-slate-900 bg-slate-900 text-white flex items-center justify-center shrink-0">
               {report.isValid ? (
                 <ShieldCheck className="w-5 h-5" />
               ) : (
@@ -143,15 +137,15 @@ export const AuditIntegrityModal: React.FC<AuditIntegrityModalProps> = ({ isOpen
                 {report.totalCount}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
-              <div className="text-[11px] text-emerald-700">Blocs SHA-256 v2</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-emerald-900 mt-0.5">
+            <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
+              <div className="text-[11px] text-slate-500">Blocs SHA-256 v2</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {report.verifiedV2Count}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-200/70">
-              <div className="text-[11px] text-blue-700">Historiques (pré-v2)</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-blue-900 mt-0.5">
+            <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80">
+              <div className="text-[11px] text-slate-500">Historiques (pré-v2)</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
                 {report.legacyCount}
               </div>
             </div>

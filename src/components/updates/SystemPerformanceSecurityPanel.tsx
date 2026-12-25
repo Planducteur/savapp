@@ -28,7 +28,9 @@ import {
   SystemLogEntry,
   UserRole,
 } from '@/src/types';
+import { api } from '@/src/services/api';
 import { systemService } from '@/src/services/systemService';
+import { AuditIntegrityModal } from '@/src/components/common/AuditIntegrityModal';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
 
 function formatBytes(bytes: number): string {
@@ -56,6 +58,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
   const [cache, setCache] = useState<CacheStats | null>(null);
   const [posture, setPosture] = useState<SecurityPosture | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [showAuditIntegrityModal, setShowAuditIntegrityModal] = useState(false);
 
   const [logs, setLogs] = useState<SystemLogEntry[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
@@ -514,15 +517,17 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
 
       {/* Section 2 : Durcissement & Posture de Sécurité */}
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="flex items-center gap-2.5 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <ShieldCheck className="w-5 h-5 text-slate-700 dark:text-slate-500" />
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Dispositifs de Sécurité &amp; Règles <span className="font-mono">.htaccess</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Protection des répertoires sensibles, jetons CSRF HMAC, anti brute-force et RBAC
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-slate-700 dark:text-slate-500" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Dispositifs de Sécurité &amp; Règles <span className="font-mono">.htaccess</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Protection des répertoires sensibles, jetons CSRF HMAC, anti brute-force et RBAC
+              </p>
+            </div>
           </div>
         </div>
 
@@ -535,8 +540,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.htaccessExists && posture?.configProtected && posture?.varProtected
-                    ? 'text-slate-700 dark:text-slate-500'
-                    : 'text-slate-700 dark:text-slate-500'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.htaccessExists ? 'Règles actives' : 'Manquant'}
@@ -549,7 +554,9 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               </span>
               <span
                 className={`font-mono font-medium shrink-0 ${
-                  posture?.csrfEnabled ? 'text-slate-700 dark:text-slate-500' : 'text-slate-700 dark:text-slate-500'
+                  posture?.csrfEnabled
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.csrfEnabled
@@ -566,8 +573,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 <span
                   className={`font-mono font-medium ${
                     posture?.rateLimiterActive
-                      ? 'text-slate-700 dark:text-slate-500'
-                      : 'text-slate-700 dark:text-slate-500'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
                   {posture?.rateLimiterActive
@@ -596,8 +603,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.securityHeadersEnabled
-                    ? 'text-slate-700 dark:text-slate-500'
-                    : 'text-slate-700 dark:text-slate-500'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.securityHeadersEnabled ? 'Appliqués' : 'Inactifs'}
@@ -611,8 +618,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.compressionEnabled
-                    ? 'text-slate-700 dark:text-slate-500'
-                    : 'text-slate-700 dark:text-slate-500'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.compressionEnabled
@@ -628,8 +635,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   posture?.rbacRoles?.length
-                    ? 'text-slate-700 dark:text-slate-500'
-                    : 'text-slate-700 dark:text-slate-500'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.rbacRoles?.length
@@ -646,8 +653,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                 <span
                   className={`font-mono font-medium ${
                     posture?.installLocked
-                      ? 'text-slate-700 dark:text-slate-500'
-                      : 'text-slate-700 dark:text-slate-500'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
                   {posture?.installLocked ? 'Verrouillé' : 'Non verrouillé'}
@@ -672,8 +679,8 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
               <span
                 className={`font-mono font-medium shrink-0 ${
                   !posture?.sessionSecretEphemeral
-                    ? 'text-slate-700 dark:text-slate-500'
-                    : 'text-slate-700 dark:text-slate-500'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {posture?.sessionSecretEphemeral
@@ -696,14 +703,35 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
           <span
             className={`font-mono font-medium shrink-0 ${
               typeof window !== 'undefined' && window.location.protocol === 'https:'
-                ? 'text-slate-700 dark:text-slate-500'
-                : 'text-slate-700 dark:text-slate-500'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
             {typeof window !== 'undefined' && window.location.protocol === 'https:'
               ? 'HTTPS actif'
               : 'HTTP local'}
           </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+          <div className="text-slate-700 dark:text-slate-300">
+            Audit NF525 &amp; Chaîne d’intégrité{' '}
+            <span className="text-slate-500 dark:text-slate-400">
+              (Scellement SHA-256 déterministe Art. 286 CGI)
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+              {api.getAuditLogs().length} événement(s) scellé(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAuditIntegrityModal(true)}
+              className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              Vérifier
+            </button>
+          </div>
         </div>
 
         {posture?.cryptoArchitecture && (
@@ -1372,6 +1400,11 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
           itemLabel="entrées"
         />
       </section>
+
+      <AuditIntegrityModal
+        isOpen={showAuditIntegrityModal}
+        onClose={() => setShowAuditIntegrityModal(false)}
+      />
     </div>
   );
 };

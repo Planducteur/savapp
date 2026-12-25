@@ -495,49 +495,6 @@ export function registerSystemRoutes(app: Express) {
   );
 
   app.post(
-    '/api/v1/system/install/remove-installer',
-    requireAuthIfDbUsersExistOptional,
-    requireRole(['admin']),
-    requireCsrfToken,
-    (req: Request, res: Response) => {
-      const removed: string[] = [];
-      const errors: string[] = [];
-      try {
-        const targets = [
-          { path: INSTALL_DIR, dir: true },
-          { path: path.join(ROOT_DIR, 'savio.zip'), dir: false },
-          { path: path.join(ROOT_DIR, 'savio.zip.sig'), dir: false },
-        ];
-        for (const target of targets) {
-          if (!fs.existsSync(target.path)) continue;
-          fs.rmSync(target.path, { recursive: target.dir, force: true });
-          removed.push(path.relative(ROOT_DIR, target.path));
-        }
-        if (removed.length === 0) {
-          res.json({ success: true, removed, message: "Le dossier install n'existait pas déjà." });
-          return;
-        }
-        removeInstallLock();
-        cacheManager.invalidateNamespace('architecture');
-        logger.security('SECURITY', 'INSTALL_REMOVED', 'Installeur PHP supprimé : ' + removed.join(', '), {
-          actorId: (req as any).sessionUser?.sub,
-          actorRole: (req as any).sessionUser?.role,
-          ip: extractClientIp(req),
-          status: 'ok',
-        });
-        res.json({ success: true, removed, message: "Installeur et fichiers d'installation supprimés." });
-      } catch (err: any) {
-        errors.push(String(err?.message || err));
-        res.status(500).json({
-          success: false,
-          removed,
-          message: `Suppression incomplète : ${errors.join(' ')}`,
-        });
-      }
-    }
-  );
-
-  app.post(
     '/api/v1/system/rate-limit/reset',
     requireAuthIfDbUsersExistOptional,
     requireRole(['admin']),

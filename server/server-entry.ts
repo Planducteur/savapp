@@ -159,13 +159,16 @@ export async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  const bindHost = (process.env.SAVIO_BIND_HOST || '').trim() || (isProduction ? '0.0.0.0' : '127.0.0.1');
+  const bindHost = (process.env.SAVIO_BIND_HOST || '').trim() || '0.0.0.0';
 
   app.listen(PORT, bindHost, () => {
     logger.info('SERVER_START', `SAV.IO server started on ${bindHost}:${PORT} (${isProduction ? 'production' : 'development'})`);

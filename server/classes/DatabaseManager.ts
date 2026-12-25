@@ -1089,58 +1089,29 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
     return rows.map((r) => safeJsonParse<any>(r.payload_json, null)).filter(Boolean);
   };
 
-  const pullStatements = [
-    `SELECT name, value FROM ${q('configuration')}`,
-    `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, failed_login_attempts, locked_until, created_at FROM ${q('users')}`,
-    `SELECT * FROM ${q('clients')}`,
-    `SELECT * FROM ${q('inventory')}`,
-    `SELECT * FROM ${q('tickets')}`,
-    ...(await Promise.all([
-      'catalog_services',
-      'invoices',
-      'devis',
-      'credit_notes',
-      'vouchers',
-      'agenda_events',
-      'interventions',
-      'warranties',
-      'police_register',
-      'expenses',
-      'stock_movements',
-      'modules',
-    ].map((t) => pullPayloadTable(t)))),
-    `SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`,
-    `SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`,
-  ];
-
   // Une seule connexion PostgreSQL sérialise les requêtes : envoyer tout en parallèle
   // déclenche "client.query() when the client is already executing a query". On enchaîne.
-  const results: any[] = [];
-  for (const stmt of pullStatements) {
-    results.push(await db.query(stmt as string));
-  }
-
-  const [
-    configRows,
-    userRows,
-    clientRows,
-    invRows,
-    ticketRows,
-    catalogServices,
-    invoices,
-    devisList,
-    creditNotes,
-    vouchers,
-    agendaEvents,
-    interventions,
-    warranties,
-    policeRegister,
-    expenses,
-    stockMovements,
-    modules,
-    posRows,
-    auditRows,
-  ] = results;
+  const configRows = await db.query(`SELECT name, value FROM ${q('configuration')}`);
+  const userRows = await db.query(
+    `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, failed_login_attempts, locked_until, created_at FROM ${q('users')}`
+  );
+  const clientRows = await db.query(`SELECT * FROM ${q('clients')}`);
+  const invRows = await db.query(`SELECT * FROM ${q('inventory')}`);
+  const ticketRows = await db.query(`SELECT * FROM ${q('tickets')}`);
+  const catalogServices = await pullPayloadTable('catalog_services');
+  const invoices = await pullPayloadTable('invoices');
+  const devisList = await pullPayloadTable('devis');
+  const creditNotes = await pullPayloadTable('credit_notes');
+  const vouchers = await pullPayloadTable('vouchers');
+  const agendaEvents = await pullPayloadTable('agenda_events');
+  const interventions = await pullPayloadTable('interventions');
+  const warranties = await pullPayloadTable('warranties');
+  const policeRegister = await pullPayloadTable('police_register');
+  const expenses = await pullPayloadTable('expenses');
+  const stockMovements = await pullPayloadTable('stock_movements');
+  const modules = await pullPayloadTable('modules');
+  const posRows = await db.query(`SELECT * FROM ${q('pos_sales')} ORDER BY timestamp DESC`);
+  const auditRows = await db.query(`SELECT * FROM ${q('audit_trail_nf525')} ORDER BY timestamp DESC`);
 
   const configMap: Record<string, string> = {};
   for (const r of configRows) configMap[r.name] = r.value;
@@ -1251,12 +1222,13 @@ export async function pullFullStateFromDb(db: DbAdapter, prefix: string) {
 }
 
 async function deleteMissingIds(db: DbAdapter, fullTable: string, pkCol: string, ids: string[]) {
-  const tbl = qId(db.engine, fullTable);
-  const pk = qId(db.engine, pkCol);
   if (ids.length === 0) {
-    await db.query(`DELETE FROM ${tbl}`);
+    // Sécurité anti-effacement : un tableau vide lors d'une synchro partielle ou d'un échec
+    // d'hydratation ne doit jamais vider intégralement une table SQL (notamment sav_users).
     return;
   }
+  const tbl = qId(db.engine, fullTable);
+  const pk = qId(db.engine, pkCol);
   const placeholders = ids.map((_, idx) => ph(db.engine, idx + 1)).join(', ');
   await db.query(`DELETE FROM ${tbl} WHERE ${pk} NOT IN (${placeholders})`, ids);
 }

@@ -297,9 +297,18 @@ async function consumePasskeyChallenge(
     const b = Buffer.from(expected);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!parsed?.challenge || Date.now() > Number(parsed.exp || 0)) return null;
-    // Verify the stored challenge matches and consume it (one-time use).
-    if (String(parsed.challenge) !== String(parsed.challenge)) return null;
+    if (
+      !raw?.challenge ||
+      Date.now() > Number(raw.exp || 0) ||
+      !parsed?.challenge ||
+      Date.now() > Number(parsed.exp || 0)
+    ) {
+      return null;
+    }
+    // Verify the stored challenge matches in constant time and consume it (one-time use).
+    const storedBuf = Buffer.from(String(raw.challenge));
+    const tokenBuf = Buffer.from(String(parsed.challenge));
+    if (storedBuf.length !== tokenBuf.length || !crypto.timingSafeEqual(storedBuf, tokenBuf)) return null;
     await db.query(`DELETE FROM ${qId(db.engine, `${p}configuration`)} WHERE name = ${ph(db.engine, 1)}`, [
       `SAV_PASSKEY_CHALLENGE_${userId}`,
     ]);

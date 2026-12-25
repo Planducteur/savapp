@@ -48,6 +48,17 @@ const STATUS_FILTERS: Array<{ id: 'all' | TicketStatus; label: string }> = [
   { id: 'closed', label: 'Clôturés' },
 ];
 
+const STATUS_DOTS: Record<string, string> = {
+  all: '',
+  received: 'bg-slate-400',
+  diagnosing: 'bg-sky-500',
+  to_order: 'bg-amber-500',
+  waiting_parts: 'bg-orange-500',
+  repaired: 'bg-indigo-500',
+  ready: 'bg-emerald-500',
+  closed: 'bg-purple-500',
+};
+
 const STATUS_STYLES: Record<TicketStatus, { bg: string; text: string; label: string }> = {
   received: { bg: 'bg-slate-100', text: 'text-slate-800', label: 'Reçu' },
   diagnosing: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'En diagnostic' },
@@ -314,55 +325,60 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
         {/* Status segmented buttons (shown in list mode) */}
         {viewMode === 'list' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 pt-2 border-t border-slate-100">
-            {STATUS_FILTERS.map((f) => {
-              const count =
-                f.id === 'all'
-                  ? tickets.length
-                  : tickets.filter((t) => t.status === f.id).length;
-              const isActive = activeFilter === f.id;
+          <div className="pt-2.5 border-t border-slate-100">
+            <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 max-w-full overflow-x-auto scrollbar-none">
+              {STATUS_FILTERS.map((f) => {
+                const count =
+                  f.id === 'all'
+                    ? tickets.length
+                    : tickets.filter((t) => t.status === f.id).length;
+                const isActive = activeFilter === f.id;
+                const dotClass = STATUS_DOTS[f.id];
 
-              const colorMap: Record<string, { bg: string; hover: string; text: string; border: string }> = {
-                all: { bg: 'bg-slate-100/70', hover: 'hover:bg-slate-200/70', text: 'text-slate-800', border: 'border-slate-200/80' },
-                received: { bg: 'bg-slate-100/70', hover: 'hover:bg-slate-200/70', text: 'text-slate-800', border: 'border-slate-200/80' },
-                diagnosing: { bg: 'bg-blue-50/70', hover: 'hover:bg-blue-100/70', text: 'text-blue-800', border: 'border-blue-200/80' },
-                to_order: { bg: 'bg-orange-50/70', hover: 'hover:bg-orange-100/70', text: 'text-orange-800', border: 'border-orange-200/80' },
-                waiting_parts: { bg: 'bg-amber-50/70', hover: 'hover:bg-amber-100/70', text: 'text-amber-800', border: 'border-amber-200/80' },
-                repaired: { bg: 'bg-indigo-50/70', hover: 'hover:bg-indigo-100/70', text: 'text-indigo-800', border: 'border-indigo-200/80' },
-                ready: { bg: 'bg-emerald-50/70', hover: 'hover:bg-emerald-100/70', text: 'text-emerald-800', border: 'border-emerald-200/80' },
-                closed: { bg: 'bg-purple-50/70', hover: 'hover:bg-purple-100/70', text: 'text-purple-800', border: 'border-purple-200/80' },
-              };
-              const c = colorMap[f.id] || colorMap.all;
-
-              return (
-                <button
-                  type="button"
-                  key={f.id}
-                  onClick={() => setActiveFilter(f.id)}
-                  className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer border ${c.border} ${c.bg} ${c.hover} ${
-                    isActive ? 'ring-2 ring-slate-900/20 shadow-xs scale-[1.01]' : ''
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="tickets-status-filter-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-slate-900/10 shadow-xs pointer-events-none"
-                    />
-                  )}
-                  <span className={`relative z-10 ${isActive ? 'font-bold text-slate-900' : c.text}`}>{f.label}</span>
-                  <span
-                    className={`relative z-10 text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
+                return (
+                  <button
+                    type="button"
+                    key={f.id}
+                    onClick={() => setActiveFilter(f.id)}
+                    className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer shrink-0 select-none ${
                       isActive
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-white/80 text-slate-700 border border-slate-200/60'
+                        ? 'text-slate-900 font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+                    {isActive && (
+                      <motion.span
+                        layoutId="tickets-status-filter-active"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        className="absolute inset-0 bg-white rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-slate-200/70 pointer-events-none"
+                      />
+                    )}
+
+                    {dotClass ? (
+                      <span
+                        className={`relative z-10 w-2 h-2 rounded-full shrink-0 transition-transform ${dotClass} ${
+                          isActive ? 'scale-110 ring-2 ring-slate-900/10' : 'opacity-70'
+                        }`}
+                      />
+                    ) : null}
+
+                    <span className="relative z-10">{f.label}</span>
+
+                    <span
+                      className={`relative z-10 text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md min-w-[20px] text-center transition-colors ${
+                        isActive
+                          ? 'bg-slate-100 text-slate-800 border border-slate-200/80 font-semibold'
+                          : count > 0
+                          ? 'bg-slate-200/80 text-slate-700 font-medium'
+                          : 'bg-slate-200/50 text-slate-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </ForgeReveal>

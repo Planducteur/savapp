@@ -5,6 +5,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   Archive,
   BookOpen,
@@ -23,6 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '@/src/services/api';
+import { generateFecExport, FecDecimalSeparator } from '@/src/utils/fecExport';
 import { PageHeader } from '@/src/components/common/PageHeader';
 import { AccountingIntegrityReport, ExpensePaymentMethod } from '@/src/types';
 import {
@@ -74,6 +76,7 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
   // Integrity check result & feedback
   const [integrityReport, setIntegrityReport] = useState<AccountingIntegrityReport | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [fecDecimalSeparator, setFecDecimalSeparator] = useState<FecDecimalSeparator>(',');
 
   const accountingModule = api
     .getModules()
@@ -107,6 +110,37 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stockDate, inventory.length, stockMovements.length, revision]
   );
+
+  // Export FEC complet (DGFiP — Art. A.47 A-1 du LPF) : factures, dossiers SAV non facturés, avoirs & ventes caisse
+  const fecPreview = useMemo(() => {
+    const tickets = api.getTickets().filter((t) => {
+      const day = (t.createdAt || '').slice(0, 10);
+      return day >= periodStart && day <= periodEnd;
+    });
+    return generateFecExport({
+      tickets,
+      invoices: dataset.invoices,
+      creditNotes: dataset.creditNotes,
+      posSales: dataset.posSales,
+      decimalSeparator: fecDecimalSeparator,
+      siret: shopInfo.siret,
+      year: Number(periodStart.slice(0, 4)) || currentYear,
+      periodLabel: `${periodStart}_${periodEnd}`,
+    });
+  }, [dataset.invoices, dataset.creditNotes, dataset.posSales, fecDecimalSeparator, shopInfo.siret, periodStart, periodEnd, currentYear, revision]);
+
+  const handleExportCompleteFEC = () => {
+    const blob = new Blob([fecPreview.content], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fecPreview.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notifyExport(`Export FEC complet téléchargé (${fecPreview.filename}).`);
+  };
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([currentYear - 2, currentYear - 1, currentYear, currentYear + 1]);
@@ -557,6 +591,124 @@ export const AccountingModuleView: React.FC<AccountingModuleViewProps> = ({
               Factures et avoirs en PDF (XML des clients pros), journal de caisse par jour, clôtures Z et un index.
             </p>
           </button>
+        </div>
+
+        {/* Export FEC complet & Contrôle Débit = Crédit */}
+        <div className="pt-4 border-t border-slate-200 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Export FEC complet (DGFiP — Art. A.47 A-1 du LPF)
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                    fecPreview.isBalanced
+                      ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200/70'
+                      : 'bg-rose-50/80 text-rose-800 border-rose-200/70'
+                  }`}
+                >
+                  {fecPreview.isBalanced ? (
+                    <>
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                      <span>Équilibré (écart 0,00 €)</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle className="w-3 h-3 text-rose-600" />
+                      <span>Écart : {fecPreview.difference.toFixed(2)} €</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Inclut factures directes &amp; SAV, dossiers SAV non facturés, avoirs et ventes caisse (sans doublon).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-0.5 text-[11px]">
+                <span className="px-2 text-slate-500 font-medium">Décimales :</span>
+                <button
+                  type="button"
+                  onClick={() => setFecDecimalSeparator(',')}
+                  className={`px-2.5 py-1 rounded-lg font-mono font-semibold transition-colors cursor-pointer ${
+                    fecDecimalSeparator === ','
+                      ? 'bg-white text-slate-900 shadow-2xs border border-slate-200'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  123,45
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFecDecimalSeparator('.')}
+                  className={`px-2.5 py-1 rounded-lg font-mono font-semibold transition-colors cursor-pointer ${
+                    fecDecimalSeparator === '.'
+                      ? 'bg-white text-slate-900 shadow-2xs border border-slate-200'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  123.45
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportCompleteFEC}
+                disabled={fecPreview.totalLines === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-indigo-200/80 bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-900 disabled:opacity-45 cursor-pointer transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Exporter FEC (.txt)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs">
+            <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
+              <div className="text-[10px] text-slate-500">Total Débit</div>
+              <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                {fecPreview.totalDebit.toFixed(2)} €
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
+              <div className="text-[10px] text-slate-500">Total Crédit</div>
+              <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                {fecPreview.totalCredit.toFixed(2)} €
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
+              <div className="text-[10px] text-slate-500">Écritures / Lignes</div>
+              <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                {fecPreview.ecrituresCount} / {fecPreview.totalLines}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-sky-50/50 border border-sky-200/70">
+              <div className="text-[10px] text-sky-700">Factures (VE)</div>
+              <div className="font-mono font-bold text-sky-950 tabular-nums mt-0.5">
+                {fecPreview.countsBySource.invoices}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
+              <div className="text-[10px] text-emerald-700">SAV non fact. (VE)</div>
+              <div className="font-mono font-bold text-emerald-950 tabular-nums mt-0.5">
+                {fecPreview.countsBySource.tickets}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/70">
+              <div className="text-[10px] text-amber-700">Avoirs (AV)</div>
+              <div className="font-mono font-bold text-amber-950 tabular-nums mt-0.5">
+                {fecPreview.countsBySource.creditNotes}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-violet-50/50 border border-violet-200/70">
+              <div className="text-[10px] text-violet-700">Ventes caisse (CA)</div>
+              <div className="font-mono font-bold text-violet-950 tabular-nums mt-0.5">
+                {fecPreview.countsBySource.posSales}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 

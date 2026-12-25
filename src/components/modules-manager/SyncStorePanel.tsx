@@ -424,17 +424,17 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
 
   const renderConnectionStrip = () => (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-4 py-2.5 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="w-2 h-2 rounded-full bg-slate-500 shrink-0" />
-          <span className="font-semibold text-slate-800">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+          <span className="font-semibold text-emerald-900">
             Connecté automatiquement à savapp-sync
           </span>
-          <span className="font-mono text-[11px] text-slate-500">
+          <span className="font-mono text-[11px] text-emerald-700/80">
             ({activeSourceLabel})
           </span>
           {config && (
-            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+            <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800">
               SAV.IO v{config.currentAppVersion}
             </span>
           )}
@@ -443,9 +443,9 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
         <button
           type="button"
           onClick={() => setShowAdvancedConfig((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-lg hover:bg-slate-200/60 transition-colors"
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 px-2.5 py-1 rounded-lg hover:bg-emerald-100/70 transition-colors"
         >
-          <Settings2 className="w-3.5 h-3.5" />
+          <Settings2 className="w-3.5 h-3.5 text-emerald-600" />
           <span>{showAdvancedConfig ? 'Masquer options' : 'Serveur personnalisé'}</span>
         </button>
       </div>

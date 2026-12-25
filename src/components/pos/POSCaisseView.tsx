@@ -1196,9 +1196,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             <button
               type="button"
               onClick={handleOpenSession}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200/70 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-800 text-xs font-semibold transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-2xs"
             >
-              <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+              <Unlock className="w-3.5 h-3.5 text-white" />
               <span>Ouvrir la caisse</span>
             </button>
           )}
@@ -1254,9 +1254,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             <button
               type="button"
               onClick={handleOpenSession}
-              className="px-5 py-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 font-semibold text-xs flex items-center justify-center gap-2 shadow-2xs transition-colors whitespace-nowrap"
+              className="px-5 py-2.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-2xs transition-colors whitespace-nowrap"
             >
-              <Unlock className="w-4 h-4 text-emerald-600" />
+              <Unlock className="w-4 h-4 text-white" />
               <span>Ouvrir la caisse ({Number(openingFloatInput || 0).toFixed(2)} €)</span>
             </button>
           </div>

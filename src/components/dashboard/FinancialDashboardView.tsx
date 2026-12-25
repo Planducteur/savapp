@@ -3,11 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { User, SAVTicket, InventoryItem, Invoice, StandaloneDevis, OnSiteIntervention, PoliceRegisterEntry, DailyZReport, POSSale, ShopInfo } from '@/src/types';
+import { User, SAVTicket, InventoryItem, Invoice, StandaloneDevis, OnSiteIntervention, PoliceRegisterEntry, DailyZReport, ShopInfo } from '@/src/types';
 import { api } from '@/src/services/api';
-import { generateFecExport, FecDecimalSeparator } from '@/src/utils/fecExport';
 import {
   ForgeSpotlightCard,
   ForgeAnimatedNumber,
@@ -17,8 +16,6 @@ import {
 import { PageHeader } from '@/src/components/common/PageHeader';
 import {
   TrendingUp,
-  Download,
-  Printer,
   Calendar,
   Euro,
   CreditCard,
@@ -29,13 +26,10 @@ import {
   Scale,
   ShieldCheck,
   AlertCircle,
-  CheckCircle2,
   PieChart,
   ArrowUpRight,
   Package,
   Layers,
-  FileSpreadsheet,
-  X,
   FileCheck,
   Building2,
   Clock,
@@ -55,8 +49,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
   // Period filter
   const [period, setPeriod] = useState<'all' | 'year' | 'quarter' | 'month'>('all');
-  const [fecDecimalSeparator, setFecDecimalSeparator] = useState<FecDecimalSeparator>(',');
-  const [showPrintReportModal, setShowPrintReportModal] = useState(false);
 
   // Retrieve all raw data from Store
   const tickets = api.getTickets();
@@ -66,7 +58,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   const interventions = api.getInterventions();
   const policeRegister = api.getPoliceRegister();
   const zReport = api.getZReport();
-  const creditNotes = api.getCreditNotes();
   const vouchers = api.getVouchers();
   const warranties = api.getWarranties();
 
@@ -96,22 +87,8 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   // Filtered collections
   const filteredTickets = tickets.filter((t) => isDateInPeriod(t.createdAt));
   const filteredInvoices = invoices.filter((inv) => isDateInPeriod(inv.date));
-  const filteredCreditNotes = creditNotes.filter((cn) => isDateInPeriod(cn.date));
   const filteredInterventions = interventions.filter((item) => isDateInPeriod(item.createdAt));
   const filteredPolice = policeRegister.filter((p) => isDateInPeriod(p.purchaseDate));
-
-  // Deduplicated POS sales across history and active Z-report session
-  const posSalesHistory = api.getPosSalesHistory();
-  const filteredPosSales = useMemo(() => {
-    const map = new Map<string, POSSale>();
-    for (const s of posSalesHistory || []) {
-      if (s && s.id) map.set(s.id, s);
-    }
-    for (const s of zReport?.sessionSales || []) {
-      if (s && s.id) map.set(s.id, s);
-    }
-    return Array.from(map.values()).filter((s) => isDateInPeriod(s.timestamp));
-  }, [posSalesHistory, zReport?.sessionSales, period, currentYear, currentMonth]);
 
   // ----------------------------------------------------
   // 1. REVENUS DÉTAILLÉS PAR PÔLE D'ACTIVITÉ
@@ -198,134 +175,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   // Suivi garanties & SAV
   const activeWarrantiesCount = warranties.filter((w) => new Date(w.warrantyExpiryDate).getTime() > Date.now()).length;
   const claimsCount = warranties.reduce((sum, w) => sum + (w.claims?.length || 0), 0);
-
-  // ----------------------------------------------------
-  // 5. FONCTIONS D'EXPORT COMPTABLE
-  // ----------------------------------------------------
-
-  const periodLabel = period === 'all' ? 'GLOBAL' : period.toUpperCase();
-
-  // Export FEC complet (DGFiP - Art. A.47 A-1 du LPF) : factures, dossiers SAV non facturés, avoirs & ventes caisse
-  const fecPreview = useMemo(
-    () =>
-      generateFecExport({
-        tickets: filteredTickets,
-        invoices: filteredInvoices,
-        creditNotes: filteredCreditNotes,
-        posSales: filteredPosSales,
-        decimalSeparator: fecDecimalSeparator,
-        siret: shopInfo.siret,
-        year: currentYear,
-        periodLabel,
-      }),
-    [
-      filteredTickets,
-      filteredInvoices,
-      filteredCreditNotes,
-      filteredPosSales,
-      fecDecimalSeparator,
-      shopInfo.siret,
-      currentYear,
-      periodLabel,
-    ]
-  );
-
-  const handleExportFEC = () => {
-    const blob = new Blob([fecPreview.content], { type: 'text/plain;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fecPreview.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
-  // Export Grand Livre / Journal des Ventes CSV standard (Excel / Pennylane / Cegid)
-  const handleExportCSV = () => {
-    const headers = [
-      'Date',
-      'Type Document',
-      'Reference',
-      'Tiers / Client',
-      'Compte PCG',
-      'Libelle Ecriture',
-      'Montant HT',
-      'Taux TVA',
-      'Montant TVA',
-      'Montant TTC',
-      'Mode Reglement',
-      'Statut Paiement',
-    ];
-
-    const rows: string[][] = [];
-
-    // Factures
-    filteredInvoices.forEach((inv) => {
-      rows.push([
-        inv.date.slice(0, 10),
-        'Facture',
-        inv.invoiceNumber,
-        `"${inv.clientName.replace(/"/g, '""')}"`,
-        '706000',
-        `"${(inv.notes || 'Prestation de réparation').replace(/"/g, '""')}"`,
-        inv.totalHT.toFixed(2),
-        '20%',
-        inv.totalTVA.toFixed(2),
-        inv.totalTTC.toFixed(2),
-        inv.paymentMethod,
-        inv.paymentStatus,
-      ]);
-    });
-
-    // Tickets SAV
-    filteredTickets.forEach((t) => {
-      rows.push([
-        t.createdAt.slice(0, 10),
-        'Ticket SAV Atelier',
-        t.code,
-        `"${t.client.lastName} ${t.client.firstName}"`,
-        '706000',
-        `"Réparation ${t.device.brand} ${t.device.model}"`,
-        t.totalHT.toFixed(2),
-        '20%',
-        t.totalTVA.toFixed(2),
-        t.totalTTC.toFixed(2),
-        'CB/Espèces',
-        t.status === 'closed' ? 'Payé' : 'En cours',
-      ]);
-    });
-
-    // Interventions
-    filteredInterventions.forEach((item) => {
-      rows.push([
-        item.scheduledDate,
-        'Intervention Sur Site',
-        item.interventionNumber,
-        `"${item.clientName.replace(/"/g, '""')}"`,
-        '708000',
-        `"${item.equipmentDescription.replace(/"/g, '""')}"`,
-        item.travelFeeHT.toFixed(2),
-        '20%',
-        (item.travelFeeTTC - item.travelFeeHT).toFixed(2),
-        item.totalTTC.toFixed(2),
-        'Sur place',
-        item.paymentStatus,
-      ]);
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Journal_Ventes_Comptabilite_${period}_${now.toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
 
   return (
     <div className="space-y-6">
@@ -420,140 +269,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             {invoicesPending.length} facture(s) à relancer
           </div>
         </ForgeSpotlightCard>
-      </div>
-
-      {/* 2b. Export FEC complet & Contrôle Débit = Crédit */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-bold text-slate-900">
-                Export FEC complet (DGFiP — Art. A.47 A-1 du LPF)
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                  fecPreview.isBalanced
-                    ? 'bg-emerald-50/80 text-emerald-800 border-emerald-200/70'
-                    : 'bg-rose-50/80 text-rose-800 border-rose-200/70'
-                }`}
-              >
-                {fecPreview.isBalanced ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                    <span>Équilibré (écart 0,00 €)</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-3 h-3 text-rose-600" />
-                    <span>Écart : {fecPreview.difference.toFixed(2)} €</span>
-                  </>
-                )}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              Inclut factures directes &amp; SAV, dossiers SAV non facturés, avoirs et ventes caisse (sans doublon).
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-0.5 text-[11px]">
-              <span className="px-2 text-slate-500 font-medium">Décimales :</span>
-              <button
-                type="button"
-                onClick={() => setFecDecimalSeparator(',')}
-                className={`px-2.5 py-1 rounded-lg font-mono font-semibold transition-colors cursor-pointer ${
-                  fecDecimalSeparator === ','
-                    ? 'bg-white text-slate-900 shadow-2xs border border-slate-200'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                123,45
-              </button>
-              <button
-                type="button"
-                onClick={() => setFecDecimalSeparator('.')}
-                className={`px-2.5 py-1 rounded-lg font-mono font-semibold transition-colors cursor-pointer ${
-                  fecDecimalSeparator === '.'
-                    ? 'bg-white text-slate-900 shadow-2xs border border-slate-200'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                123.45
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportFEC}
-              disabled={fecPreview.totalLines === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-indigo-200/80 bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-900 disabled:opacity-45 cursor-pointer transition-colors"
-            >
-              <Download className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Exporter FEC (.txt)</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 cursor-pointer transition-colors"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPrintReportModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Synthèse A4</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs">
-          <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
-            <div className="text-[10px] text-slate-500">Total Débit</div>
-            <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
-              {fecPreview.totalDebit.toFixed(2)} €
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
-            <div className="text-[10px] text-slate-500">Total Crédit</div>
-            <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
-              {fecPreview.totalCredit.toFixed(2)} €
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
-            <div className="text-[10px] text-slate-500">Écritures / Lignes</div>
-            <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
-              {fecPreview.ecrituresCount} / {fecPreview.totalLines}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-sky-50/50 border border-sky-200/70">
-            <div className="text-[10px] text-sky-700">Factures (VE)</div>
-            <div className="font-mono font-bold text-sky-950 tabular-nums mt-0.5">
-              {fecPreview.countsBySource.invoices}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
-            <div className="text-[10px] text-emerald-700">SAV non fact. (VE)</div>
-            <div className="font-mono font-bold text-emerald-950 tabular-nums mt-0.5">
-              {fecPreview.countsBySource.tickets}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/70">
-            <div className="text-[10px] text-amber-700">Avoirs (AV)</div>
-            <div className="font-mono font-bold text-amber-950 tabular-nums mt-0.5">
-              {fecPreview.countsBySource.creditNotes}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-violet-50/50 border border-violet-200/70">
-            <div className="text-[10px] text-violet-700">Ventes caisse (CA)</div>
-            <div className="font-mono font-bold text-violet-950 tabular-nums mt-0.5">
-              {fecPreview.countsBySource.posSales}
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* 3. Ventilation Détaillée des Revenus par Pôle d'Activité */}
@@ -1007,190 +722,6 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
           </div>
         </div>
       </div>
-
-      {/* ========================================================================= */}
-      {/* MODAL PRINT : SYNTHÈSE FISCALE A4 POUR L'EXPERT-COMPTABLE */}
-      {/* ========================================================================= */}
-      {showPrintReportModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-slate-900" />
-                <span className="text-xs font-bold text-slate-900 uppercase">
-                  Bilan Périodique & Synthèse Fiscale pour Expert-Comptable
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer Synthèse</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPrintReportModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Document Imprimable */}
-            <div className="p-4 sm:p-8 text-slate-900 font-sans space-y-6 printable-doc">
-              {/* En-tête officiel */}
-              <div className="flex justify-between items-start border-b-2 border-slate-900 pb-5">
-                <div>
-                  <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight">
-                    {shopInfo.name}
-                  </h1>
-                  <div className="text-xs text-slate-600 mt-1 space-y-0.5">
-                    <div>{shopInfo.address} • {shopInfo.postalCode} {shopInfo.city}</div>
-                    <div>SIRET : <strong>{shopInfo.siret}</strong> • TVA : <strong>{shopInfo.tvaIntracom}</strong></div>
-                    <div>Tél : {shopInfo.phone} • Email : {shopInfo.email}</div>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-900 bg-slate-100 px-2.5 py-1 rounded inline-block">
-                    Rapport de Synthèse Comptable
-                  </div>
-                  <div className="text-xs font-bold text-slate-900 mt-2">
-                    Période : {period === 'all' ? 'Exercice Complet 2026' : period.toUpperCase()}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Généré le {now.toLocaleDateString('fr-FR')} à {now.toLocaleTimeString('fr-FR')}
-                  </div>
-                </div>
-              </div>
-
-              {/* 1. Récapitulatif du Chiffre d'Affaires */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b pb-1">
-                  1. Chiffre d'Affaires Global Réalisé
-                </h3>
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 font-bold">
-                    <tr>
-                      <th className="p-2">Compte PCG</th>
-                      <th className="p-2">Pôle d'Activité</th>
-                      <th className="p-2 text-right">Montant HT (€)</th>
-                      <th className="p-2 text-right">TVA 20% (€)</th>
-                      <th className="p-2 text-right">Total TTC (€)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 font-mono">
-                    <tr>
-                      <td className="p-2 font-bold text-slate-700">706000</td>
-                      <td className="p-2 font-sans">Prestations Réparations SAV Atelier</td>
-                      <td className="p-2 text-right">{savTotalRevenueHT.toFixed(2)} €</td>
-                      <td className="p-2 text-right">{(savTotalRevenueTTC - savTotalRevenueHT).toFixed(2)} €</td>
-                      <td className="p-2 text-right font-bold">{savTotalRevenueTTC.toFixed(2)} €</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 font-bold text-slate-700">707000</td>
-                      <td className="p-2 font-sans">Ventes Marchandises & Caisse Boutique</td>
-                      <td className="p-2 text-right">{boutiqueSalesHT.toFixed(2)} €</td>
-                      <td className="p-2 text-right">{(boutiqueSalesTTC - boutiqueSalesHT).toFixed(2)} €</td>
-                      <td className="p-2 text-right font-bold">{boutiqueSalesTTC.toFixed(2)} €</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 font-bold text-slate-700">708000</td>
-                      <td className="p-2 font-sans">Forfaits Interventions sur Site & Déplacements</td>
-                      <td className="p-2 text-right">{interventionsRevenueHT.toFixed(2)} €</td>
-                      <td className="p-2 text-right">{(interventionsRevenueTTC - interventionsRevenueHT).toFixed(2)} €</td>
-                      <td className="p-2 text-right font-bold">{interventionsRevenueTTC.toFixed(2)} €</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 font-bold text-slate-700">707100</td>
-                      <td className="p-2 font-sans">Revente d'Occasion (Livre de Police)</td>
-                      <td className="p-2 text-right">{(policeSoldTotal / 1.2).toFixed(2)} €</td>
-                      <td className="p-2 text-right">{(policeSoldTotal - policeSoldTotal / 1.2).toFixed(2)} €</td>
-                      <td className="p-2 text-right font-bold">{policeSoldTotal.toFixed(2)} €</td>
-                    </tr>
-                  </tbody>
-                  <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-900 font-mono">
-                    <tr>
-                      <td colSpan={2} className="p-2 font-sans text-slate-900">TOTAL GÉNÉRAL EXPLOITATION :</td>
-                      <td className="p-2 text-right">{consolidatedCA_HT.toFixed(2)} €</td>
-                      <td className="p-2 text-right">{consolidatedTVA.toFixed(2)} €</td>
-                      <td className="p-2 text-right text-sm text-slate-900">{consolidatedCA_TTC.toFixed(2)} €</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-
-              {/* 2. Rapprochement des Modes de Règlement */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b pb-1">
-                  2. Rapprochement des Encaissements par Mode de Paiement
-                </h3>
-                <div className="grid grid-cols-4 gap-2 text-xs font-mono">
-                  <div className="border p-2 rounded">
-                    <span className="text-[10px] text-slate-500 font-sans block">Cartes Bancaires (CB)</span>
-                    <strong className="text-slate-900 text-sm">{paymentCardTotal.toFixed(2)} €</strong>
-                  </div>
-                  <div className="border p-2 rounded">
-                    <span className="text-[10px] text-slate-500 font-sans block">Virements Bancaires</span>
-                    <strong className="text-slate-900 text-sm">{paymentTransferTotal.toFixed(2)} €</strong>
-                  </div>
-                  <div className="border p-2 rounded">
-                    <span className="text-[10px] text-slate-500 font-sans block">Espèces (Tiroir Caisse)</span>
-                    <strong className="text-slate-900 text-sm">{paymentCashTotal.toFixed(2)} €</strong>
-                  </div>
-                  <div className="border p-2 rounded">
-                    <span className="text-[10px] text-slate-500 font-sans block">Chèques & Avoirs</span>
-                    <strong className="text-slate-900 text-sm">{paymentChequeTotal.toFixed(2)} €</strong>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Valeur de l'Actif Stock & Créances */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b pb-1">
-                  3. Actif Circulant & Créances Clients
-                </h3>
-                <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-                  <div className="bg-slate-50 p-2.5 rounded border">
-                    <span className="font-sans font-bold text-slate-700 block">Valeur d'Achat du Stock Immobilisé :</span>
-                    <span className="text-base font-black text-slate-900">{stockTotalValueHT.toFixed(2)} € HT</span>
-                    <div className="text-[10px] text-slate-500 font-sans mt-0.5">
-                      Atelier : {stockAtelierValueHT.toFixed(2)} € HT • Boutique : {stockBoutiqueValueHT.toFixed(2)} € HT
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 p-2.5 rounded border">
-                    <span className="font-sans font-bold text-slate-700 block">Créances Clients en Attente (Factures) :</span>
-                    <span className="text-base font-black text-slate-900">{invoicesPendingTTC.toFixed(2)} € TTC</span>
-                    <div className="text-[10px] text-slate-500 font-sans mt-0.5">
-                      {invoicesPending.length} facture(s) en attente de règlement
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Signature et certification */}
-              <div className="flex justify-between items-end pt-6 border-t gap-8">
-                <div className="text-[10px] text-slate-400 space-y-1">
-                  <div>Logiciel certifié SAV.IO v2.4 • Conforme NF525 & Art. 286 I-3° bis du CGI.</div>
-                  <div>Données exhaustives issues des journaux de caisse, d'atelier et du livre de police.</div>
-                </div>
-
-                <div className="border border-slate-300 rounded-xl p-3 w-64 text-center">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase block mb-8">
-                    Visa & Cachet de l'Expert-Comptable :
-                  </span>
-                  <span className="text-[11px] text-slate-400 italic">Signature</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
