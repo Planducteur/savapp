@@ -31,6 +31,8 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
+  RotateCcw,
+  TrendingUp,
 } from 'lucide-react';
 import { QrCodeSvg } from '@/src/components/common/QrCodeSvg';
 import { PatternPreviewSvg } from '@/src/components/common/PatternPreviewSvg';
@@ -403,6 +405,52 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const isTicketClosed = ticket.status === 'closed';
   const [showCloseConfirmModal, setShowCloseConfirmModal] = useState(false);
   const [closeActionError, setCloseActionError] = useState<string | null>(null);
+  const [partActionFeedback, setPartActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const varianceSummary = api.getTicketPartsVarianceAndMargin(ticket.id);
+
+  const handleReturnPartToStock = (partId: string, partName: string, currentQty: number) => {
+    if (isTicketClosed) return;
+    setPartActionFeedback(null);
+    try {
+      const updated = api.returnAllocatedPartToStock(
+        ticket.id,
+        partId,
+        1,
+        currentQty === 1 ? 'Pièce non utilisée' : 'Ajustement atelier'
+      );
+      setPartActionFeedback({
+        type: 'success',
+        text: `1x ${partName} retourné en stock et déduit du ticket.`,
+      });
+      onUpdate(updated);
+    } catch (err: any) {
+      setPartActionFeedback({
+        type: 'error',
+        text: err.message || 'Impossible de retourner cette pièce en stock.',
+      });
+    }
+  };
+
+  const handleSnapshotDevis = () => {
+    setPartActionFeedback(null);
+    try {
+      const updated = api.snapshotTicketDevisParts(ticket.id);
+      setPartActionFeedback({
+        type: 'success',
+        text: 'Référence des pièces du devis enregistrée.',
+      });
+      onUpdate(updated);
+    } catch (err: any) {
+      setPartActionFeedback({
+        type: 'error',
+        text: err.message || 'Impossible de figer le devis.',
+      });
+    }
+  };
 
   const handleStatusChange = (newStatus: TicketStatus) => {
     if (isTicketClosed) return;
@@ -471,24 +519,24 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const selectedPart = inventory.find((i) => i.id === selectedPartId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto touch-manipulation">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl my-auto overflow-hidden flex flex-col max-h-[95dvh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-hidden flex flex-col">
         {/* Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
-          <div className="flex flex-wrap items-center gap-2 min-w-0 order-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-slate-900 font-mono tabular-nums">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+          <div className="flex items-start justify-between gap-2 min-w-0 lg:flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 font-mono tabular-nums whitespace-nowrap">
                 {ticket.code}
               </h2>
               {ticket.urgency !== 'standard' && (
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-rose-100 text-rose-800">
+                <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded bg-rose-100 text-rose-800 whitespace-nowrap">
                   URGENCE {ticket.urgency.toUpperCase()}
                 </span>
               )}
               {ticket.originInterventionNumber && (
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200 flex items-center gap-1">
-                  <Truck className="w-3.5 h-3.5 text-slate-700" />
-                  Issu de l'Intervention {ticket.originInterventionNumber}
+                <span className="text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200 inline-flex items-center gap-1">
+                  <Truck className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                  <span>Issu de l'Intervention {ticket.originInterventionNumber}</span>
                 </span>
               )}
 
@@ -501,7 +549,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   setSentToTablet(true);
                   setTimeout(() => setSentToTablet(false), 3000);
                 }}
-                className={`sm:ml-2 flex items-center gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-lg shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`hidden sm:inline-flex lg:ml-2 items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${
                   sentToTablet
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100'
@@ -513,37 +561,63 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 }
               >
                 <Tablet className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{sentToTablet ? '✓ Transmis sur Écran Client' : 'Écran Client'}</span>
-                <span className="sm:hidden">{sentToTablet ? '✓ Transmis' : 'Écran'}</span>
+                <span>{sentToTablet ? '✓ Transmis sur Écran Client' : 'Écran Client'}</span>
               </button>
             </div>
+
+            {/* Close button pinned top-right on mobile/tablet */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer le ticket"
+              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 order-3 w-full sm:order-2 sm:w-auto">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isTicketClosed}
+              onClick={() => {
+                if (isTicketClosed) return;
+                api.setActiveCustomerTicket(ticket.id);
+                setSentToTablet(true);
+                setTimeout(() => setSentToTablet(false), 3000);
+              }}
+              className={`sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${
+                sentToTablet
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-900 bg-white border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <Tablet className="w-3.5 h-3.5 shrink-0" />
+              <span>{sentToTablet ? '✓ Transmis' : 'Écran Client'}</span>
+            </button>
+
             <button
               type="button"
               onClick={onOpenReceipt}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-              <span className="hidden sm:inline">Reçu & Étiquettes</span>
-              <span className="sm:hidden">Reçu</span>
+              <span>Reçu & Étiquettes</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenDevis}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors whitespace-nowrap"
             >
               <FileText className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-              <span className="hidden sm:inline">Devis & Signature</span>
-              <span className="sm:hidden">Devis</span>
+              <span>Devis & Signature</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenTiime}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-900 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
               title="Créer ou consulter la facture normale dans la rubrique Factures"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-slate-700 shrink-0" />
@@ -555,21 +629,20 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 })()}
               </span>
             </button>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fermer"
-            title="Fermer"
-            className="order-2 sm:order-3 ml-auto sm:ml-0 p-2 sm:p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 bg-white sm:bg-transparent border border-slate-200 sm:border-0 rounded-lg transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer le ticket"
+              className="hidden lg:inline-flex p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition-colors ml-2 shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Status Workflow Ribbon */}
-        <div className="px-3 sm:px-6 py-2.5 bg-slate-100 border-b border-slate-200 overflow-x-auto shrink-0">
+        <div className="px-3 sm:px-6 py-2 sm:py-2.5 bg-slate-100 border-b border-slate-200 overflow-x-auto shrink-0">
           <div className="flex items-center gap-1 min-w-max">
             {STATUS_ORDER.map((st, idx) => {
               const isCurrent = ticket.status === st;
@@ -614,9 +687,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
         </div>
 
         {/* Modal Main Content - 2 Columns */}
-        <div className="p-4 sm:p-6 overflow-y-auto min-h-0 grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6">
+        <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto overflow-x-hidden grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
           {/* Left Column (7 cols): Diagnostics, Parts Allocation, Labor */}
-          <div className="md:col-span-7 min-w-0 space-y-6">
+          <div className="lg:col-span-7 space-y-6">
             {/* Device & Issue Summary Card */}
             <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
 
@@ -809,13 +882,32 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               </form>
               )}
 
+              {partActionFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                    partActionFeedback.type === 'success'
+                      ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-800'
+                      : 'bg-rose-50/80 border-rose-200/80 text-rose-800'
+                  }`}
+                >
+                  <span>{partActionFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPartActionFeedback(null)}
+                    className="opacity-70 hover:opacity-100"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Allocated Parts List */}
               {ticket.allocatedParts.length === 0 ? (
                 <div className="text-xs text-slate-500 italic p-3 text-center border border-dashed border-slate-200 rounded-lg">
                   Aucune pièce prélevée pour ce ticket.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-x-auto">
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
@@ -824,6 +916,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                         <th className="px-3 py-2 text-right">P.U HT</th>
                         <th className="px-3 py-2 text-right">TVA</th>
                         <th className="px-3 py-2 text-right font-semibold">Total TTC</th>
+                        {!isTicketClosed && <th className="px-3 py-2 text-right">Retour</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
@@ -839,10 +932,232 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                           <td className="px-3 py-2 text-right font-bold text-slate-900">
                             {p.totalTTC.toFixed(2)} €
                           </td>
+                          {!isTicketClosed && (
+                            <td className="px-3 py-2 text-right font-sans">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReturnPartToStock(p.partId, p.partName, p.quantity)
+                                }
+                                title="Retourner 1 unité en stock atelier"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold bg-amber-50/70 hover:bg-amber-100/80 text-amber-800 border border-amber-200/70 transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>-1 stock</span>
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {/* Suivi Pièces prévues (Devis) vs Réellement utilisées & Marge nette */}
+              {varianceSummary && (varianceSummary.rows.length > 0 || varianceSummary.returnedTotalTTC > 0 || ticket.devis) && (
+                <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-slate-700" />
+                      <h4 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider">
+                        Prévu devis vs réellement consommé &amp; marge
+                      </h4>
+                      {varianceSummary.isFullReturn && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/80">
+                          Retour / avoir complet
+                        </span>
+                      )}
+                      {!varianceSummary.isFullReturn && varianceSummary.returnedTotalTTC > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
+                          Avoir / remboursement partiel
+                        </span>
+                      )}
+                    </div>
+
+                    {ticket.devis && !varianceSummary.hasDevisSnapshot && !isTicketClosed && (
+                      <button
+                        type="button"
+                        onClick={handleSnapshotDevis}
+                        className="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-blue-50/70 hover:bg-blue-100/80 text-blue-800 border border-blue-200/70 cursor-pointer"
+                      >
+                        Figer la référence {ticket.devis.devisNumber}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Cost & Net Margin KPIs */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                      <div className="text-[10px] text-slate-500">Coût pièces HT</div>
+                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                        {varianceSummary.partsCostHT.toFixed(2)} €
+                      </div>
+                      {varianceSummary.hasDevisSnapshot && varianceSummary.partsDeltaHT !== 0 && (
+                        <div
+                          className={`text-[10px] font-mono ${
+                            varianceSummary.partsDeltaHT > 0 ? 'text-amber-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          Écart devis : {varianceSummary.partsDeltaHT > 0 ? '+' : ''}
+                          {varianceSummary.partsDeltaHT.toFixed(2)} € HT
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                      <div className="text-[10px] text-slate-500">CA net HT</div>
+                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                        {varianceSummary.netRevenueHT.toFixed(2)} €
+                      </div>
+                      {varianceSummary.returnedTotalTTC > 0 && (
+                        <div className="text-[10px] font-mono text-rose-700">
+                          -{varianceSummary.returnedTotalTTC.toFixed(2)} € TTC avoir/remb.
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      className={`p-2.5 rounded-lg border ${
+                        varianceSummary.netMarginHT < 0
+                          ? 'bg-rose-50/60 border-rose-200/80'
+                          : 'bg-emerald-50/50 border-emerald-200/70'
+                      }`}
+                    >
+                      <div
+                        className={`text-[10px] ${
+                          varianceSummary.netMarginHT < 0 ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        Marge nette HT
+                      </div>
+                      <div
+                        className={`font-bold font-mono tabular-nums mt-0.5 ${
+                          varianceSummary.netMarginHT < 0 ? 'text-rose-900' : 'text-emerald-900'
+                        }`}
+                      >
+                        {varianceSummary.netMarginHT.toFixed(2)} €
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500">
+                        {varianceSummary.netRevenueHT > 0
+                          ? `${varianceSummary.marginPercent.toFixed(1)} % du CA net`
+                          : 'Aucune recette nette'}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                      <div className="text-[10px] text-slate-500">Écart pièces devis</div>
+                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                        {varianceSummary.hasDevisSnapshot
+                          ? `${varianceSummary.partsDeltaTTC > 0 ? '+' : ''}${varianceSummary.partsDeltaTTC.toFixed(2)} €`
+                          : '—'}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {varianceSummary.hasDevisSnapshot
+                          ? `Réf. ${varianceSummary.devisNumber || 'devis'}`
+                          : 'Sans devis figé'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Variance Table (shown when devis snapshot exists) */}
+                  {varianceSummary.hasDevisSnapshot && varianceSummary.rows.length > 0 && (
+                    <div className="border border-slate-200/80 rounded-lg overflow-hidden bg-white">
+                      <table className="w-full text-[11px] text-left">
+                        <thead className="bg-slate-50 text-slate-500 border-b border-slate-200/80">
+                          <tr>
+                            <th className="px-2.5 py-1.5">Pièce</th>
+                            <th className="px-2.5 py-1.5 text-center">Devis</th>
+                            <th className="px-2.5 py-1.5 text-center">Utilisé</th>
+                            <th className="px-2.5 py-1.5 text-center">Écart</th>
+                            <th className="px-2.5 py-1.5 text-right">Coût HT</th>
+                            <th className="px-2.5 py-1.5 text-right">Statut</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                          {varianceSummary.rows.map((row) => {
+                            const statusBadge =
+                              row.status === 'added'
+                                ? {
+                                    label: 'Ajoutée',
+                                    cls: 'bg-blue-50 text-blue-800 border-blue-200/70',
+                                  }
+                                : row.status === 'removed'
+                                ? {
+                                    label: 'Retournée',
+                                    cls: 'bg-amber-50 text-amber-800 border-amber-200/70',
+                                  }
+                                : row.status === 'changed'
+                                ? {
+                                    label: 'Modifiée',
+                                    cls: 'bg-violet-50 text-violet-800 border-violet-200/70',
+                                  }
+                                : {
+                                    label: 'Conforme',
+                                    cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/70',
+                                  };
+                            return (
+                              <tr key={row.partId}>
+                                <td className="px-2.5 py-1.5 font-sans text-slate-800">
+                                  <span className="font-medium">{row.partName}</span>
+                                  <span className="block text-[9px] font-mono text-slate-400">
+                                    {row.sku}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-1.5 text-center text-slate-600">
+                                  {row.plannedQty}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-center font-semibold text-slate-900">
+                                  {row.actualQty}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-1.5 text-center font-bold ${
+                                    row.deltaQty > 0
+                                      ? 'text-amber-700'
+                                      : row.deltaQty < 0
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {row.deltaQty > 0 ? `+${row.deltaQty}` : row.deltaQty}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right text-slate-600">
+                                  {(row.actualQty * row.unitCostHT).toFixed(2)} €
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-sans">
+                                  <span
+                                    className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold border ${statusBadge.cls}`}
+                                  >
+                                    {statusBadge.label}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {varianceSummary.linkedCreditNotes.length > 0 && (
+                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="font-semibold text-slate-700">Avoir(s) / remboursement(s) :</span>
+                      {varianceSummary.linkedCreditNotes.map((cn) => (
+                        <span
+                          key={cn.id}
+                          className="px-2 py-0.5 rounded bg-white border border-rose-200/70 font-mono text-[10px] text-rose-800"
+                        >
+                          {cn.creditNumber} (-{cn.amountTTC.toFixed(2)} € TTC)
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {varianceSummary.isFullReturn && varianceSummary.partsCostHT > 0 && (
+                    <div className="text-[11px] text-rose-800 bg-rose-50/70 border border-rose-200/70 rounded-lg px-2.5 py-1.5">
+                      Avoir / retour complet détecté : le CA net est ramené à 0,00 €. Si la pièce a été récupérée en bon état, utilisez <strong>-1 stock</strong> (avant clôture) pour annuler aussi son coût.
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -922,7 +1237,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                   Aucune ligne de main d'œuvre saisie.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-x-auto">
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
@@ -954,7 +1269,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           </div>
 
           {/* Right Column (5 cols): Financial Totals, Diagnostic Notes, etc. */}
-          <div className="md:col-span-5 min-w-0 space-y-6">
+          <div className="lg:col-span-5 space-y-6">
             {/* Live Financial Breakdown Card */}
             <div className="p-4 bg-slate-900 text-white rounded-xl shadow-sm space-y-4 font-mono">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">

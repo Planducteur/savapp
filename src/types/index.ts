@@ -7,6 +7,8 @@ export type UserRole = 'technician' | 'receptionist' | 'admin';
 
 export interface User {
   id: string;
+  firstName?: string;
+  lastName?: string;
   name: string;
   email: string;
   role: UserRole;
@@ -53,6 +55,12 @@ export interface ShopInfo {
   travelBaseFeeTTC?: number;
   travelExtraFeeTTC?: number;
   travelExtraStepKm?: number;
+  loyaltyExpiryEnabled?: boolean;
+  loyaltyExpiryMonths?: number;
+  loyaltyReminderDays?: number;
+  stockReplenishmentLookbackDays?: number;
+  stockDefaultLeadTimeDays?: number;
+  stockTargetCoverageDays?: number;
 }
 
 export interface Client {
@@ -71,6 +79,10 @@ export interface Client {
   city: string;
   siret?: string;
   tvaIntracom?: string;
+  isPublicEntity?: boolean;
+  chorusServiceCode?: string; // Code service Chorus Pro (BT-10 / BuyerReference)
+  chorusEngagementNumber?: string; // N° d'engagement juridique (BT-13)
+  chorusContractNumber?: string; // N° de marché (BT-12)
   loyaltyPoints: number;
   loyaltyPointsAdjustment?: number;
   loyaltyHistory?: Array<{
@@ -80,6 +92,7 @@ export interface Client {
     reason: string;
     author: string;
   }>;
+  loyaltyLastReminderAt?: string;
   internalNotes?: string;
   rgpdConsentDate: string;
   anonymized: boolean;
@@ -136,6 +149,7 @@ export interface AllocatedPart {
   sku: string;
   quantity: number;
   unitPriceHT: number;
+  unitCostHT?: number; // Coût d'achat HT capturé lors du prélèvement stock
   tvaRate: number; // 20, 10, 5.5
   totalHT: number;
   totalTTC: number;
@@ -159,6 +173,50 @@ export interface TicketDevis {
   clientSignatureSvg?: string;
   status: 'draft' | 'pending_signature' | 'approved' | 'rejected';
   validUntil: string;
+  plannedParts?: AllocatedPart[];
+  plannedLaborHT?: number;
+  plannedTotalHT?: number;
+  plannedTotalTTC?: number;
+}
+
+export interface TicketPartsVarianceRow {
+  partId: string;
+  sku: string;
+  partName: string;
+  plannedQty: number;
+  actualQty: number;
+  deltaQty: number;
+  plannedHT: number;
+  actualHT: number;
+  unitCostHT: number;
+  status: 'match' | 'added' | 'removed' | 'changed';
+}
+
+export interface TicketPartsVarianceSummary {
+  hasDevisSnapshot: boolean;
+  devisNumber?: string;
+  rows: TicketPartsVarianceRow[];
+  plannedPartsTotalHT: number;
+  actualPartsTotalHT: number;
+  partsDeltaHT: number;
+  plannedPartsTotalTTC: number;
+  actualPartsTotalTTC: number;
+  partsDeltaTTC: number;
+  grossRevenueHT: number;
+  grossRevenueTTC: number;
+  creditNotesTotalTTC: number;
+  refundedTotalTTC: number;
+  returnedTotalTTC: number;
+  returnedTotalHT: number;
+  isFullReturn: boolean;
+  linkedCreditNotes: CreditNote[];
+  linkedInvoice?: Invoice;
+  netRevenueHT: number;
+  netRevenueTTC: number;
+  partsCostHT: number;
+  grossMarginHT: number;
+  netMarginHT: number;
+  marginPercent: number;
 }
 
 export interface TiimeInvoice {
@@ -233,6 +291,8 @@ export interface SAVTicket {
   originInterventionNumber?: string;
   createdAt: string;
   updatedAt: string;
+  printCount?: number;
+  lastPrintedAt?: string;
   history: Array<{
     timestamp: string;
     action: string;
@@ -274,6 +334,8 @@ export interface InventoryItem {
   stockType: StockType; // 'atelier' (Workshop repair part) | 'boutique' (Shop retail product)
   quantity: number;
   minThreshold: number;
+  maxThreshold?: number;
+  leadTimeDays?: number;
   buyPriceHT: number;
   sellPriceHT: number;
   tvaRate: number; // 20, 10, 5.5
@@ -283,6 +345,27 @@ export interface InventoryItem {
   locationShelf?: string;
   warrantyMonths?: number; // Durée de garantie (mois)
   warrantyTerms?: string; // Conditions / mentions de garantie
+  posUnavailable?: boolean; // Masqué / indisponible temporairement en caisse POS
+  posSortOrder?: number; // Ordre personnalisé en caisse POS (glisser-déposer)
+}
+
+export interface StockReplenishmentSuggestion {
+  item: InventoryItem;
+  lookbackDays: number;
+  usedInRepairs: number;
+  soldInPos: number;
+  totalConsumed: number;
+  dailyVelocity: number;
+  leadTimeDays: number;
+  safetyStock: number;
+  suggestedMin: number;
+  suggestedMax: number;
+  effectiveMax: number;
+  recommendedOrderQty: number;
+  estimatedCostHT: number;
+  daysOfCover: number | null;
+  status: 'critical' | 'reorder' | 'adjust_thresholds' | 'ok';
+  thresholdChanged: boolean;
 }
 
 export interface CatalogServiceItem {
@@ -303,6 +386,8 @@ export interface CatalogServiceItem {
   warrantyMonths?: number;
   description?: string;
   stockItemId?: string;
+  posUnavailable?: boolean; // Indisponible temporairement en caisse POS
+  posSortOrder?: number; // Ordre personnalisé en caisse POS (glisser-déposer)
 }
 
 export type POSLineKind = 'stock' | 'service' | 'custom' | 'giftcard';
@@ -363,6 +448,8 @@ export interface POSSale {
   amountReceived?: number;
   changeGiven?: number;
   refundedAmount?: number;
+  printCount?: number;
+  lastPrintedAt?: string;
 }
 
 export interface CashDrawerMovement {
@@ -382,6 +469,20 @@ export interface POSHeldCart {
   clientName?: string;
   note?: string;
   items: POSCartLineItem[];
+}
+
+export interface ZReportPeriodTotals {
+  salesCount: number;
+  totalHT: number;
+  totalTVA: number;
+  totalTTC: number;
+}
+
+export interface ZReportCumulativeTotals {
+  day: ZReportPeriodTotals;
+  month: ZReportPeriodTotals;
+  year: ZReportPeriodTotals;
+  perpetual: ZReportPeriodTotals;
 }
 
 export interface DailyZReport {
@@ -423,6 +524,7 @@ export interface DailyZReport {
   bankDepositsTotal?: number;
   refundsTotal?: number;
   sessionSales?: POSSale[];
+  cumulativeTotals?: ZReportCumulativeTotals;
 }
 
 export interface HookActionDefinition {
@@ -757,7 +859,9 @@ export interface AuditLogEntry {
   entityType: 'ticket' | 'invoice' | 'devis' | 'inventory' | 'pos' | 'rgpd' | 'module';
   entityId: string;
   details: string;
-  integrityHash: string; // NF525 chain hash
+  previousHash?: string; // Empreinte SHA-256 du bloc précédent (NF525 / Art. 286 CGI)
+  hashVersion?: 'v2'; // v2 = SHA-256 déterministe vérifiable
+  integrityHash: string; // Empreinte SHA-256 du bloc courant
 }
 
 export interface TiimeConfig {
@@ -873,6 +977,9 @@ export interface Invoice {
   clientAddress?: string;
   buyerSiret?: string;
   buyerTvaIntracom?: string;
+  chorusServiceCode?: string; // Code service Chorus Pro (BT-10 / BuyerReference)
+  chorusEngagementNumber?: string; // N° d'engagement juridique (BT-13)
+  chorusContractNumber?: string; // N° de marché (BT-12)
   deliveryAddress?: string;
   operationCategory?: OperationCategory;
   vatOnDebits?: boolean;

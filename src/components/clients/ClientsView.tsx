@@ -9,6 +9,12 @@ import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from './CompanySearchBox';
 import { PaginationBar } from '@/src/components/common/PaginationBar';
 import { PageHeader } from '@/src/components/common/PageHeader';
+import { BarcodeSvg } from '@/src/components/common/BarcodeSvg';
+import { httpClient } from '@/src/services/httpClient';
+import {
+  getClientLoyaltyCode,
+  renderLoyaltyCardPngDataUrl,
+} from '@/src/utils/loyaltyCard';
 import {
   ForgeSegmentedTabs,
   ForgeReveal,
@@ -43,6 +49,8 @@ import {
   RotateCcw,
   Building,
   UserCheck,
+  Send,
+  Loader2,
 } from 'lucide-react';
 
 interface ClientsViewProps {
@@ -81,6 +89,201 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [showEditModal, setShowEditModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCardModal, setShowCardModal] = useState(false);
+  const [showCardEmailForm, setShowCardEmailForm] = useState(false);
+  const [cardEmailTo, setCardEmailTo] = useState('');
+  const [cardEmailSending, setCardEmailSending] = useState(false);
+  const [cardEmailFeedback, setCardEmailFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [walletLink, setWalletLink] = useState<string>('');
+  const [showLoyaltyExpirySettings, setShowLoyaltyExpirySettings] = useState(false);
+  const [loyaltyExpiryDraft, setLoyaltyExpiryDraft] = useState(() => api.getLoyaltyExpiryConfig());
+  const [sendingExpiryReminder, setSendingExpiryReminder] = useState(false);
+  const [expiringOnlyFilter, setExpiringOnlyFilter] = useState(false);
+
+  const requestWalletLink = async (client: Client, expiresAt?: string | null): Promise<string | null> => {
+    try {
+      const shopInfo = api.getShopInfo();
+      const code = getClientLoyaltyCode(client);
+      const fullName =
+        `${client.civility || ''} ${client.firstName || ''} ${client.lastName || ''}`.trim() ||
+        client.company ||
+        'Client Fidèle';
+      const data = await httpClient.json<{ success: boolean; url?: string }>(
+        '/api/v1/wallet/link',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            code,
+            holderName: fullName,
+            shopName: shopInfo.name || 'Atelier SAV',
+            points: client.loyaltyPoints || 0,
+            pointsExpiresAt: expiresAt || undefined,
+          }),
+        }
+      );
+      if (data?.success && typeof data.url === 'string' && /^https?:\/\//i.test(data.url)) {
+        return data.url;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleOpenLoyaltyCard = () => {
+    setCardEmailTo(selectedClient?.email || '');
+    setShowCardEmailForm(false);
+    setCardEmailFeedback(null);
+    setWalletLink('');
+    setShowCardModal(true);
+
+    if (selectedClient) {
+      const bd = api.getClientLoyaltyBreakdown(selectedClient.id);
+      void requestWalletLink(selectedClient, bd.expiresAt).then((url) => {
+        if (url) setWalletLink(url);
+      });
+    }
+  };
+
+  const dispatchLoyaltyEmail = async (
+    client: Client,
+    targetEmail: string,
+    mode: 'card' | 'reminder'
+  ): Promise<string> => {
+    const shopInfo = api.getShopInfo();
+    const bd = api.getClientLoyaltyBreakdown(client.id);
+    const { base64, filename, code } = renderLoyaltyCardPngDataUrl({
+      client,
+      shopInfo,
+      points: client.loyaltyPoints,
+      expiresAt: bd.expiresAt,
+    });
+    const passUrl =
+      (mode === 'card' && walletLink) || (await requestWalletLink(client, bd.expiresAt)) || '';
+    if (mode === 'card' && passUrl) {
+      setWalletLink(passUrl);
+    }
+    const discountEuro = (Math.floor((client.loyaltyPoints || 0) / 20) * 1)
+      .toFixed(2)
+      .replace('.', ',');
+    const fullName = `${client.civility || ''} ${client.firstName || ''} ${client.lastName || ''}`.trim();
+    const shopName = shopInfo.name || 'Atelier SAV';
+    const expiryLabel = bd.expiresAt
+      ? new Date(bd.expiresAt).toLocaleDateString('fr-FR')
+      : null;
+
+    const subject =
+      mode === 'reminder' && expiryLabel
+        ? `Rappel : vos ${client.loyaltyPoints || 0} pts fidélité expirent le ${expiryLabel} (${shopName})`
+        : `Votre carte de fidélité ${shopName} (${code})`;
+
+    const intro =
+      mode === 'reminder' && expiryLabel
+        ? `Vos points de fidélité chez ${shopName} arrivent bientôt à expiration (le ${expiryLabel}${
+            bd.daysRemaining && bd.daysRemaining > 0 ? `, soit dans ${bd.daysRemaining} jour(s)` : ''
+          }). Pensez à en profiter lors de votre prochaine visite !`
+        : `Voici votre carte de fidélité ${shopName}.`;
+
+    const message = [
+      `Bonjour ${fullName || 'Client'},`,
+      '',
+      intro,
+      '',
+      `Code carte : ${code}`,
+      `Solde actuel : ${client.loyaltyPoints || 0} pts (remise disponible : ${discountEuro} €)`,
+      ...(expiryLabel ? [`Date de validité : jusqu'au ${expiryLabel}`] : []),
+      ...(passUrl
+        ? [
+            '',
+            'Ouvrir ma carte mobile et l’ajouter à Apple Wallet, Google Wallet ou Samsung Wallet :',
+            passUrl,
+          ]
+        : []),
+      '',
+      'Vous trouverez également votre carte code-barres au format image PNG en pièce jointe.',
+      'Présentez ce code-barres en caisse ou lors de votre dépôt en réparation pour cumuler vos points et profiter de vos remises.',
+      '',
+      `À bientôt chez ${shopName} !`,
+    ].join('\n');
+
+    const res = await httpClient.json<{ success: boolean; message?: string }>('/api/v1/email/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        to: targetEmail,
+        replyTo: shopInfo.email?.trim() || undefined,
+        subject,
+        text: message,
+        walletUrl: passUrl || undefined,
+        documentType: 'loyalty_card',
+        documentNumber: code,
+        attachments: [
+          {
+            filename,
+            contentBase64: base64,
+            contentType: 'image/png',
+          },
+        ],
+      }),
+    });
+    if (mode === 'reminder') {
+      api.markClientLoyaltyReminderSent(client.id);
+      onClientUpdated();
+    }
+    return (
+      res.message ||
+      (mode === 'reminder'
+        ? `Relance fidélité envoyée par e-mail à ${targetEmail}.`
+        : `Carte fidélité et lien mobile envoyés par e-mail à ${targetEmail}.`)
+    );
+  };
+
+  const handleSendLoyaltyCardEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedClient) return;
+    const targetEmail = cardEmailTo.trim();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      setCardEmailFeedback({ type: 'error', text: 'Veuillez saisir une adresse e-mail valide.' });
+      return;
+    }
+
+    setCardEmailSending(true);
+    setCardEmailFeedback(null);
+    try {
+      const msg = await dispatchLoyaltyEmail(selectedClient, targetEmail, 'card');
+      setCardEmailFeedback({ type: 'success', text: msg });
+    } catch (err: any) {
+      setCardEmailFeedback({
+        type: 'error',
+        text: err?.message || "Impossible d'envoyer la carte de fidélité par e-mail.",
+      });
+    } finally {
+      setCardEmailSending(false);
+    }
+  };
+
+  const handleSendLoyaltyExpiryReminder = async () => {
+    if (!selectedClient) return;
+    const targetEmail = (selectedClient.email || '').trim();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      setLoyaltyFeedback({
+        type: 'error',
+        text: "Ce client n'a pas d'adresse e-mail valide pour recevoir une relance.",
+      });
+      return;
+    }
+    setSendingExpiryReminder(true);
+    setLoyaltyFeedback(null);
+    try {
+      const msg = await dispatchLoyaltyEmail(selectedClient, targetEmail, 'reminder');
+      setLoyaltyFeedback({ type: 'success', text: msg });
+    } catch (err: any) {
+      setLoyaltyFeedback({
+        type: 'error',
+        text: err?.message || "Impossible d'envoyer la relance par e-mail.",
+      });
+    } finally {
+      setSendingExpiryReminder(false);
+    }
+  };
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showDevisModal, setShowDevisModal] = useState(false);
   const [showTicketModal, setShowTicketModal] = useState(false);
@@ -97,18 +300,46 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
   const loyaltyBreakdown = useMemo(() => {
     if (!selectedClient) {
-      return { totalSpent: 0, earnedPoints: 0, adjustmentPoints: 0, availablePoints: 0, euroValue: 0 };
+      return {
+        totalSpent: 0,
+        earnedPoints: 0,
+        adjustmentPoints: 0,
+        availablePoints: 0,
+        euroValue: 0,
+        expiryEnabled: false,
+        validityMonths: 12,
+        reminderDays: 30,
+        lastActivityAt: null,
+        expiresAt: null,
+        daysRemaining: null,
+        isExpired: false,
+        isExpiringSoon: false,
+        expiredPoints: 0,
+        lastReminderAt: null,
+      };
     }
     return api.getClientLoyaltyBreakdown(selectedClient.id);
-  }, [selectedClient, clients, tickets]);
+  }, [selectedClient, clients, tickets, loyaltyExpiryDraft]);
 
   // Active / Archived counts
   const activeClients = useMemo(() => clients.filter((c) => !c.archived), [clients]);
   const archivedClients = useMemo(() => clients.filter((c) => !!c.archived), [clients]);
 
+  const expiringSoonIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const c of activeClients) {
+      const bd = api.getClientLoyaltyBreakdown(c.id);
+      if (bd.isExpiringSoon || bd.isExpired) ids.add(c.id);
+    }
+    return ids;
+  }, [activeClients, tickets, loyaltyExpiryDraft]);
+
   // Filtered clients for list view
   const filteredClients = useMemo(() => {
-    const source = statusFilter === 'active' ? activeClients : archivedClients;
+    let source = statusFilter === 'active' ? activeClients : archivedClients;
+    if (expiringOnlyFilter && statusFilter === 'active') {
+      source = source.filter((c) => expiringSoonIds.has(c.id));
+    }
     if (!searchQuery.trim()) return source;
     const q = searchQuery.toLowerCase().trim();
     return source.filter((c) => {
@@ -128,7 +359,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         address.includes(q)
       );
     });
-  }, [statusFilter, activeClients, archivedClients, searchQuery]);
+  }, [statusFilter, activeClients, archivedClients, searchQuery, expiringOnlyFilter, expiringSoonIds]);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -151,6 +382,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     company: '',
     siret: '',
     tvaIntracom: '',
+    isPublicEntity: false,
+    chorusServiceCode: '',
+    chorusEngagementNumber: '',
+    chorusContractNumber: '',
     email: '',
     phone: '',
     secondaryPhone: '',
@@ -169,6 +404,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     company: '',
     siret: '',
     tvaIntracom: '',
+    isPublicEntity: false,
+    chorusServiceCode: '',
+    chorusEngagementNumber: '',
+    chorusContractNumber: '',
     email: '',
     phone: '',
     secondaryPhone: '',
@@ -281,6 +520,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       company: client.company || '',
       siret: client.siret || '',
       tvaIntracom: client.tvaIntracom || computeFrTvaIntracom(client.siret) || '',
+      isPublicEntity: Boolean(
+        client.isPublicEntity ||
+          client.chorusServiceCode ||
+          client.chorusEngagementNumber ||
+          client.chorusContractNumber
+      ),
+      chorusServiceCode: client.chorusServiceCode || '',
+      chorusEngagementNumber: client.chorusEngagementNumber || '',
+      chorusContractNumber: client.chorusContractNumber || '',
       email: client.email || '',
       phone: client.phone || '',
       secondaryPhone: client.secondaryPhone || '',
@@ -319,6 +567,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         tvaIntracom:
           editClientForm.clientType === 'professionnel'
             ? editClientForm.tvaIntracom.trim() || computeFrTvaIntracom(editClientForm.siret) || undefined
+            : undefined,
+        isPublicEntity:
+          editClientForm.clientType === 'professionnel' ? editClientForm.isPublicEntity : false,
+        chorusServiceCode:
+          editClientForm.clientType === 'professionnel' && editClientForm.isPublicEntity
+            ? editClientForm.chorusServiceCode.trim() || undefined
+            : undefined,
+        chorusEngagementNumber:
+          editClientForm.clientType === 'professionnel' && editClientForm.isPublicEntity
+            ? editClientForm.chorusEngagementNumber.trim() || undefined
+            : undefined,
+        chorusContractNumber:
+          editClientForm.clientType === 'professionnel' && editClientForm.isPublicEntity
+            ? editClientForm.chorusContractNumber.trim() || undefined
             : undefined,
         email: editClientForm.email.trim(),
         phone: editClientForm.phone.trim(),
@@ -360,6 +622,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       tvaIntracom:
         newClient.clientType === 'professionnel'
           ? newClient.tvaIntracom.trim() || computeFrTvaIntracom(newClient.siret) || undefined
+          : undefined,
+      isPublicEntity:
+        newClient.clientType === 'professionnel' ? newClient.isPublicEntity : false,
+      chorusServiceCode:
+        newClient.clientType === 'professionnel' && newClient.isPublicEntity
+          ? newClient.chorusServiceCode.trim() || undefined
+          : undefined,
+      chorusEngagementNumber:
+        newClient.clientType === 'professionnel' && newClient.isPublicEntity
+          ? newClient.chorusEngagementNumber.trim() || undefined
+          : undefined,
+      chorusContractNumber:
+        newClient.clientType === 'professionnel' && newClient.isPublicEntity
+          ? newClient.chorusContractNumber.trim() || undefined
           : undefined,
       email: newClient.email.trim(),
       phone: newClient.phone.trim(),
@@ -734,6 +1010,21 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </button>
               )}
             </div>
+
+            {statusFilter === 'active' && expiringSoonIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setExpiringOnlyFilter((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  expiringOnlyFilter
+                    ? 'bg-amber-100/80 border-amber-300 text-amber-900'
+                    : 'bg-amber-50/70 border-amber-200/70 text-amber-800 hover:bg-amber-100/60'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Points à relancer ({expiringSoonIds.size})</span>
+              </button>
+            )}
           </ForgeReveal>
 
           {/* Table Container */}
@@ -887,8 +1178,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
                 {selectedClient.company ? selectedClient.company : `${selectedClient.firstName} ${selectedClient.lastName}`}
               </h1>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {selectedClient.clientType === 'professionnel' || selectedClient.company ? 'Professionnel' : 'Particulier'}
+              <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">
+                <span>
+                  {selectedClient.clientType === 'professionnel' || selectedClient.company ? 'Professionnel' : 'Particulier'}
+                </span>
+                {(selectedClient.isPublicEntity ||
+                  selectedClient.chorusServiceCode ||
+                  selectedClient.chorusEngagementNumber ||
+                  selectedClient.chorusContractNumber) && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50/80 text-indigo-800 border border-indigo-200/70">
+                    Secteur public · Chorus Pro
+                  </span>
+                )}
                 {selectedClient.company && (selectedClient.firstName || selectedClient.lastName) && (
                   <span className="ml-2 text-slate-400 font-normal">
                     (Contact : {selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName})
@@ -910,40 +1211,43 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
 
 
-                {/* Modifier (Yellow/Stone) */}
+                {/* Modifier */}
                 <button
                   type="button"
                   onClick={() => handleOpenEdit(selectedClient)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50/50 hover:bg-sky-100/60 text-sky-800 border border-sky-200/60 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Edit className="w-3.5 h-3.5" />
+                  <Edit className="w-3.5 h-3.5 text-sky-600" />
                   <span>Modifier</span>
                 </button>
 
-                {/* Supprimer (Light Red) */}
+                {/* Supprimer */}
                 <button
                   type="button"
                   onClick={handleDeleteClient}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 rounded-lg text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-50/50 hover:bg-rose-100/60 text-rose-700 border border-rose-200/60 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                   <span>Supprimer</span>
                 </button>
-                 <button
+
+                {/* Export RGPD */}
+                <button
                   type="button"
                   onClick={handleExportRGPD}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50/50 hover:bg-emerald-100/60 text-emerald-800 border border-emerald-200/60 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-slate-700" />
+                  <Download className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Export RGPD</span>
                 </button>
 
+                {/* Effacer données */}
                 <button
                   type="button"
                   onClick={handleAnonymize}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50/50 hover:bg-amber-100/60 text-amber-800 border border-amber-200/60 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-slate-700" />
+                  <Trash2 className="w-3.5 h-3.5 text-amber-600" />
                   <span>Effacer données</span>
                 </button>
               </div>
@@ -1107,6 +1411,29 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         {(selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)) && (
                           <span className="font-mono text-slate-400">
                             (TVA: {selectedClient.tvaIntracom || computeFrTvaIntracom(selectedClient.siret)})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {(selectedClient.isPublicEntity ||
+                      selectedClient.chorusServiceCode ||
+                      selectedClient.chorusEngagementNumber ||
+                      selectedClient.chorusContractNumber) && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-indigo-50/50 border border-indigo-200/70 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-indigo-950">
+                        <span className="font-semibold text-indigo-800">Chorus Pro (B2G)</span>
+                        {selectedClient.chorusServiceCode && (
+                          <span className="font-mono">
+                            Code service : <strong>{selectedClient.chorusServiceCode}</strong>
+                          </span>
+                        )}
+                        {selectedClient.chorusEngagementNumber && (
+                          <span className="font-mono">
+                            N° engagement : <strong>{selectedClient.chorusEngagementNumber}</strong>
+                          </span>
+                        )}
+                        {selectedClient.chorusContractNumber && (
+                          <span className="font-mono">
+                            N° marché : <strong>{selectedClient.chorusContractNumber}</strong>
                           </span>
                         )}
                       </div>
@@ -1397,7 +1724,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowCardModal(true)}
+                  onClick={handleOpenLoyaltyCard}
                   className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg flex items-center gap-1.5 transition-colors self-start sm:self-auto"
                 >
                   <CreditCard className="w-3.5 h-3.5" />
@@ -1448,6 +1775,187 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Expiration & Relances fidélité */}
+              <div
+                className={`p-4 rounded-xl border space-y-3 ${
+                  loyaltyBreakdown.isExpired
+                    ? 'bg-rose-50/60 border-rose-200/70'
+                    : loyaltyBreakdown.isExpiringSoon
+                    ? 'bg-amber-50/60 border-amber-200/70'
+                    : 'bg-slate-50/60 border-slate-200/80'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Clock
+                        className={`w-4 h-4 shrink-0 ${
+                          loyaltyBreakdown.isExpired
+                            ? 'text-rose-600'
+                            : loyaltyBreakdown.isExpiringSoon
+                            ? 'text-amber-600'
+                            : 'text-slate-600'
+                        }`}
+                      />
+                      <span className="text-xs font-bold text-slate-900">Expiration & relances fidélité</span>
+                      {!loyaltyBreakdown.expiryEnabled ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
+                          Sans expiration
+                        </span>
+                      ) : loyaltyBreakdown.isExpired ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100/80 border border-rose-200 text-rose-800">
+                          Expirés ({loyaltyBreakdown.expiredPoints} pts)
+                        </span>
+                      ) : loyaltyBreakdown.isExpiringSoon ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100/80 border border-amber-200 text-amber-900">
+                          Expire dans {loyaltyBreakdown.daysRemaining} j
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50/80 border border-emerald-200/70 text-emerald-800">
+                          Actifs · {loyaltyBreakdown.validityMonths} mois
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {loyaltyBreakdown.expiryEnabled && loyaltyBreakdown.expiresAt ? (
+                        <>
+                          Valables jusqu&apos;au{' '}
+                          <strong className="text-slate-900">
+                            {new Date(loyaltyBreakdown.expiresAt).toLocaleDateString('fr-FR')}
+                          </strong>
+                          {loyaltyBreakdown.lastActivityAt && (
+                            <>
+                              {' '}· Dernière activité le{' '}
+                              {new Date(loyaltyBreakdown.lastActivityAt).toLocaleDateString('fr-FR')}
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        'Activez une durée de validité pour expirer automatiquement les points inactifs et relancer vos clients.'
+                      )}
+                      {loyaltyBreakdown.lastReminderAt && (
+                        <>
+                          {' '}· Dernière relance le{' '}
+                          {new Date(loyaltyBreakdown.lastReminderAt).toLocaleDateString('fr-FR')}
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    {loyaltyBreakdown.expiryEnabled &&
+                      selectedClient.loyaltyPoints > 0 &&
+                      selectedClient.email && (
+                        <button
+                          type="button"
+                          disabled={sendingExpiryReminder}
+                          onClick={handleSendLoyaltyExpiryReminder}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200/80 text-amber-900 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {sendingExpiryReminder ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5 text-amber-700" />
+                          )}
+                          <span>{sendingExpiryReminder ? 'Envoi...' : 'Relancer par mail'}</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoyaltyExpiryDraft(api.getLoyaltyExpiryConfig());
+                        setShowLoyaltyExpirySettings((prev) => !prev);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {showLoyaltyExpirySettings ? 'Fermer' : 'Régler la validité'}
+                    </button>
+                  </div>
+                </div>
+
+                {showLoyaltyExpirySettings && (
+                  <div className="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+                    <label className="flex items-center gap-2 cursor-pointer py-1.5">
+                      <input
+                        type="checkbox"
+                        checked={loyaltyExpiryDraft.enabled}
+                        onChange={(e) =>
+                          setLoyaltyExpiryDraft((prev) => ({ ...prev, enabled: e.target.checked }))
+                        }
+                        className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                      />
+                      <span className="font-semibold text-slate-800">Activer l&apos;expiration automatique</span>
+                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div>
+                        <label className="block text-[10px] text-slate-500 font-medium mb-1">
+                          Validité après dernière activité
+                        </label>
+                        <select
+                          value={loyaltyExpiryDraft.validityMonths}
+                          disabled={!loyaltyExpiryDraft.enabled}
+                          onChange={(e) =>
+                            setLoyaltyExpiryDraft((prev) => ({
+                              ...prev,
+                              validityMonths: Number(e.target.value),
+                            }))
+                          }
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:opacity-50"
+                        >
+                          <option value={6}>6 mois</option>
+                          <option value={12}>12 mois</option>
+                          <option value={18}>18 mois</option>
+                          <option value={24}>24 mois</option>
+                          <option value={36}>36 mois</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-500 font-medium mb-1">
+                          Alerter avant expiration
+                        </label>
+                        <select
+                          value={loyaltyExpiryDraft.reminderDays}
+                          disabled={!loyaltyExpiryDraft.enabled}
+                          onChange={(e) =>
+                            setLoyaltyExpiryDraft((prev) => ({
+                              ...prev,
+                              reminderDays: Number(e.target.value),
+                            }))
+                          }
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white disabled:opacity-50"
+                        >
+                          <option value={15}>15 jours</option>
+                          <option value={30}>30 jours</option>
+                          <option value={60}>60 jours</option>
+                          <option value={90}>90 jours</option>
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          api.updateShopInfo({
+                            loyaltyExpiryEnabled: loyaltyExpiryDraft.enabled,
+                            loyaltyExpiryMonths: loyaltyExpiryDraft.validityMonths,
+                            loyaltyReminderDays: loyaltyExpiryDraft.reminderDays,
+                          });
+                          setShowLoyaltyExpirySettings(false);
+                          setLoyaltyFeedback({
+                            type: 'success',
+                            text: loyaltyExpiryDraft.enabled
+                              ? `Expiration activée : points valables ${loyaltyExpiryDraft.validityMonths} mois (alerte ${loyaltyExpiryDraft.reminderDays} jours avant).`
+                              : 'Expiration désactivée : les points fidélité sont désormais sans limite de durée.',
+                          });
+                          onClientUpdated();
+                        }}
+                        className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer self-end"
+                      >
+                        Enregistrer
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {loyaltyFeedback && (
@@ -1741,6 +2249,68 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                     />
                   </div>
+                  <div className="sm:col-span-4 p-3 rounded-lg bg-indigo-50/40 border border-indigo-200/70 space-y-2.5">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-indigo-950">
+                      <input
+                        type="checkbox"
+                        checked={newClient.isPublicEntity}
+                        onChange={(e) =>
+                          setNewClient({ ...newClient, isPublicEntity: e.target.checked })
+                        }
+                        className="rounded border-indigo-300 text-indigo-600"
+                      />
+                      <span>Client du secteur public (Chorus Pro / B2G)</span>
+                    </label>
+                    {newClient.isPublicEntity && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            Code service
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: DGS-INFO"
+                            value={newClient.chorusServiceCode}
+                            onChange={(e) =>
+                              setNewClient({ ...newClient, chorusServiceCode: e.target.value })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            N° d'engagement
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: EJ-2026-0412"
+                            value={newClient.chorusEngagementNumber}
+                            onChange={(e) =>
+                              setNewClient({
+                                ...newClient,
+                                chorusEngagementNumber: e.target.value,
+                              })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            N° de marché
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: MKT-2026-18"
+                            value={newClient.chorusContractNumber}
+                            onChange={(e) =>
+                              setNewClient({ ...newClient, chorusContractNumber: e.target.value })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 </>
               )}
@@ -2017,6 +2587,77 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                     />
                   </div>
+                  <div className="sm:col-span-4 p-3 rounded-lg bg-indigo-50/40 border border-indigo-200/70 space-y-2.5">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-indigo-950">
+                      <input
+                        type="checkbox"
+                        checked={editClientForm.isPublicEntity}
+                        onChange={(e) =>
+                          setEditClientForm({
+                            ...editClientForm,
+                            isPublicEntity: e.target.checked,
+                          })
+                        }
+                        className="rounded border-indigo-300 text-indigo-600"
+                      />
+                      <span>Client du secteur public (Chorus Pro / B2G)</span>
+                    </label>
+                    {editClientForm.isPublicEntity && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            Code service
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: DGS-INFO"
+                            value={editClientForm.chorusServiceCode}
+                            onChange={(e) =>
+                              setEditClientForm({
+                                ...editClientForm,
+                                chorusServiceCode: e.target.value,
+                              })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            N° d'engagement
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: EJ-2026-0412"
+                            value={editClientForm.chorusEngagementNumber}
+                            onChange={(e) =>
+                              setEditClientForm({
+                                ...editClientForm,
+                                chorusEngagementNumber: e.target.value,
+                              })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-indigo-900/80 mb-1">
+                            N° de marché
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="ex: MKT-2026-18"
+                            value={editClientForm.chorusContractNumber}
+                            onChange={(e) =>
+                              setEditClientForm({
+                                ...editClientForm,
+                                chorusContractNumber: e.target.value,
+                              })
+                            }
+                            className="w-full p-2 rounded-md border border-indigo-200/80 bg-white font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 </>
               )}
@@ -2222,57 +2863,150 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       )}
 
       {/* 4. Modal: Remettre la carte fidélité */}
-      {showCardModal && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md my-8 overflow-hidden text-center p-6 space-y-4">
-            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-              <CreditCard className="w-6 h-6" />
-            </div>
-
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Carte de Fidélité Client</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName}
-              </p>
-            </div>
-
-            {/* Virtual Card representation */}
-            <div className="p-5 rounded-2xl bg-gradient-to-tr from-slate-900 via-slate-900 to-rose-950 text-white text-left shadow-lg relative overflow-hidden">
-              <div className="flex justify-between items-start">
-                <div className="text-[10px] tracking-widest uppercase opacity-80">CARTE FIDÉLITÉ ATELIER</div>
-                <Gift className="w-4 h-4 text-rose-300" />
+      {showCardModal && selectedClient && (() => {
+        const loyaltyCode = getClientLoyaltyCode(selectedClient);
+        const shopInfo = api.getShopInfo();
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+            onClick={() => setShowCardModal(false)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md my-auto overflow-hidden text-center p-5 sm:p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-12 h-12 rounded-full bg-rose-50/80 border border-rose-200/70 text-rose-600 flex items-center justify-center mx-auto">
+                <CreditCard className="w-6 h-6" />
               </div>
-              <div className="mt-6 font-mono text-sm tracking-widest">
-                SAV-CLI-{(selectedClient.id).slice(-8).toUpperCase()}
+
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Carte de Fidélité Client</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName}
+                </p>
               </div>
-              <div className="mt-4 flex justify-between items-end">
-                <div>
-                  <div className="text-[9px] opacity-70">TITULAIRE</div>
-                  <div className="text-xs font-semibold">{selectedClient.firstName} {selectedClient.lastName}</div>
+
+              {/* Virtual Card representation with real scannable Code39 barcode */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-tr from-slate-900 via-slate-900 to-rose-950 text-white text-left shadow-lg relative overflow-hidden space-y-3.5">
+                <div className="flex justify-between items-start gap-2">
+                  <div className="text-[10px] tracking-widest uppercase opacity-80">
+                    CARTE FIDÉLITÉ ATELIER
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-rose-200">
+                    <span className="truncate max-w-[120px]">{shopInfo.name || 'SAV.IO'}</span>
+                    <Gift className="w-4 h-4 text-rose-300 shrink-0" />
+                  </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-[9px] opacity-70">POINTS CUMULÉS</div>
-                  <div className="text-base font-bold font-mono text-rose-300">{selectedClient.loyaltyPoints} pts</div>
+
+                <div className="flex justify-between items-end gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[9px] opacity-70 uppercase tracking-wider">Titulaire</div>
+                    <div className="text-sm font-semibold truncate">
+                      {selectedClient.firstName} {selectedClient.lastName}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[9px] opacity-70 uppercase tracking-wider">Points cumulés</div>
+                    <div className="text-lg font-bold font-mono text-rose-300 leading-tight">
+                      {selectedClient.loyaltyPoints} pts
+                    </div>
+                  </div>
+                </div>
+
+                {/* High-contrast white barcode strip for scanners */}
+                <div className="bg-white rounded-xl px-4 py-3 text-center shadow-inner space-y-1">
+                  <BarcodeSvg
+                    value={loyaltyCode}
+                    height={52}
+                    className="w-full h-[52px] mx-auto"
+                    barColor="#0f172a"
+                  />
+                  <div className="font-mono text-xs font-bold tracking-widest text-slate-900 select-all">
+                    {loyaltyCode}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <p className="text-xs text-slate-500">
-              Scannez le code client au comptoir ou saisissez le numéro de téléphone pour cumuler et déduire les remises.
-            </p>
+              {/* Inline Email Sending Form */}
+              {showCardEmailForm && (
+                <form
+                  onSubmit={handleSendLoyaltyCardEmail}
+                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-left space-y-2.5"
+                >
+                  <label className="block text-[11px] font-semibold text-slate-700">
+                    Adresse e-mail du client
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={cardEmailTo}
+                      onChange={(e) => setCardEmailTo(e.target.value)}
+                      placeholder="client@exemple.fr"
+                      className="flex-1 min-w-0 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    />
+                    <button
+                      type="submit"
+                      disabled={cardEmailSending}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-900 border border-emerald-200/80 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+                    >
+                      {cardEmailSending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5 text-emerald-700" />
+                      )}
+                      <span>{cardEmailSending ? 'Envoi...' : 'Envoyer'}</span>
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    La carte code-barres sera jointe au format image PNG (scannable directement sur téléphone).
+                  </p>
+                </form>
+              )}
 
-            <div className="flex justify-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowCardModal(false)}
-                className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold"
-              >
-                Fermer
-              </button>
+              {cardEmailFeedback && (
+                <div
+                  className={`p-2.5 rounded-xl border text-xs font-medium flex items-center gap-2 text-left ${
+                    cardEmailFeedback.type === 'success'
+                      ? 'bg-emerald-50/70 border-emerald-200/70 text-emerald-900'
+                      : 'bg-rose-50/70 border-rose-200/70 text-rose-800'
+                  }`}
+                >
+                  {cardEmailFeedback.type === 'success' ? (
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{cardEmailFeedback.text}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCardEmailTo((prev) => prev || selectedClient.email || '');
+                    setCardEmailFeedback(null);
+                    setShowCardEmailForm((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-800 border border-emerald-200/70 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Envoyer par mail</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowCardModal(false)}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 5. Modal: + Facture Rapide */}
       {showInvoiceModal && selectedClient && (

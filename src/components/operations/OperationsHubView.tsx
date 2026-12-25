@@ -26,6 +26,7 @@ import {
 } from '@/src/components/common/ClientSearchAndQuickCreate';
 import { SendDocumentEmailModal } from '@/src/components/common/SendDocumentEmailModal';
 import { PageHeader } from '@/src/components/common/PageHeader';
+import { AgendaCalendarView } from '@/src/components/operations/AgendaCalendarView';
 import {
   FileText,
   FileSignature,
@@ -56,6 +57,7 @@ import {
   User as UserIcon,
   Loader2,
   Mail,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface OperationsHubViewProps {
@@ -131,8 +133,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   // Credit notes vs Vouchers toggle in tab 3
   const [creditSubView, setCreditSubView] = useState<'credit_notes' | 'vouchers'>('credit_notes');
 
-  // Agenda filter
+  // Agenda filter & view mode
   const [agendaTechFilter, setAgendaTechFilter] = useState<string>('all');
+  const [agendaViewMode, setAgendaViewMode] = useState<'calendar' | 'list'>('calendar');
 
   // Form states for creation modals
   const [invoiceSourceMode, setInvoiceSourceMode] = useState<'direct' | 'ticket'>('direct');
@@ -145,6 +148,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const createDefaultInvoiceForm = () => ({
     paymentDelayDays: 30,
     deliveryAddress: '',
+    chorusServiceCode: '',
+    chorusEngagementNumber: '',
+    chorusContractNumber: '',
     operationCategory: 'services' as OperationCategory,
     vatOnDebits: false,
     items: [
@@ -384,6 +390,21 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const handleSelectInvoiceClient = (client: Client | null) => {
     setInvoiceSelectedClient(client);
     setSelectedClientIdForInvoice(client ? client.id : '');
+    if (client) {
+      setInvoiceForm((prev) => ({
+        ...prev,
+        chorusServiceCode: client.chorusServiceCode || '',
+        chorusEngagementNumber: client.chorusEngagementNumber || '',
+        chorusContractNumber: client.chorusContractNumber || '',
+      }));
+    } else {
+      setInvoiceForm((prev) => ({
+        ...prev,
+        chorusServiceCode: '',
+        chorusEngagementNumber: '',
+        chorusContractNumber: '',
+      }));
+    }
   };
 
   const handleCreateInvoice = (e: React.FormEvent) => {
@@ -398,6 +419,16 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
         buyerSiret: selTicket?.client.siret || undefined,
         buyerTvaIntracom:
           selTicket?.client.tvaIntracom || computeFrTvaIntracom(selTicket?.client.siret) || undefined,
+        chorusServiceCode:
+          invoiceForm.chorusServiceCode.trim() || selTicket?.client.chorusServiceCode || undefined,
+        chorusEngagementNumber:
+          invoiceForm.chorusEngagementNumber.trim() ||
+          selTicket?.client.chorusEngagementNumber ||
+          undefined,
+        chorusContractNumber:
+          invoiceForm.chorusContractNumber.trim() ||
+          selTicket?.client.chorusContractNumber ||
+          undefined,
         deliveryAddress: invoiceForm.deliveryAddress.trim() || undefined,
         notes: invoiceForm.notes.trim() || undefined,
       });
@@ -464,6 +495,16 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       clientAddress: resolvedClientAddress || undefined,
       buyerSiret: resolvedBuyerSiret || undefined,
       buyerTvaIntracom: resolvedBuyerTvaIntracom || undefined,
+      chorusServiceCode:
+        invoiceForm.chorusServiceCode.trim() || resolvedClient.chorusServiceCode || undefined,
+      chorusEngagementNumber:
+        invoiceForm.chorusEngagementNumber.trim() ||
+        resolvedClient.chorusEngagementNumber ||
+        undefined,
+      chorusContractNumber:
+        invoiceForm.chorusContractNumber.trim() ||
+        resolvedClient.chorusContractNumber ||
+        undefined,
       deliveryAddress: invoiceForm.deliveryAddress.trim() || undefined,
       operationCategory: invoiceForm.operationCategory,
       vatOnDebits: invoiceForm.vatOnDebits,
@@ -1720,29 +1761,71 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'agenda' && (
         <div className="space-y-4">
-          {/* Header & Tech Filter */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500">Filtrer par intervenant :</span>
-              <select
-                value={agendaTechFilter}
-                onChange={(e) => setAgendaTechFilter(e.target.value)}
-                className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-slate-900"
-              >
-                <option value="all">Tous les collaborateurs</option>
-                {(api.getUsers().length > 0 ? api.getUsers() : [currentUser]).map((u) => (
-                  <option key={u.id || u.email} value={u.id}>
-                    {u.name} ({u.role})
-                  </option>
-                ))}
-              </select>
+          {/* Header & Tech Filter + Calendar/List Switch */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center bg-slate-100/80 border border-slate-200/80 p-0.5 rounded-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAgendaViewMode('calendar')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    agendaViewMode === 'calendar'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Calendrier</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAgendaViewMode('list')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    agendaViewMode === 'list'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Liste</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500">Filtrer par intervenant :</span>
+                <select
+                  value={agendaTechFilter}
+                  onChange={(e) => setAgendaTechFilter(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                >
+                  <option value="all">Tous les collaborateurs</option>
+                  {(api.getUsers().length > 0 ? api.getUsers() : [currentUser]).map((u) => (
+                    <option key={u.id || u.email} value={u.id}>
+                      {u.name} ({u.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {renderSearchInput('w-full sm:w-80 sm:ml-auto')}
+            {renderSearchInput('w-full lg:w-80 lg:ml-auto')}
           </div>
 
-          {/* Events cards grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {agendaViewMode === 'calendar' ? (
+            <AgendaCalendarView
+              events={filteredAgenda}
+              onPlanForDate={(dateIso) => {
+                setAgendaForm((prev) => ({ ...prev, date: dateIso }));
+                setShowNewAgendaModal(true);
+              }}
+              onDeleteEvent={(eventId) => {
+                api.deleteAgendaEvent(eventId);
+                onDataUpdated();
+              }}
+            />
+          ) : (
+            /* Events cards grid */
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredAgenda.length === 0 ? (
               <div className="col-span-full bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400">
                 Aucun rendez-vous planifié.
@@ -1828,7 +1911,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 );
               })
             )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2137,6 +2221,9 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             setInvoiceForm((prev) => ({
                               ...prev,
                               operationCategory: t.allocatedParts.length > 0 ? 'mixed' : 'services',
+                              chorusServiceCode: t.client.chorusServiceCode || '',
+                              chorusEngagementNumber: t.client.chorusEngagementNumber || '',
+                              chorusContractNumber: t.client.chorusContractNumber || '',
                             }));
                           }
                         }}
@@ -2569,6 +2656,59 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     Option pour le paiement de la TVA d'après les débits
                   </span>
                 </label>
+
+                <div className="p-3 rounded-xl bg-indigo-50/40 border border-indigo-200/70 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-indigo-950 text-[11px]">
+                      Chorus Pro / B2G (secteur public, optionnel)
+                    </span>
+                    <span className="text-[10px] font-mono text-indigo-700">Inclus dans XML Factur-X</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-indigo-900/80 mb-1">
+                        Code service (BT-10)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="ex: DGS-INFO"
+                        value={invoiceForm.chorusServiceCode}
+                        onChange={(e) =>
+                          setInvoiceForm({ ...invoiceForm, chorusServiceCode: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-indigo-200/80 rounded-lg bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-indigo-900/80 mb-1">
+                        N° d'engagement (BT-13)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="ex: EJ-2026-0412"
+                        value={invoiceForm.chorusEngagementNumber}
+                        onChange={(e) =>
+                          setInvoiceForm({ ...invoiceForm, chorusEngagementNumber: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-indigo-200/80 rounded-lg bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-indigo-900/80 mb-1">
+                        N° de marché (BT-12)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="ex: MKT-2026-18"
+                        value={invoiceForm.chorusContractNumber}
+                        onChange={(e) =>
+                          setInvoiceForm({ ...invoiceForm, chorusContractNumber: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-indigo-200/80 rounded-lg bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -4281,6 +4421,22 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     )}
                     {inv.buyerTvaIntracom && (
                       <div className="text-xs font-mono text-slate-700">TVA Intracom : {inv.buyerTvaIntracom}</div>
+                    )}
+                    {(inv.chorusServiceCode || inv.chorusEngagementNumber || inv.chorusContractNumber) && (
+                      <div className="mt-1.5 pt-1.5 border-t border-indigo-200/60 space-y-0.5 text-[11px] font-mono text-indigo-900">
+                        <div className="font-sans font-semibold text-indigo-700 text-[10px] uppercase tracking-wider">
+                          Références Chorus Pro / B2G
+                        </div>
+                        {inv.chorusServiceCode && (
+                          <div>Code service : {inv.chorusServiceCode}</div>
+                        )}
+                        {inv.chorusEngagementNumber && (
+                          <div>N° engagement : {inv.chorusEngagementNumber}</div>
+                        )}
+                        {inv.chorusContractNumber && (
+                          <div>N° marché : {inv.chorusContractNumber}</div>
+                        )}
+                      </div>
                     )}
                     {inv.clientAddress && (
                       <div className="text-xs text-slate-600">{inv.clientAddress}</div>

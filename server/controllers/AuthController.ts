@@ -383,9 +383,15 @@ async function createPersistedSessionAndTokens(
 }
 
 function mapUserRowPublic(row: any) {
+  const rawName = String(row.name || '').trim();
+  const parts = rawName.split(/\s+/).filter(Boolean);
+  const firstName = String(row.first_name ?? (parts[0] || '')).trim();
+  const lastName = String(row.last_name ?? (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
   return {
     id: row.id_user,
-    name: row.name,
+    firstName,
+    lastName,
+    name: [firstName, lastName].filter(Boolean).join(' ') || rawName,
     email: row.email,
     role: row.role,
     title: row.title || '',
@@ -481,10 +487,13 @@ export function registerAuthRoutes(app: Express) {
         }
       }
 
+      const cleanFirstName = String(firstName || '').trim().slice(0, 64);
+      const cleanLastName = String(lastName || '').trim().slice(0, 64);
       const adminUser = {
         id: `usr_admin_${Date.now()}`,
-        // Le nom complet est limité à 200 caractères pour éviter les débordements.
-        name: (String(firstName || '').trim() + ' ' + String(lastName || '').trim()).trim().slice(0, 200) || String(email),
+        firstName: cleanFirstName,
+        lastName: cleanLastName,
+        name: [cleanFirstName, cleanLastName].filter(Boolean).join(' ').slice(0, 128) || String(email),
         email: String(email).trim().toLowerCase(),
         role: 'admin' as const,
         title: 'Directeur & Administrateur',
@@ -508,6 +517,8 @@ export function registerAuthRoutes(app: Express) {
 
       await upsertUserRecord(db, p, {
         id: adminUser.id,
+        firstName: adminUser.firstName,
+        lastName: adminUser.lastName,
         name: adminUser.name,
         email: adminUser.email,
         passwordHash,
@@ -722,7 +733,7 @@ export function registerAuthRoutes(app: Express) {
       }
 
       const uRows = await db.query(
-        `SELECT id_user, name, email, role, title, phone, has_passkey, has_totp_2fa, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
+        `SELECT id_user, first_name, last_name, name, email, role, title, phone, has_passkey, has_totp_2fa, locked_until FROM ${qId(db.engine, `${p}users`)} WHERE id_user = ${ph(db.engine, 1)} LIMIT 1`,
         [sess.id_user]
       );
       const uRow = uRows[0];
@@ -2171,6 +2182,8 @@ export function registerAuthRoutes(app: Express) {
   app.patch('/api/v1/auth/me', requireDbAuthIfUsersExist, requireCsrfToken, async (req: Request, res: Response) => {
     const actor = (req as any).sessionUser as AuthenticatedActor;
     const allowed = pickAllowedFields<Record<string, any>>(stripPrototypePollution(req.body || {}), [
+      'firstName',
+      'lastName',
       'name',
       'title',
       'phone',
@@ -2206,9 +2219,30 @@ export function registerAuthRoutes(app: Express) {
         nextPasswordHash = await hashPassword(String(allowed.password));
       }
 
+      const nextFirstName =
+        allowed.firstName !== undefined
+          ? String(allowed.firstName).trim().slice(0, 64)
+          : existing.first_name !== undefined && existing.first_name !== null
+          ? String(existing.first_name).trim()
+          : undefined;
+      const nextLastName =
+        allowed.lastName !== undefined
+          ? String(allowed.lastName).trim().slice(0, 64)
+          : existing.last_name !== undefined && existing.last_name !== null
+          ? String(existing.last_name).trim()
+          : undefined;
+      const computedName =
+        nextFirstName !== undefined || nextLastName !== undefined
+          ? [nextFirstName || '', nextLastName || ''].filter(Boolean).join(' ').slice(0, 128) || existing.name
+          : allowed.name
+          ? String(allowed.name).slice(0, 128)
+          : existing.name;
+
       await upsertUserRecord(db, p, {
         id: existing.id_user,
-        name: allowed.name ? String(allowed.name).slice(0, 128) : existing.name,
+        firstName: nextFirstName,
+        lastName: nextLastName,
+        name: computedName,
         email: existing.email,
         passwordHash: nextPasswordHash,
         role: existing.role, // Never allow self-escalation of role
@@ -2240,6 +2274,8 @@ export function registerAuthRoutes(app: Express) {
       const actor = (req as any).sessionUser as AuthenticatedActor;
       const body = pickAllowedFields<Record<string, any>>(stripPrototypePollution(req.body || {}), [
         'id',
+        'firstName',
+        'lastName',
         'name',
         'email',
         'password',
@@ -2248,10 +2284,18 @@ export function registerAuthRoutes(app: Express) {
         'phone',
       ]);
       const email = String(body.email || '').trim().toLowerCase();
-      const name = String(body.name || '').trim();
+      const rawName = String(body.name || '').trim();
+      const rawParts = rawName.split(/\s+/).filter(Boolean);
+      const firstName = String(body.firstName !== undefined ? body.firstName : rawParts[0] || '').trim().slice(0, 64);
+      const lastName = String(
+        body.lastName !== undefined ? body.lastName : rawParts.length > 1 ? rawParts.slice(1).join(' ') : ''
+      )
+        .trim()
+        .slice(0, 64);
+      const fullName = [firstName, lastName].filter(Boolean).join(' ').slice(0, 128);
       const role = ['admin', 'technician', 'receptionist'].includes(String(body.role)) ? String(body.role) : 'technician';
-      if (!email || !name || !body.password) {
-        res.status(400).json({ success: false, message: 'Nom, email et mot de passe requis.' });
+      if (!email || !firstName || !lastName || !body.password) {
+        res.status(400).json({ success: false, message: 'Prénom, nom, email et mot de passe requis.' });
         return;
       }
       const pwdCheck = validatePasswordStrength(String(body.password));
@@ -2268,7 +2312,9 @@ export function registerAuthRoutes(app: Express) {
         const createdAt = new Date().toISOString();
         await upsertUserRecord(db, p, {
           id,
-          name: name.slice(0, 128),
+          firstName,
+          lastName,
+          name: fullName,
           email: email.slice(0, 128),
           passwordHash: await hashPassword(String(body.password)),
           role,

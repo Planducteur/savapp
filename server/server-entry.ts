@@ -26,6 +26,7 @@ import { registerModulesAndProjectRoutes } from './controllers/ModulesProjectCon
 import { registerSystemRoutes } from './controllers/SystemController';
 import { registerEmailRoutes } from './controllers/EmailController';
 import { registerSyncRegistryRoutes } from './controllers/SyncRegistryController';
+import { registerWalletRoutes } from './controllers/WalletController';
 
 const globalApiLimiter = createRateLimiter({
   name: 'global_api',
@@ -99,7 +100,7 @@ export async function startServer() {
   app.use(securityHeadersAndPathGuard(isProduction));
   app.use(strictCorsMiddleware());
   app.use('/api', globalApiLimiter);
-  app.use(['/api/v1/auth', '/api/v1/database', '/api/v1/system', '/api/v1/public/track', '/api/v1/email'], (_req: Request, res: Response, next) => {
+  app.use(['/api/v1/auth', '/api/v1/database', '/api/v1/system', '/api/v1/public/track', '/api/v1/email', '/api/v1/wallet'], (_req: Request, res: Response, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
     next();
@@ -130,6 +131,7 @@ export async function startServer() {
   registerSystemRoutes(app);
   registerEmailRoutes(app);
   registerSyncRegistryRoutes(app);
+  registerWalletRoutes(app);
 
   // Ensure /api/* never returns HTML error pages or falls through to Vite SPA HTML
   app.use('/api', (_req: Request, res: Response) => {

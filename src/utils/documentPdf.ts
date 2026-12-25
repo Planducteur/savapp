@@ -225,6 +225,9 @@ export async function generateDocumentPdfBase64(params: {
     clientLines.push(invoice.clientName);
     if (invoice.buyerSiret) clientLines.push(`SIREN / SIRET : ${invoice.buyerSiret}`);
     if (invoice.buyerTvaIntracom) clientLines.push(`TVA Intracom : ${invoice.buyerTvaIntracom}`);
+    if (invoice.chorusServiceCode) clientLines.push(`Code service (Chorus Pro) : ${invoice.chorusServiceCode}`);
+    if (invoice.chorusEngagementNumber) clientLines.push(`N° d'engagement : ${invoice.chorusEngagementNumber}`);
+    if (invoice.chorusContractNumber) clientLines.push(`N° de marché : ${invoice.chorusContractNumber}`);
     if (invoice.clientAddress) clientLines.push(invoice.clientAddress);
     if (invoice.clientPhone) clientLines.push(`Tél : ${invoice.clientPhone}`);
     if (invoice.clientEmail) clientLines.push(invoice.clientEmail);

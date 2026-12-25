@@ -7,6 +7,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { DatabaseConfig, DatabaseEngine, DatabaseTableInfo, SqlExportOptions } from '@/src/types';
 import { api } from '@/src/services/api';
 import { PageHeader } from '@/src/components/common/PageHeader';
+import { AuditIntegrityModal } from '@/src/components/common/AuditIntegrityModal';
 import {
   Database,
   Server,
@@ -48,6 +49,7 @@ export const DatabaseManagerView: React.FC = () => {
   const [tables, setTables] = useState<DatabaseTableInfo[]>(() => api.getDatabaseTables());
   const [selectedTable, setSelectedTable] = useState<DatabaseTableInfo>(tables[0]);
   const [syncTick, setSyncTick] = useState(0);
+  const [showAuditIntegrityModal, setShowAuditIntegrityModal] = useState(false);
 
   // Formatted SQL Export States
   const [exportOptions, setExportOptions] = useState<SqlExportOptions>({
@@ -792,10 +794,23 @@ export const DatabaseManagerView: React.FC = () => {
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Ventes Caisse</span>
                 <span className="text-base font-bold text-slate-500 font-mono">{localStats.salesCount}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Audit NF525</span>
-                <span className="text-base font-bold text-slate-500 font-mono">{localStats.auditLogs}</span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowAuditIntegrityModal(true)}
+                className="bg-emerald-950/40 hover:bg-emerald-900/50 p-2.5 rounded-lg border border-emerald-700/50 text-left transition-colors cursor-pointer group"
+                title="Lancer le contrôle d'intégrité SHA-256 de la chaîne NF525"
+              >
+                <span className="text-[10px] text-emerald-300 uppercase font-semibold flex items-center justify-between gap-1">
+                  <span>Audit NF525</span>
+                  <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                </span>
+                <span className="text-base font-bold text-emerald-100 font-mono flex items-baseline justify-between gap-1">
+                  <span>{localStats.auditLogs}</span>
+                  <span className="text-[9px] font-sans font-medium text-emerald-300/90 group-hover:underline">
+                    Vérifier
+                  </span>
+                </span>
+              </button>
               <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">Utilisateurs</span>
                 <span className="text-base font-bold text-slate-200 font-mono">{localStats.users}</span>
@@ -1843,6 +1858,10 @@ export const DatabaseManagerView: React.FC = () => {
         </div>
       )}
 
+      <AuditIntegrityModal
+        isOpen={showAuditIntegrityModal}
+        onClose={() => setShowAuditIntegrityModal(false)}
+      />
     </div>
   );
 };

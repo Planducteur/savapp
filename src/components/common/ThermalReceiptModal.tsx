@@ -85,10 +85,17 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const [labelEntries, setLabelEntries] = useState<LabelEntry[]>(() => buildInitialLabels(ticket));
   const [binLocation, setBinLocation] = useState('');
   const [customAccessoryName, setCustomAccessoryName] = useState('');
+  const [printCount, setPrintCount] = useState<number>(ticket.printCount || 0);
+  const [lastPrintedAt, setLastPrintedAt] = useState<string | undefined>(ticket.lastPrintedAt);
 
   useEffect(() => {
     setLabelEntries(buildInitialLabels(ticket));
   }, [ticket.id, ticket.device.accessoriesLeft.join('|')]);
+
+  useEffect(() => {
+    setPrintCount(ticket.printCount || 0);
+    setLastPrintedAt(ticket.lastPrintedAt);
+  }, [ticket.id, ticket.printCount, ticket.lastPrintedAt]);
 
   const trackingUrl =
     typeof window !== 'undefined'
@@ -168,13 +175,22 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
   const generateRawEscPos = () => {
     const shopName = (api.getShopInfo().name || 'ATELIER SAV').toUpperCase();
+    const duplicateBlock =
+      printCount >= 1
+        ? `--------------------------------
+         *** DUPLICATA ***
+  Impression n° ${printCount + 1}${
+            lastPrintedAt ? ` (Préc. ${new Date(lastPrintedAt).toLocaleString('fr-FR')})` : ''
+          }
+`
+        : '';
     return `[ESC @]                     ; Initialiser imprimante
 [ESC a 1]                   ; Centrer texte
 ================================
 ${shopName.padStart(Math.floor((32 + shopName.length) / 2), ' ')}
     RÉPARATION ÉLECTRONIQUE    
 ================================
-[ESC a 0]                   ; Aligner gauche
+${duplicateBlock}[ESC a 0]                   ; Aligner gauche
 Date : ${new Date(ticket.createdAt).toLocaleDateString('fr-FR')} ${new Date(ticket.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
 Ticket N° : ${ticket.code}
 Tech : ${ticket.assignedTechnicianName}
@@ -414,9 +430,27 @@ Garantie pièces & MO : 90 jours.
 
                 {/* Receipt Meta */}
                 <div className="py-2.5 border-b border-dashed border-slate-400 space-y-1">
-                  <div className="flex justify-between font-bold">
+                  <div className="flex justify-between items-center font-bold">
                     <span>TICKET PRISE EN CHARGE</span>
+                    {printCount === 0 && (
+                      <span className="text-[9px] font-semibold tracking-wider text-slate-500">
+                        ORIGINAL
+                      </span>
+                    )}
                   </div>
+                  {printCount >= 1 && (
+                    <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
+                      <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>
+                      <div className="text-[9px] font-semibold">
+                        Copie n° {printCount} · Impression n° {printCount + 1}
+                      </div>
+                      {lastPrintedAt && (
+                        <div className="text-[9px] text-slate-700">
+                          Préc. : {new Date(lastPrintedAt).toLocaleString('fr-FR')}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="flex justify-between text-slate-700">
                     <span>N° Ticket :</span>
                     <span className="font-bold">{ticket.code}</span>
@@ -731,10 +765,17 @@ Garantie pièces & MO : 90 jours.
             {activeTab === 'receipt' ? (
               <PrintDocumentButton
                 targetId="printable-receipt-content"
-                documentTitle={`Ticket_${ticket.code}`}
+                documentTitle={`Ticket_${ticket.code}${printCount >= 1 ? `_DUPLICATA_${printCount + 1}` : ''}`}
                 pageSize={activePrintPageSize}
-                label="Imprimer Ticket Thermique"
+                label={printCount >= 1 ? 'Réimprimer (DUPLICATA)' : 'Imprimer Ticket Thermique'}
                 printingLabel="Impression en cours..."
+                onAfterPrint={() => {
+                  const updated = api.recordTicketReceiptPrint(ticket.id);
+                  if (updated) {
+                    setPrintCount(updated.printCount || 0);
+                    setLastPrintedAt(updated.lastPrintedAt);
+                  }
+                }}
                 className="flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-75 rounded-lg shadow-sm transition-colors cursor-pointer"
                 iconClassName="w-4 h-4"
               />

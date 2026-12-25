@@ -39,6 +39,7 @@ import {
 import { StockMovementsModal } from './StockMovementsModal';
 import { StockValuationModal } from './StockValuationModal';
 import { DeviceCatalogSettings } from './DeviceCatalogSettings';
+import { SmartReplenishmentModal } from './SmartReplenishmentModal';
 
 interface InventoryViewProps {
   onStockUpdated: () => void;
@@ -65,6 +66,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
   const [showMovementsModal, setShowMovementsModal] = useState(false);
   const [showValuationModal, setShowValuationModal] = useState(false);
   const [showDeviceCatalogModal, setShowDeviceCatalogModal] = useState(false);
+  const [showReplenishmentModal, setShowReplenishmentModal] = useState(false);
   const [, setVersion] = useState(0);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
 
@@ -130,8 +132,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
   const availableModels = getModelsForBrand(selectedBrand);
 
-  // Low stock notice
+  // Low stock notice & smart reorder count
   const lowStockItems = inventory.filter((i) => i.quantity <= i.minThreshold);
+  const reorderCount = api
+    .getStockReplenishmentSuggestions()
+    .filter((s) => s.recommendedOrderQty > 0).length;
 
   // 3-Tier Filtered Display List
   const displayedItems = itemsInStock.filter((item) => {
@@ -190,6 +195,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
     stockType: 'atelier' as StockType,
     quantity: 10,
     minThreshold: 3,
+    maxThreshold: undefined as number | undefined,
+    leadTimeDays: undefined as number | undefined,
     buyPriceHT: 10,
     sellPriceHT: 25,
     tvaRate: 20 as 20 | 10 | 5.5,
@@ -232,6 +239,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
       stockType: activeStockType,
       quantity: 10,
       minThreshold: 3,
+      maxThreshold: undefined,
+      leadTimeDays: undefined,
       buyPriceHT: 10,
       sellPriceHT: 25,
       tvaRate: 20,
@@ -311,6 +320,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
             >
               <TrendingUp className="w-4 h-4 text-blue-600" />
               <span>Valorisation</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowReplenishmentModal(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-violet-50/60 hover:bg-violet-100/70 active:scale-[0.985] text-violet-800 border border-violet-200/70 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+              title="Analyser les ventes et réparations pour suggérer les seuils min/max et préparer le réassort fournisseur"
+            >
+              <Sparkles className="w-4 h-4 text-violet-600" />
+              <span>Réassort intelligent</span>
+              {reorderCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-violet-100 text-violet-800 border border-violet-200/80">
+                  {reorderCount}
+                </span>
+              )}
             </button>
 
             <button
@@ -592,23 +616,34 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
       {/* Stock Alerts Notice */}
       {lowStockItems.length > 0 && (
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-slate-900 shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-900 space-y-1">
-            <span className="font-bold">
-              {lowStockItems.length} article(s) sous le seuil d'alerte de réapprovisionnement :
-            </span>
-            <div className="flex flex-wrap gap-2 pt-0.5">
-              {lowStockItems.map((item) => (
-                <span
-                  key={item.id}
-                  className="font-medium bg-slate-100/80 px-2 py-0.5 rounded border border-slate-300 font-mono"
-                >
-                  {item.name} ({item.quantity} restant(s) / seuil {item.minThreshold})
-                </span>
-              ))}
+        <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-slate-900 space-y-1 min-w-0">
+              <span className="font-bold">
+                {lowStockItems.length} article(s) sous le seuil d'alerte de réapprovisionnement :
+              </span>
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                {lowStockItems.map((item) => (
+                  <span
+                    key={item.id}
+                    className="font-medium bg-white/80 px-2 py-0.5 rounded border border-amber-200/80 font-mono"
+                  >
+                    {item.name} ({item.quantity} restant(s) / seuil {item.minThreshold}
+                    {item.maxThreshold ? ` · max ${item.maxThreshold}` : ''})
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowReplenishmentModal(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-50/80 hover:bg-violet-100/80 text-violet-800 border border-violet-200/80 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-violet-600" />
+            <span>Préparer le réassort</span>
+          </button>
         </div>
       )}
 
@@ -849,11 +884,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                             +
                           </button>
                         </div>
-                        {isLow && (
-                          <span className="block text-[9px] font-sans text-slate-900 font-semibold mt-0.5">
-                            Alerte Seuil ({item.minThreshold})
+                        {isLow ? (
+                          <span className="block text-[9px] font-sans text-amber-800 font-semibold mt-0.5">
+                            Alerte Seuil ({item.minThreshold}
+                            {item.maxThreshold ? ` / max ${item.maxThreshold}` : ''})
                           </span>
-                        )}
+                        ) : item.maxThreshold ? (
+                          <span className="block text-[9px] font-sans text-slate-400 mt-0.5">
+                            min {item.minThreshold} · max {item.maxThreshold}
+                          </span>
+                        ) : null}
                       </td>
 
                       {/* Actions */}
@@ -1156,9 +1196,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-slate-600 mb-1">Quantité initiale en stock</label>
+                  <label className="block text-slate-600 mb-1">Quantité initiale</label>
                   <input
                     type="number"
                     min="0"
@@ -1168,12 +1208,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 mb-1">Seuil d'alerte stock</label>
+                  <label className="block text-slate-600 mb-1">Seuil min</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={newItem.minThreshold}
+                    onChange={(e) => setNewItem({ ...newItem, minThreshold: Number(e.target.value) })}
+                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">Seuil max (opt.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Auto"
+                    value={newItem.maxThreshold ?? ''}
+                    onChange={(e) =>
+                      setNewItem({
+                        ...newItem,
+                        maxThreshold: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
+                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">Délai livr. (j)</label>
                   <input
                     type="number"
                     min="1"
-                    value={newItem.minThreshold}
-                    onChange={(e) => setNewItem({ ...newItem, minThreshold: Number(e.target.value) })}
+                    placeholder="Défaut"
+                    value={newItem.leadTimeDays ?? ''}
+                    onChange={(e) =>
+                      setNewItem({
+                        ...newItem,
+                        leadTimeDays: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums"
                   />
                 </div>
@@ -1499,7 +1571,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-slate-600 mb-1">Quantité en Stock</label>
                   <input
@@ -1510,11 +1582,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 mb-1">Seuil Alerte</label>
+                  <label className="block text-slate-600 mb-1">Seuil min</label>
                   <input
                     type="number"
+                    min="0"
                     value={editingItem.minThreshold}
                     onChange={(e) => setEditingItem({ ...editingItem, minThreshold: Number(e.target.value) })}
+                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">Seuil max (opt.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Auto"
+                    value={editingItem.maxThreshold ?? ''}
+                    onChange={(e) =>
+                      setEditingItem({
+                        ...editingItem,
+                        maxThreshold: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
+                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">Délai livr. (j)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Défaut"
+                    value={editingItem.leadTimeDays ?? ''}
+                    onChange={(e) =>
+                      setEditingItem({
+                        ...editingItem,
+                        leadTimeDays: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>
@@ -1632,6 +1737,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
           </div>
         </div>
       )}
+
+      {/* Modal: Réapprovisionnement intelligent */}
+      <SmartReplenishmentModal
+        isOpen={showReplenishmentModal}
+        onClose={() => setShowReplenishmentModal(false)}
+        defaultStockType="all"
+        onStockUpdated={() => {
+          setVersion((v) => v + 1);
+          onStockUpdated();
+        }}
+      />
     </div>
   );
 };

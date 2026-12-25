@@ -13,7 +13,7 @@ interface BarcodeSvgProps {
 }
 
 // Standard Code 39 encoding table (1 = wide, 0 = narrow; alternating bar / space starting with bar)
-const CODE39_PATTERNS: Record<string, string> = {
+export const CODE39_PATTERNS: Record<string, string> = {
   '0': '000110100',
   '1': '100100001',
   '2': '001100001',

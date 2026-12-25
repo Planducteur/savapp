@@ -9,6 +9,8 @@ import {
   InventoryItem,
   POSSale,
   DailyZReport,
+  ZReportPeriodTotals,
+  ZReportCumulativeTotals,
   SAVModule,
   AuditLogEntry,
   TiimeConfig,
@@ -16,6 +18,8 @@ import {
   AllocatedPart,
   LaborItem,
   TicketAppliedAdjustment,
+  TicketPartsVarianceRow,
+  TicketPartsVarianceSummary,
   User,
   ShopInfo,
   DatabaseConfig,
@@ -38,6 +42,7 @@ import {
   StockType,
   StockCategoryDef,
   StockMovement,
+  StockReplenishmentSuggestion,
   CatalogServiceItem,
   CompanyLookupResult,
   DeviceCategoryNode,
@@ -62,6 +67,12 @@ import {
   SyncReleaseChannel,
   SyncTargetPlatform,
 } from '../types';
+import {
+  GENESIS_AUDIT_HASH,
+  computeAuditEntryHash,
+  verifyAuditChain,
+  AuditChainVerificationReport,
+} from '../utils/sha256';
 import {
   INITIAL_CLIENTS,
   INITIAL_INVENTORY,
@@ -439,17 +450,7 @@ const LEGACY_DEMO_INTERVENTION_IDS = new Set(['int_01', 'int_02']);
 const LEGACY_DEMO_WARRANTY_IDS = new Set(['war_01', 'war_02', 'war_03']);
 const LEGACY_DEMO_POLICE_IDS = new Set(['pol_01', 'pol_02', 'pol_03']);
 
-// Helper to generate simulated NF525 chain hash
-function generateIntegrityHash(previousHash: string, payload: string): string {
-  let hash = 0;
-  const str = previousHash + payload + Date.now().toString();
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return `sha256-${Math.abs(hash).toString(16).padStart(12, '0')}${Date.now().toString(16)}`;
-}
+// Helper conservé pour compatibilité : chaînage réel SHA-256 déterministe (voir src/utils/sha256.ts)
 
 class Store {
   clients: Client[];
@@ -899,8 +900,11 @@ class Store {
   }
 
   logAudit(action: string, entityType: AuditLogEntry['entityType'], entityId: string, details: string) {
-    const lastHash = this.auditLogs.length > 0 ? this.auditLogs[0].integrityHash : 'GENESIS-BLOCK-000';
-    const entry: AuditLogEntry = {
+    const previousHash =
+      this.auditLogs.length > 0 && this.auditLogs[0].integrityHash
+        ? this.auditLogs[0].integrityHash
+        : GENESIS_AUDIT_HASH;
+    const baseEntry: Omit<AuditLogEntry, 'integrityHash' | 'hashVersion'> = {
       id: `aud_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       timestamp: new Date().toISOString(),
       userId: this.currentUser.id,
@@ -909,11 +913,20 @@ class Store {
       entityType,
       entityId,
       details,
-      integrityHash: generateIntegrityHash(lastHash, action + entityId),
+      previousHash,
+    };
+    const entry: AuditLogEntry = {
+      ...baseEntry,
+      hashVersion: 'v2',
+      integrityHash: computeAuditEntryHash(baseEntry, previousHash),
     };
     this.auditLogs = [entry, ...this.auditLogs];
     this.save(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
     return entry;
+  }
+
+  verifyAuditIntegrity(): AuditChainVerificationReport {
+    return verifyAuditChain(this.auditLogs);
   }
 
   // --- Clients ---
@@ -977,12 +990,130 @@ class Store {
     return Math.floor(totalSpent);
   }
 
+  getClientLoyaltyLastActivityDate(clientId: string, clientRecord?: Client): string | null {
+    const client = clientRecord || this.clients.find((c) => c.id === clientId);
+    if (!client) return null;
+    const timestamps: number[] = [];
+
+    const pushDate = (raw?: string | null) => {
+      if (!raw) return;
+      const ms = Date.parse(raw);
+      if (Number.isFinite(ms)) timestamps.push(ms);
+    };
+
+    const invoicesByTicketId = new Map<string, Invoice>();
+    const invoicesById = new Map<string, Invoice>();
+    for (const inv of this.invoices) {
+      invoicesById.set(inv.id, inv);
+      if (inv.ticketId) {
+        invoicesByTicketId.set(inv.ticketId, inv);
+      }
+    }
+
+    for (const t of this.tickets) {
+      if (t.clientId !== clientId) continue;
+      const linkedInvoice =
+        invoicesByTicketId.get(t.id) || (t.invoiceId ? invoicesById.get(t.invoiceId) : undefined);
+      if (linkedInvoice && linkedInvoice.paymentStatus === 'cancelled') continue;
+      pushDate(t.updatedAt || t.createdAt);
+    }
+    for (const inv of this.invoices) {
+      if (inv.clientId === clientId && !inv.ticketId && inv.paymentStatus === 'paid') {
+        pushDate(inv.paidAt || inv.date);
+      }
+    }
+    for (const sale of this.posSalesHistory) {
+      if (sale.clientId === clientId) {
+        pushDate(sale.timestamp);
+      }
+    }
+    for (const entry of client.loyaltyHistory || []) {
+      if (entry.delta > 0) {
+        pushDate(entry.date);
+      }
+    }
+    pushDate(client.createdAt);
+
+    if (timestamps.length === 0) return null;
+    return new Date(Math.max(...timestamps)).toISOString();
+  }
+
+  getLoyaltyExpiryConfig(): { enabled: boolean; validityMonths: number; reminderDays: number } {
+    const enabled = Boolean(this.shopInfo?.loyaltyExpiryEnabled);
+    const rawMonths = Number(this.shopInfo?.loyaltyExpiryMonths);
+    const validityMonths = Number.isFinite(rawMonths) && rawMonths >= 1 && rawMonths <= 120 ? Math.floor(rawMonths) : 12;
+    const rawDays = Number(this.shopInfo?.loyaltyReminderDays);
+    const reminderDays = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 365 ? Math.floor(rawDays) : 30;
+    return { enabled, validityMonths, reminderDays };
+  }
+
+  private computeClientLoyaltyExpiry(
+    clientId: string,
+    rawAvailablePoints: number,
+    clientRecord?: Client
+  ): {
+    expiryEnabled: boolean;
+    validityMonths: number;
+    reminderDays: number;
+    lastActivityAt: string | null;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    isExpired: boolean;
+    isExpiringSoon: boolean;
+    expiredPoints: number;
+    activePoints: number;
+    lastReminderAt: string | null;
+  } {
+    const client = clientRecord || this.clients.find((c) => c.id === clientId);
+    const { enabled, validityMonths, reminderDays } = this.getLoyaltyExpiryConfig();
+    const lastActivityAt = this.getClientLoyaltyLastActivityDate(clientId, client);
+    const lastReminderAt = client?.loyaltyLastReminderAt || null;
+
+    if (!enabled || !lastActivityAt) {
+      return {
+        expiryEnabled: enabled,
+        validityMonths,
+        reminderDays,
+        lastActivityAt,
+        expiresAt: null,
+        daysRemaining: null,
+        isExpired: false,
+        isExpiringSoon: false,
+        expiredPoints: 0,
+        activePoints: rawAvailablePoints,
+        lastReminderAt,
+      };
+    }
+
+    const expDate = new Date(lastActivityAt);
+    expDate.setMonth(expDate.getMonth() + validityMonths);
+    const diffMs = expDate.getTime() - Date.now();
+    const daysRemaining = Math.ceil(diffMs / 86_400_000);
+    const isExpired = rawAvailablePoints > 0 && daysRemaining <= 0;
+    const isExpiringSoon = rawAvailablePoints > 0 && daysRemaining > 0 && daysRemaining <= reminderDays;
+
+    return {
+      expiryEnabled: true,
+      validityMonths,
+      reminderDays,
+      lastActivityAt,
+      expiresAt: expDate.toISOString(),
+      daysRemaining,
+      isExpired,
+      isExpiringSoon,
+      expiredPoints: isExpired ? rawAvailablePoints : 0,
+      activePoints: isExpired ? 0 : rawAvailablePoints,
+      lastReminderAt,
+    };
+  }
+
   getClientLoyaltyPoints(clientId: string, clientRecord?: Client): number {
     if (!clientId) return 0;
     const client = clientRecord || this.clients.find((c) => c.id === clientId);
     const earned = this.getClientEarnedLoyaltyPoints(clientId);
     const adjustment = Number(client?.loyaltyPointsAdjustment || 0);
-    return Math.max(0, earned + adjustment);
+    const rawAvailable = Math.max(0, earned + adjustment);
+    return this.computeClientLoyaltyExpiry(clientId, rawAvailable, client).activePoints;
   }
 
   getClientLoyaltyBreakdown(clientId: string): {
@@ -991,12 +1122,24 @@ class Store {
     adjustmentPoints: number;
     availablePoints: number;
     euroValue: number;
+    expiryEnabled: boolean;
+    validityMonths: number;
+    reminderDays: number;
+    lastActivityAt: string | null;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+    isExpired: boolean;
+    isExpiringSoon: boolean;
+    expiredPoints: number;
+    lastReminderAt: string | null;
   } {
     const client = this.clients.find((c) => c.id === clientId);
     const totalSpent = this.getClientTotalSpent(clientId);
     const earnedPoints = Math.floor(totalSpent);
     const adjustmentPoints = Number(client?.loyaltyPointsAdjustment || 0);
-    const availablePoints = Math.max(0, earnedPoints + adjustmentPoints);
+    const rawAvailable = Math.max(0, earnedPoints + adjustmentPoints);
+    const expiry = this.computeClientLoyaltyExpiry(clientId, rawAvailable, client);
+    const availablePoints = expiry.activePoints;
     const euroValue = Number((availablePoints * 0.05).toFixed(2));
     return {
       totalSpent,
@@ -1004,7 +1147,36 @@ class Store {
       adjustmentPoints,
       availablePoints,
       euroValue,
+      expiryEnabled: expiry.expiryEnabled,
+      validityMonths: expiry.validityMonths,
+      reminderDays: expiry.reminderDays,
+      lastActivityAt: expiry.lastActivityAt,
+      expiresAt: expiry.expiresAt,
+      daysRemaining: expiry.daysRemaining,
+      isExpired: expiry.isExpired,
+      isExpiringSoon: expiry.isExpiringSoon,
+      expiredPoints: expiry.expiredPoints,
+      lastReminderAt: expiry.lastReminderAt,
     };
+  }
+
+  markClientLoyaltyReminderSent(clientId: string): void {
+    const idx = this.clients.findIndex((c) => c.id === clientId);
+    if (idx === -1) return;
+    const nowIso = new Date().toISOString();
+    const updated: Client = {
+      ...this.clients[idx],
+      loyaltyLastReminderAt: nowIso,
+    };
+    this.clients[idx] = updated;
+    this.save(STORAGE_KEYS.CLIENTS, this.clients);
+    this.logAudit(
+      'RELANCE_FIDELITE',
+      'rgpd',
+      clientId,
+      `Relance expiration points fidélité envoyée par e-mail à ${updated.email || clientId}`
+    );
+    void this.upsertClientRemote(updated);
   }
 
   getClients(): Client[] {
@@ -1436,7 +1608,13 @@ class Store {
               const newQty = p.quantity + quantity;
               const ht = newQty * p.unitPriceHT;
               const ttc = ht * (1 + p.tvaRate / 100);
-              return { ...p, quantity: newQty, totalHT: ht, totalTTC: ttc };
+              return {
+                ...p,
+                quantity: newQty,
+                unitCostHT: p.unitCostHT ?? part.buyPriceHT,
+                totalHT: ht,
+                totalTTC: ttc,
+              };
             }
             return p;
           });
@@ -1451,6 +1629,7 @@ class Store {
               sku: part.sku,
               quantity,
               unitPriceHT: part.sellPriceHT,
+              unitCostHT: part.buyPriceHT,
               tvaRate: part.tvaRate,
               totalHT,
               totalTTC,
@@ -1487,6 +1666,271 @@ class Store {
     this.save(STORAGE_KEYS.TICKETS, this.tickets);
     this.logAudit('DEDUCTION_STOCK_ATELIER', 'inventory', partId, `Prélèvement de ${quantity}x ${part.name} pour le ticket ${ticketId}`);
     return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  returnAllocatedPartToStock(
+    ticketId: string,
+    partId: string,
+    quantity: number = 1,
+    reason?: string
+  ): SAVTicket {
+    const targetTicket = this.tickets.find((t) => t.id === ticketId);
+    if (!targetTicket) throw new Error('Ticket introuvable');
+    if (targetTicket.status === 'closed') {
+      throw new Error('Ce ticket est clôturé (NF525) : passez par un avoir pour corriger.');
+    }
+    const existing = targetTicket.allocatedParts.find((p) => p.partId === partId);
+    if (!existing) throw new Error('Pièce non trouvée sur ce ticket');
+    const returnQty = Math.min(existing.quantity, Math.max(1, Math.floor(Number(quantity) || 1)));
+
+    // Restore stock in inventory if the item still exists
+    const invItem = this.inventory.find((i) => i.id === partId);
+    if (invItem) {
+      let updatedQtyAfter = invItem.quantity + returnQty;
+      this.inventory = this.inventory.map((item) => {
+        if (item.id === partId) {
+          updatedQtyAfter = item.quantity + returnQty;
+          return { ...item, quantity: updatedQtyAfter };
+        }
+        return item;
+      });
+      this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+      this.addStockMovement({
+        itemId: invItem.id,
+        itemName: invItem.name,
+        itemSku: invItem.sku || existing.sku,
+        stockType: invItem.stockType,
+        reason: `Retour ticket ${targetTicket.code}${reason?.trim() ? ` · ${reason.trim()}` : ''}`,
+        quantityChange: returnQty,
+        quantityAfter: updatedQtyAfter,
+        author: this.currentUser?.name || 'Technicien',
+        referenceId: targetTicket.id,
+      });
+    }
+
+    this.tickets = this.tickets.map((t) => {
+      if (t.id !== ticketId) return t;
+      const updatedParts = t.allocatedParts
+        .map((p) => {
+          if (p.partId !== partId) return p;
+          const nextQty = p.quantity - returnQty;
+          if (nextQty <= 0) return null;
+          const ht = Number((nextQty * p.unitPriceHT).toFixed(2));
+          const ttc = Number((ht * (1 + p.tvaRate / 100)).toFixed(2));
+          return { ...p, quantity: nextQty, totalHT: ht, totalTTC: ttc };
+        })
+        .filter(Boolean) as AllocatedPart[];
+
+      const totals = this.calculateTicketTotals(
+        updatedParts,
+        t.laborItems,
+        t.intakeFee ?? 20,
+        t.depositPaid,
+        t.appliedAdjustments || []
+      );
+      return {
+        ...t,
+        allocatedParts: updatedParts,
+        ...totals,
+        updatedAt: new Date().toISOString(),
+        history: [
+          ...t.history,
+          {
+            timestamp: new Date().toISOString(),
+            action: 'Pièce retournée en stock',
+            author: this.currentUser?.name || 'Technicien',
+            details: `-${returnQty}x ${existing.partName} (${existing.sku})${reason?.trim() ? ` — ${reason.trim()}` : ''}`,
+          },
+        ],
+      };
+    });
+
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    this.logAudit(
+      'RETOUR_STOCK_ATELIER',
+      'inventory',
+      partId,
+      `Retour en stock de ${returnQty}x ${existing.partName} depuis le ticket ${targetTicket.code}`
+    );
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  snapshotTicketDevisParts(ticketId: string): SAVTicket {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Ticket introuvable');
+    if (!ticket.devis) throw new Error('Aucun devis lié à ce ticket');
+    const plannedParts = ticket.allocatedParts.map((p) => ({ ...p }));
+    const plannedLaborHT = Number(
+      ticket.laborItems.reduce((sum, l) => sum + (l.totalHT || 0), 0).toFixed(2)
+    );
+    this.tickets = this.tickets.map((t) =>
+      t.id === ticketId && t.devis
+        ? {
+            ...t,
+            devis: {
+              ...t.devis,
+              plannedParts,
+              plannedLaborHT,
+              plannedTotalHT: t.totalHT,
+              plannedTotalTTC: t.totalTTC,
+            },
+          }
+        : t
+    );
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+    return this.tickets.find((t) => t.id === ticketId)!;
+  }
+
+  getTicketPartsVarianceAndMargin(ticketId: string): TicketPartsVarianceSummary | null {
+    const ticket = this.tickets.find((t) => t.id === ticketId);
+    if (!ticket) return null;
+
+    const invById = new Map<string, InventoryItem>();
+    for (const item of this.inventory) {
+      invById.set(item.id, item);
+    }
+
+    const plannedList = ticket.devis?.plannedParts;
+    const hasDevisSnapshot = Array.isArray(plannedList);
+    const plannedMap = new Map<string, AllocatedPart>();
+    if (plannedList) {
+      for (const p of plannedList) {
+        plannedMap.set(p.partId, p);
+      }
+    }
+
+    const actualMap = new Map<string, AllocatedPart>();
+    for (const p of ticket.allocatedParts || []) {
+      actualMap.set(p.partId, p);
+    }
+
+    const allPartIds = new Set<string>([
+      ...Array.from(plannedMap.keys()),
+      ...Array.from(actualMap.keys()),
+    ]);
+
+    const rows: TicketPartsVarianceRow[] = [];
+    let plannedPartsTotalHT = 0;
+    let plannedPartsTotalTTC = 0;
+    let actualPartsTotalHT = 0;
+    let actualPartsTotalTTC = 0;
+    let partsCostHT = 0;
+
+    for (const partId of allPartIds) {
+      const planned = plannedMap.get(partId);
+      const actual = actualMap.get(partId);
+      const ref = actual || planned!;
+      const plannedQty = planned?.quantity || 0;
+      const actualQty = actual?.quantity || 0;
+      const deltaQty = actualQty - plannedQty;
+      const plannedHT = Number((planned?.totalHT || 0).toFixed(2));
+      const actualHT = Number((actual?.totalHT || 0).toFixed(2));
+      const unitCostHT = Number(
+        (
+          actual?.unitCostHT ??
+          planned?.unitCostHT ??
+          invById.get(partId)?.buyPriceHT ??
+          0
+        ).toFixed(2)
+      );
+
+      plannedPartsTotalHT += plannedHT;
+      plannedPartsTotalTTC += planned?.totalTTC || 0;
+      actualPartsTotalHT += actualHT;
+      actualPartsTotalTTC += actual?.totalTTC || 0;
+      partsCostHT += actualQty * unitCostHT;
+
+      let status: TicketPartsVarianceRow['status'] = 'match';
+      if (!hasDevisSnapshot) status = 'match';
+      else if (plannedQty === 0 && actualQty > 0) status = 'added';
+      else if (plannedQty > 0 && actualQty === 0) status = 'removed';
+      else if (deltaQty !== 0) status = 'changed';
+
+      rows.push({
+        partId,
+        sku: ref.sku,
+        partName: ref.partName,
+        plannedQty,
+        actualQty,
+        deltaQty,
+        plannedHT,
+        actualHT,
+        unitCostHT,
+        status,
+      });
+    }
+
+    const linkedInvoice = this.invoices.find(
+      (inv) =>
+        (ticket.invoiceId && inv.id === ticket.invoiceId) || inv.ticketId === ticket.id
+    );
+    const linkedCreditNotes = linkedInvoice
+      ? this.creditNotes.filter(
+          (cn) =>
+            cn.originalInvoiceId === linkedInvoice.id ||
+            (linkedInvoice.invoiceNumber && cn.originalInvoiceNumber === linkedInvoice.invoiceNumber)
+        )
+      : [];
+
+    const creditNotesTotalTTC = Number(
+      linkedCreditNotes.reduce((sum, cn) => sum + (cn.amountTTC || 0), 0).toFixed(2)
+    );
+    const refundedTotalTTC = Number((linkedInvoice?.refundAmountTTC || 0).toFixed(2));
+    const isCancelledInvoice = linkedInvoice?.paymentStatus === 'cancelled';
+
+    const grossRevenueHT = Number((linkedInvoice ? linkedInvoice.totalHT : ticket.totalHT || 0).toFixed(2));
+    const grossRevenueTTC = Number((linkedInvoice ? linkedInvoice.totalTTC : ticket.totalTTC || 0).toFixed(2));
+
+    const returnedTotalTTC = Number(
+      Math.min(
+        grossRevenueTTC > 0 ? grossRevenueTTC : Number.MAX_SAFE_INTEGER,
+        isCancelledInvoice
+          ? grossRevenueTTC
+          : Math.max(refundedTotalTTC, creditNotesTotalTTC)
+      ).toFixed(2)
+    );
+    const isFullReturn =
+      isCancelledInvoice || (grossRevenueTTC > 0 && returnedTotalTTC >= grossRevenueTTC - 0.01);
+
+    const vatRatio = grossRevenueHT > 0 ? grossRevenueTTC / grossRevenueHT : 1.2;
+    const returnedTotalHT = Number(
+      (isFullReturn ? grossRevenueHT : returnedTotalTTC / (vatRatio || 1.2)).toFixed(2)
+    );
+
+    const netRevenueTTC = Number(Math.max(0, grossRevenueTTC - returnedTotalTTC).toFixed(2));
+    const netRevenueHT = Number(Math.max(0, grossRevenueHT - returnedTotalHT).toFixed(2));
+    const roundedCostHT = Number(partsCostHT.toFixed(2));
+    const grossMarginHT = Number((grossRevenueHT - roundedCostHT).toFixed(2));
+    const netMarginHT = Number((netRevenueHT - roundedCostHT).toFixed(2));
+    const marginPercent =
+      netRevenueHT > 0 ? Math.round((netMarginHT / netRevenueHT) * 1000) / 10 : 0;
+
+    return {
+      hasDevisSnapshot,
+      devisNumber: ticket.devis?.devisNumber,
+      rows,
+      plannedPartsTotalHT: Number(plannedPartsTotalHT.toFixed(2)),
+      actualPartsTotalHT: Number(actualPartsTotalHT.toFixed(2)),
+      partsDeltaHT: Number((actualPartsTotalHT - plannedPartsTotalHT).toFixed(2)),
+      plannedPartsTotalTTC: Number(plannedPartsTotalTTC.toFixed(2)),
+      actualPartsTotalTTC: Number(actualPartsTotalTTC.toFixed(2)),
+      partsDeltaTTC: Number((actualPartsTotalTTC - plannedPartsTotalTTC).toFixed(2)),
+      grossRevenueHT,
+      grossRevenueTTC,
+      creditNotesTotalTTC,
+      refundedTotalTTC,
+      returnedTotalTTC,
+      returnedTotalHT,
+      isFullReturn,
+      linkedCreditNotes,
+      linkedInvoice,
+      netRevenueHT,
+      netRevenueTTC,
+      partsCostHT: roundedCostHT,
+      grossMarginHT,
+      netMarginHT,
+      marginPercent,
+    };
   }
 
   addLaborToTicket(ticketId: string, description: string, durationMinutes: number, rateHT: number) {
@@ -2436,6 +2880,12 @@ class Store {
       issuedAt: new Date().toISOString(),
       status: 'pending_signature',
       validUntil: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+      plannedParts: ticket.allocatedParts.map((p) => ({ ...p })),
+      plannedLaborHT: Number(
+        ticket.laborItems.reduce((sum, l) => sum + (l.totalHT || 0), 0).toFixed(2)
+      ),
+      plannedTotalHT: ticket.totalHT,
+      plannedTotalTTC: ticket.totalTTC,
     };
 
     this.tickets = this.tickets.map((t) => (t.id === ticketId ? { ...t, devis } : t));
@@ -2460,6 +2910,12 @@ class Store {
             clientSignatureSvg: signatureSvg,
             signedAt: new Date().toISOString(),
             status: 'approved',
+            plannedParts: t.devis.plannedParts ?? t.allocatedParts.map((p) => ({ ...p })),
+            plannedLaborHT:
+              t.devis.plannedLaborHT ??
+              Number(t.laborItems.reduce((sum, l) => sum + (l.totalHT || 0), 0).toFixed(2)),
+            plannedTotalHT: t.devis.plannedTotalHT ?? t.totalHT,
+            plannedTotalTTC: t.devis.plannedTotalTTC ?? t.totalTTC,
           },
           history: [
             ...t.history,
@@ -2517,6 +2973,9 @@ class Store {
       vatOnDebits?: boolean;
       buyerSiret?: string;
       buyerTvaIntracom?: string;
+      chorusServiceCode?: string;
+      chorusEngagementNumber?: string;
+      chorusContractNumber?: string;
       deliveryAddress?: string;
       notes?: string;
     } = {}
@@ -2624,6 +3083,16 @@ class Store {
         options.buyerTvaIntracom ||
         ticket.client.tvaIntracom ||
         computeFrTvaIntracom(options.buyerSiret || ticket.client.siret) ||
+        undefined,
+      chorusServiceCode:
+        options.chorusServiceCode?.trim() || ticket.client.chorusServiceCode?.trim() || undefined,
+      chorusEngagementNumber:
+        options.chorusEngagementNumber?.trim() ||
+        ticket.client.chorusEngagementNumber?.trim() ||
+        undefined,
+      chorusContractNumber:
+        options.chorusContractNumber?.trim() ||
+        ticket.client.chorusContractNumber?.trim() ||
         undefined,
       deliveryAddress: options.deliveryAddress?.trim() || undefined,
       operationCategory: inferredCategory,
@@ -2921,7 +3390,12 @@ class Store {
   </rsm:ExchangedDocument>
   <rsm:SupplyChainTradeTransaction>
 ${linesXml}
-    <ram:ApplicableHeaderTradeAgreement>
+    <ram:ApplicableHeaderTradeAgreement>${
+      invoice.chorusServiceCode?.trim()
+        ? `
+      <ram:BuyerReference>${escXml(invoice.chorusServiceCode.trim())}</ram:BuyerReference>`
+        : ''
+    }
       <ram:SellerTradeParty>
         <ram:Name>${escXml(shop.name)}</ram:Name>
         <ram:SpecifiedLegalOrganization>
@@ -2961,7 +3435,21 @@ ${linesXml}
         </ram:SpecifiedTaxRegistration>`
             : ''
         }
-      </ram:BuyerTradeParty>
+      </ram:BuyerTradeParty>${
+        invoice.chorusEngagementNumber?.trim()
+          ? `
+      <ram:BuyerOrderReferencedDocument>
+        <ram:IssuerAssignedID>${escXml(invoice.chorusEngagementNumber.trim())}</ram:IssuerAssignedID>
+      </ram:BuyerOrderReferencedDocument>`
+          : ''
+      }${
+        invoice.chorusContractNumber?.trim()
+          ? `
+      <ram:ContractReferencedDocument>
+        <ram:IssuerAssignedID>${escXml(invoice.chorusContractNumber.trim())}</ram:IssuerAssignedID>
+      </ram:ContractReferencedDocument>`
+          : ''
+      }
     </ram:ApplicableHeaderTradeAgreement>
     <ram:ApplicableHeaderTradeDelivery>${
       invoice.deliveryAddress
@@ -3100,6 +3588,355 @@ ${taxSummaryXml}
     }
 
     return updatedItem;
+  }
+
+  getStockReplenishmentConfig(): {
+    lookbackDays: number;
+    defaultLeadTimeDays: number;
+    targetCoverageDays: number;
+  } {
+    const rawLookback = Number(this.shopInfo?.stockReplenishmentLookbackDays);
+    const lookbackDays =
+      Number.isFinite(rawLookback) && rawLookback >= 7 && rawLookback <= 365 ? Math.round(rawLookback) : 90;
+    const rawLead = Number(this.shopInfo?.stockDefaultLeadTimeDays);
+    const defaultLeadTimeDays =
+      Number.isFinite(rawLead) && rawLead >= 1 && rawLead <= 180 ? Math.round(rawLead) : 7;
+    const rawCoverage = Number(this.shopInfo?.stockTargetCoverageDays);
+    const targetCoverageDays =
+      Number.isFinite(rawCoverage) && rawCoverage >= 7 && rawCoverage <= 180 ? Math.round(rawCoverage) : 30;
+    return { lookbackDays, defaultLeadTimeDays, targetCoverageDays };
+  }
+
+  getStockReplenishmentSuggestions(options?: {
+    lookbackDays?: number;
+    defaultLeadTimeDays?: number;
+    targetCoverageDays?: number;
+    stockType?: StockType | 'all';
+  }): StockReplenishmentSuggestion[] {
+    const defaults = this.getStockReplenishmentConfig();
+    const lookbackDays =
+      options?.lookbackDays && options.lookbackDays >= 7 && options.lookbackDays <= 365
+        ? Math.round(options.lookbackDays)
+        : defaults.lookbackDays;
+    const defaultLeadTimeDays =
+      options?.defaultLeadTimeDays && options.defaultLeadTimeDays >= 1 && options.defaultLeadTimeDays <= 180
+        ? Math.round(options.defaultLeadTimeDays)
+        : defaults.defaultLeadTimeDays;
+    const targetCoverageDays =
+      options?.targetCoverageDays && options.targetCoverageDays >= 7 && options.targetCoverageDays <= 180
+        ? Math.round(options.targetCoverageDays)
+        : defaults.targetCoverageDays;
+
+    const cutoffMs = Date.now() - lookbackDays * 24 * 60 * 60 * 1000;
+
+    const skuToItemId = new Map<string, string>();
+    for (const item of this.inventory) {
+      if (item.sku && item.sku.trim()) {
+        skuToItemId.set(item.sku.trim().toLowerCase(), item.id);
+      }
+    }
+
+    const cancelledInvoiceIds = new Set<string>();
+    const cancelledTicketIds = new Set<string>();
+    for (const inv of this.invoices) {
+      if (inv.paymentStatus === 'cancelled') {
+        cancelledInvoiceIds.add(inv.id);
+        if (inv.ticketId) cancelledTicketIds.add(inv.ticketId);
+      }
+    }
+
+    const repairUsage = new Map<string, number>();
+    for (const ticket of this.tickets) {
+      if (cancelledTicketIds.has(ticket.id) || (ticket.invoiceId && cancelledInvoiceIds.has(ticket.invoiceId))) {
+        continue;
+      }
+      const refMs = Date.parse(ticket.updatedAt || ticket.createdAt || '');
+      if (!Number.isFinite(refMs) || refMs < cutoffMs) continue;
+      for (const part of ticket.allocatedParts || []) {
+        const qty = Number(part.quantity || 0);
+        if (qty <= 0) continue;
+        const resolvedId =
+          this.inventory.some((i) => i.id === part.partId)
+            ? part.partId
+            : skuToItemId.get((part.sku || '').trim().toLowerCase());
+        if (!resolvedId) continue;
+        repairUsage.set(resolvedId, (repairUsage.get(resolvedId) || 0) + qty);
+      }
+    }
+
+    const posUsage = new Map<string, number>();
+    for (const sale of this.posSalesHistory) {
+      const refMs = Date.parse(sale.timestamp || '');
+      if (!Number.isFinite(refMs) || refMs < cutoffMs) continue;
+      for (const line of sale.items || []) {
+        if (line.kind && line.kind !== 'stock') continue;
+        const qty = Number(line.quantity || 0);
+        if (qty <= 0) continue;
+        const resolvedId =
+          this.inventory.some((i) => i.id === line.itemId)
+            ? line.itemId
+            : skuToItemId.get((line.sku || '').trim().toLowerCase());
+        if (!resolvedId) continue;
+        posUsage.set(resolvedId, (posUsage.get(resolvedId) || 0) + qty);
+      }
+    }
+
+    const scope = options?.stockType && options.stockType !== 'all' ? options.stockType : null;
+    const filtered = scope ? this.inventory.filter((i) => i.stockType === scope) : this.inventory;
+
+    const suggestions = filtered.map<StockReplenishmentSuggestion>((item) => {
+      const usedInRepairs = repairUsage.get(item.id) || 0;
+      const soldInPos = posUsage.get(item.id) || 0;
+      const totalConsumed = usedInRepairs + soldInPos;
+      const dailyVelocity = totalConsumed / lookbackDays;
+      const leadTimeDays =
+        item.leadTimeDays && item.leadTimeDays >= 1 && item.leadTimeDays <= 180
+          ? Math.round(item.leadTimeDays)
+          : defaultLeadTimeDays;
+      const safetyStock =
+        dailyVelocity > 0
+          ? Math.max(1, Math.ceil(dailyVelocity * Math.max(2, Math.round(leadTimeDays * 0.5))))
+          : 0;
+
+      const suggestedMin =
+        totalConsumed > 0
+          ? Math.max(1, Math.ceil(dailyVelocity * leadTimeDays) + safetyStock)
+          : Math.max(0, item.minThreshold);
+
+      const suggestedMax =
+        totalConsumed > 0
+          ? Math.max(suggestedMin + 1, Math.ceil(dailyVelocity * (leadTimeDays + targetCoverageDays)) + safetyStock)
+          : Math.max(item.maxThreshold ?? item.minThreshold * 2, Math.max(1, item.minThreshold + 1));
+
+      const currentMax =
+        item.maxThreshold && item.maxThreshold > item.minThreshold ? item.maxThreshold : null;
+      const effectiveMax = currentMax ?? suggestedMax;
+
+      const daysOfCover =
+        dailyVelocity > 0 ? Math.max(0, Math.round((Math.max(0, item.quantity) / dailyVelocity) * 10) / 10) : null;
+
+      const thresholdChanged =
+        totalConsumed > 0 &&
+        (suggestedMin !== item.minThreshold || suggestedMax !== (item.maxThreshold ?? 0));
+
+      const isCritical =
+        (item.quantity <= 0 && (item.minThreshold > 0 || totalConsumed > 0)) ||
+        (dailyVelocity > 0 && item.quantity / dailyVelocity <= leadTimeDays);
+      const isReorder =
+        item.quantity <= item.minThreshold || (totalConsumed > 0 && item.quantity <= suggestedMin);
+
+      let status: StockReplenishmentSuggestion['status'] = 'ok';
+      if (isCritical) status = 'critical';
+      else if (isReorder) status = 'reorder';
+      else if (thresholdChanged) status = 'adjust_thresholds';
+
+      const targetOrderLevel = Math.max(effectiveMax, totalConsumed > 0 ? suggestedMax : effectiveMax);
+      const recommendedOrderQty =
+        status === 'critical' || status === 'reorder'
+          ? Math.max(1, targetOrderLevel - Math.max(0, item.quantity))
+          : 0;
+      const estimatedCostHT = Number((recommendedOrderQty * Math.max(0, item.buyPriceHT || 0)).toFixed(2));
+
+      return {
+        item,
+        lookbackDays,
+        usedInRepairs,
+        soldInPos,
+        totalConsumed,
+        dailyVelocity,
+        leadTimeDays,
+        safetyStock,
+        suggestedMin,
+        suggestedMax,
+        effectiveMax,
+        recommendedOrderQty,
+        estimatedCostHT,
+        daysOfCover,
+        status,
+        thresholdChanged,
+      };
+    });
+
+    const rank: Record<StockReplenishmentSuggestion['status'], number> = {
+      critical: 0,
+      reorder: 1,
+      adjust_thresholds: 2,
+      ok: 3,
+    };
+
+    return suggestions.sort((a, b) => {
+      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+      if (b.recommendedOrderQty !== a.recommendedOrderQty) return b.recommendedOrderQty - a.recommendedOrderQty;
+      if (b.totalConsumed !== a.totalConsumed) return b.totalConsumed - a.totalConsumed;
+      return a.item.name.localeCompare(b.item.name, 'fr');
+    });
+  }
+
+  applySuggestedThresholds(
+    itemIds?: string[],
+    options?: { lookbackDays?: number; defaultLeadTimeDays?: number; targetCoverageDays?: number }
+  ): number {
+    const suggestions = this.getStockReplenishmentSuggestions(options);
+    const idSet = itemIds ? new Set(itemIds) : null;
+    const toUpdate = new Map<string, { min: number; max: number }>();
+
+    for (const s of suggestions) {
+      if (idSet && !idSet.has(s.item.id)) continue;
+      if (!s.thresholdChanged) continue;
+      toUpdate.set(s.item.id, { min: s.suggestedMin, max: s.suggestedMax });
+    }
+
+    if (toUpdate.size === 0) return 0;
+
+    this.inventory = this.inventory.map((item) => {
+      const next = toUpdate.get(item.id);
+      if (!next) return item;
+      return { ...item, minThreshold: next.min, maxThreshold: next.max };
+    });
+
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+    this.logAudit(
+      'REASSORT_SEUILS_AUTO',
+      'inventory',
+      'batch',
+      `Seuils min/max suggérés appliqués à ${toUpdate.size} article(s)`
+    );
+    return toUpdate.size;
+  }
+
+  receiveSupplierRestock(
+    lines: Array<{ itemId: string; quantity: number; supplier?: string }>
+  ): number {
+    const cleanLines = lines
+      .map((l) => ({
+        itemId: l.itemId,
+        quantity: Math.floor(Number(l.quantity) || 0),
+        supplier: l.supplier?.trim(),
+      }))
+      .filter((l) => l.itemId && l.quantity > 0);
+
+    if (cleanLines.length === 0) return 0;
+
+    const qtyById = new Map<string, number>();
+    for (const line of cleanLines) {
+      qtyById.set(line.itemId, (qtyById.get(line.itemId) || 0) + line.quantity);
+    }
+
+    const updatedItems: Array<{ item: InventoryItem; added: number }> = [];
+    this.inventory = this.inventory.map((item) => {
+      const added = qtyById.get(item.id);
+      if (!added) return item;
+      const next = { ...item, quantity: item.quantity + added };
+      updatedItems.push({ item: next, added });
+      return next;
+    });
+
+    if (updatedItems.length === 0) return 0;
+
+    this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+    const author = this.currentUser?.name || 'Administrateur';
+    for (const { item, added } of updatedItems) {
+      this.addStockMovement({
+        itemId: item.id,
+        itemName: item.name,
+        itemSku: item.sku || `${item.category}/${item.brand || item.subCategory || ''}/${item.model || ''}`,
+        stockType: item.stockType,
+        reason: `Réassort fournisseur${item.supplier ? ` (${item.supplier})` : ''}`,
+        quantityChange: added,
+        quantityAfter: item.quantity,
+        author,
+      });
+    }
+
+    const totalUnits = updatedItems.reduce((acc, e) => acc + e.added, 0);
+    this.logAudit(
+      'REASSORT_RECEPTION',
+      'inventory',
+      'restock',
+      `Réception fournisseur enregistrée : ${updatedItems.length} article(s), +${totalUnits} unité(s)`
+    );
+    return updatedItems.length;
+  }
+
+  togglePosItemAvailability(kind: 'stock' | 'services', id: string): boolean | null {
+    if (kind === 'stock') {
+      const target = this.inventory.find((i) => i.id === id);
+      if (!target) return null;
+      const nextUnavailable = !target.posUnavailable;
+      this.inventory = this.inventory.map((i) =>
+        i.id === id ? { ...i, posUnavailable: nextUnavailable } : i
+      );
+      this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+      this.logAudit(
+        'POS_DISPONIBILITE',
+        'inventory',
+        id,
+        `${target.name} marqué ${nextUnavailable ? 'indisponible' : 'disponible'} en caisse`
+      );
+      return nextUnavailable;
+    }
+
+    const target = this.catalogServices.find((s) => s.id === id);
+    if (!target) return null;
+    const nextUnavailable = !target.posUnavailable;
+    this.catalogServices = this.catalogServices.map((s) =>
+      s.id === id ? { ...s, posUnavailable: nextUnavailable } : s
+    );
+    this.save(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
+    this.logAudit(
+      'POS_DISPONIBILITE',
+      'pos',
+      id,
+      `Prestation ${target.name} marquée ${nextUnavailable ? 'indisponible' : 'disponible'} en caisse`
+    );
+    return nextUnavailable;
+  }
+
+  reorderPosItems(kind: 'stock' | 'services', orderedIds: string[] | null): void {
+    if (kind === 'stock') {
+      if (!orderedIds) {
+        this.inventory = this.inventory.map((i) => ({ ...i, posSortOrder: undefined }));
+      } else {
+        const orderMap = new Map<string, number>();
+        orderedIds.forEach((id, idx) => orderMap.set(id, idx));
+        let fallback = orderedIds.length;
+        const sortedExisting = [...this.inventory].sort(
+          (a, b) => (a.posSortOrder ?? Number.MAX_SAFE_INTEGER) - (b.posSortOrder ?? Number.MAX_SAFE_INTEGER)
+        );
+        for (const item of sortedExisting) {
+          if (!orderMap.has(item.id)) {
+            orderMap.set(item.id, fallback++);
+          }
+        }
+        this.inventory = this.inventory.map((i) => ({
+          ...i,
+          posSortOrder: orderMap.get(i.id),
+        }));
+      }
+      this.save(STORAGE_KEYS.INVENTORY, this.inventory);
+      return;
+    }
+
+    if (!orderedIds) {
+      this.catalogServices = this.catalogServices.map((s) => ({ ...s, posSortOrder: undefined }));
+    } else {
+      const orderMap = new Map<string, number>();
+      orderedIds.forEach((id, idx) => orderMap.set(id, idx));
+      let fallback = orderedIds.length;
+      const sortedExisting = [...this.catalogServices].sort(
+        (a, b) => (a.posSortOrder ?? Number.MAX_SAFE_INTEGER) - (b.posSortOrder ?? Number.MAX_SAFE_INTEGER)
+      );
+      for (const srv of sortedExisting) {
+        if (!orderMap.has(srv.id)) {
+          orderMap.set(srv.id, fallback++);
+        }
+      }
+      this.catalogServices = this.catalogServices.map((s) => ({
+        ...s,
+        posSortOrder: orderMap.get(s.id),
+      }));
+    }
+    this.save(STORAGE_KEYS.CATALOG_SERVICES, this.catalogServices);
   }
 
   // --- Catalog Services & Prestations (Model-Tree view) ---
@@ -3756,6 +4593,190 @@ ${taxSummaryXml}
     return this.zReport;
   }
 
+  /**
+   * Computes cumulative NF525 totals (day / month / year / perpetual grand total)
+   * by deduplicating all sessions across history and the current active Z-report.
+   */
+  getZReportCumulatives(referenceZ?: DailyZReport): ZReportCumulativeTotals {
+    const ref = referenceZ || this.zReport;
+    const refDate = (ref?.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const refMonth = refDate.slice(0, 7);
+    const refYear = refDate.slice(0, 4);
+
+    // Deduplicate by session id so the active session is never counted twice
+    const uniqueById = new Map<string, DailyZReport>();
+    for (const z of this.zReportsHistory || []) {
+      if (z && z.id) uniqueById.set(z.id, z);
+    }
+    if (this.zReport && this.zReport.id) {
+      uniqueById.set(this.zReport.id, this.zReport);
+    }
+    if (ref && ref.id) {
+      uniqueById.set(ref.id, ref);
+    }
+
+    const empty = (): ZReportPeriodTotals => ({
+      salesCount: 0,
+      totalHT: 0,
+      totalTVA: 0,
+      totalTTC: 0,
+    });
+
+    const day = empty();
+    const month = empty();
+    const year = empty();
+    const perpetual = empty();
+
+    const addInto = (target: ZReportPeriodTotals, z: DailyZReport) => {
+      target.salesCount += Number(z.salesCount || 0);
+      target.totalHT += Number(z.totalHT || 0);
+      target.totalTVA += Number(z.totalTVA || 0);
+      target.totalTTC += Number(z.totalTTC || 0);
+    };
+
+    const roundTotals = (t: ZReportPeriodTotals): ZReportPeriodTotals => ({
+      salesCount: Math.max(0, Math.round(t.salesCount)),
+      totalHT: Number(t.totalHT.toFixed(2)),
+      totalTVA: Number(t.totalTVA.toFixed(2)),
+      totalTTC: Number(t.totalTTC.toFixed(2)),
+    });
+
+    for (const z of uniqueById.values()) {
+      const zDate = (z.date || z.openedAt || '').slice(0, 10);
+      addInto(perpetual, z);
+      if (zDate.slice(0, 4) === refYear) {
+        addInto(year, z);
+        if (zDate.slice(0, 7) === refMonth) {
+          addInto(month, z);
+          if (zDate === refDate) {
+            addInto(day, z);
+          }
+        }
+      }
+    }
+
+    return {
+      day: roundTotals(day),
+      month: roundTotals(month),
+      year: roundTotals(year),
+      perpetual: roundTotals(perpetual),
+    };
+  }
+
+  /**
+   * Records a receipt print for a POS sale so the first print is marked ORIGINAL
+   * and every subsequent print is stamped DUPLICATA with a print counter.
+   */
+  recordPosSalePrint(saleId: string): POSSale | null {
+    const nowIso = new Date().toISOString();
+    let updatedSale: POSSale | null = null;
+    const applyPatch = (s: POSSale): POSSale => {
+      if (s.id !== saleId) return s;
+      const next: POSSale = {
+        ...s,
+        printCount: (s.printCount || 0) + 1,
+        lastPrintedAt: nowIso,
+      };
+      updatedSale = next;
+      return next;
+    };
+
+    let historyChanged = false;
+    this.posSalesHistory = this.posSalesHistory.map((s) => {
+      if (s.id === saleId) {
+        historyChanged = true;
+        return applyPatch(s);
+      }
+      return s;
+    });
+    if (historyChanged) {
+      this.save(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
+    }
+
+    if (Array.isArray(this.zReport.sessionSales)) {
+      let currentChanged = false;
+      const nextSessionSales = this.zReport.sessionSales.map((s) => {
+        if (s.id === saleId) {
+          currentChanged = true;
+          return updatedSale ? updatedSale : applyPatch(s);
+        }
+        return s;
+      });
+      if (currentChanged) {
+        this.zReport = { ...this.zReport, sessionSales: nextSessionSales };
+        this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+      }
+    }
+
+    let zHistoryChanged = false;
+    this.zReportsHistory = this.zReportsHistory.map((z) => {
+      if (!Array.isArray(z.sessionSales)) return z;
+      let matched = false;
+      const nextSales = z.sessionSales.map((s) => {
+        if (s.id === saleId) {
+          matched = true;
+          return updatedSale ? updatedSale : applyPatch(s);
+        }
+        return s;
+      });
+      if (matched) {
+        zHistoryChanged = true;
+        return { ...z, sessionSales: nextSales };
+      }
+      return z;
+    });
+    if (zHistoryChanged) {
+      this.save(STORAGE_KEYS.Z_REPORTS_HISTORY, this.zReportsHistory);
+    }
+
+    if (updatedSale) {
+      const s = updatedSale as POSSale;
+      const isDuplicate = (s.printCount || 1) > 1;
+      this.logAudit(
+        isDuplicate ? 'REIMPRESSION_DUPLICATA' : 'IMPRESSION_TICKET_POS',
+        'pos',
+        s.id,
+        isDuplicate
+          ? `Réimpression DUPLICATA (impression n°${s.printCount}) du ticket de caisse ${s.saleNumber}`
+          : `Impression originale du ticket de caisse ${s.saleNumber}`
+      );
+    }
+
+    return updatedSale;
+  }
+
+  /**
+   * Records a thermal receipt print for a SAV ticket (allowed even when closed
+   * so duplicates remain printable with full NF525 traceability).
+   */
+  recordTicketReceiptPrint(ticketId: string): SAVTicket | null {
+    const idx = this.tickets.findIndex((t) => t.id === ticketId);
+    if (idx < 0) return null;
+
+    const current = this.tickets[idx];
+    const nextPrintCount = (current.printCount || 0) + 1;
+    const nowIso = new Date().toISOString();
+    const updated: SAVTicket = {
+      ...current,
+      printCount: nextPrintCount,
+      lastPrintedAt: nowIso,
+    };
+    this.tickets[idx] = updated;
+    this.save(STORAGE_KEYS.TICKETS, this.tickets);
+
+    const isDuplicate = nextPrintCount > 1;
+    this.logAudit(
+      isDuplicate ? 'REIMPRESSION_DUPLICATA' : 'IMPRESSION_TICKET_SAV',
+      'ticket',
+      updated.id,
+      isDuplicate
+        ? `Réimpression DUPLICATA (impression n°${nextPrintCount}) du ticket SAV ${updated.code}`
+        : `Impression originale du ticket SAV ${updated.code}`
+    );
+
+    return updated;
+  }
+
   closeZReport(actualCashCount: number, bankDepositAtClose = 0): DailyZReport {
     const cleanActual = Number(Math.max(0, actualCashCount).toFixed(2));
     const cleanBankDeposit = Number(Math.max(0, Math.min(cleanActual, bankDepositAtClose)).toFixed(2));
@@ -3779,7 +4800,7 @@ ${taxSummaryXml}
       nextBankDeposits = Number((nextBankDeposits + cleanBankDeposit).toFixed(2));
     }
 
-    this.zReport = {
+    const draftClosed: DailyZReport = {
       ...this.zReport,
       closedAt: new Date().toISOString(),
       cashClosingActual: cleanActual,
@@ -3788,6 +4809,12 @@ ${taxSummaryXml}
       bankDepositsTotal: nextBankDeposits,
       cashMovements: nextMovements,
       status: 'closed',
+    };
+    const cumulativeTotals = this.getZReportCumulatives(draftClosed);
+
+    this.zReport = {
+      ...draftClosed,
+      cumulativeTotals,
     };
     this.lastClosingFloat = carryoverFloat;
     const zHistoryIdx = this.zReportsHistory.findIndex((z) => z.id === this.zReport.id);
@@ -3803,7 +4830,7 @@ ${taxSummaryXml}
       'CLOTURE_CAISSE_Z',
       'pos',
       this.zReport.id,
-      `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC.toFixed(2)} €, Écart: ${discrepancy.toFixed(2)} €, Fond conservé pour prochaine ouverture: ${carryoverFloat.toFixed(2)} €`
+      `Clôture Z effectuée. Total TTC: ${this.zReport.totalTTC.toFixed(2)} €, Grand Total perpétuel TTC: ${cumulativeTotals.perpetual.totalTTC.toFixed(2)} €, Écart: ${discrepancy.toFixed(2)} €, Fond conservé pour prochaine ouverture: ${carryoverFloat.toFixed(2)} €`
     );
     this.dispatchHook('actionCloseZReport', { zReport: this.zReport });
     return this.zReport;
@@ -4985,6 +6012,8 @@ ${taxSummaryXml}
   }
 
   async updateMyProfileAsync(payload: {
+    firstName?: string;
+    lastName?: string;
     name?: string;
     title?: string;
     phone?: string;
@@ -5007,16 +6036,19 @@ ${taxSummaryXml}
   }
 
   async createUserAsync(userData: {
-    name: string;
+    firstName: string;
+    lastName: string;
+    name?: string;
     email: string;
     password: string;
     role: User['role'];
     title?: string;
     phone?: string;
   }): Promise<User> {
+    const fullName = (userData.name || `${userData.firstName} ${userData.lastName}`).trim();
     const res = await httpClient.json<{ success: boolean; user: User }>('/api/v1/auth/users', {
       method: 'POST',
-      body: JSON.stringify(userData),
+      body: JSON.stringify({ ...userData, name: fullName }),
     });
     const created = res.user;
     this.users = [...this.users.filter((u) => u.id !== created.id), created];
@@ -6475,6 +7507,8 @@ INSERT INTO \`${prefix}configuration\` (\`name\`, \`value\`, \`date_upd\`) VALUE
 DROP TABLE IF EXISTS \`${prefix}users\`;
 CREATE TABLE \`${prefix}users\` (
   \`id_user\` VARCHAR(32) NOT NULL,
+  \`first_name\` VARCHAR(64) DEFAULT NULL,
+  \`last_name\` VARCHAR(64) DEFAULT NULL,
   \`name\` VARCHAR(128) NOT NULL,
   \`email\` VARCHAR(128) NOT NULL,
   \`role\` ENUM('admin','technician','receptionist') NOT NULL,
@@ -6485,8 +7519,12 @@ CREATE TABLE \`${prefix}users\` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ${this.users.map(
-  (u) =>
-    `INSERT INTO \`${prefix}users\` VALUES (${escapeSql(u.id)}, ${escapeSql(u.name)}, ${escapeSql(u.email)}, '${u.role}', ${escapeSql(u.title)}, ${u.hasPasskey ? 1 : 0}, ${u.has2FA ? 1 : 0});`
+  (u) => {
+    const parts = String(u.name || '').trim().split(/\s+/).filter(Boolean);
+    const fn = u.firstName ?? parts[0] ?? '';
+    const ln = u.lastName ?? (parts.length > 1 ? parts.slice(1).join(' ') : '');
+    return `INSERT INTO \`${prefix}users\` VALUES (${escapeSql(u.id)}, ${escapeSql(fn)}, ${escapeSql(ln)}, ${escapeSql(u.name)}, ${escapeSql(u.email)}, '${u.role}', ${escapeSql(u.title)}, ${u.hasPasskey ? 1 : 0}, ${u.has2FA ? 1 : 0});`;
+  }
 ).join('\n')}
 
 -- --------------------------------------------------------
@@ -6850,6 +7888,8 @@ USE \`${opts.databaseName}\`;`);
       const dropSql = opts.includeDropTable ? `DROP TABLE IF EXISTS \`${prefix}users\`;\n` : '';
       const createSql = `CREATE TABLE IF NOT EXISTS \`${prefix}users\` (
   \`id_user\` VARCHAR(32) NOT NULL,
+  \`first_name\` VARCHAR(64) DEFAULT NULL,
+  \`last_name\` VARCHAR(64) DEFAULT NULL,
   \`name\` VARCHAR(128) NOT NULL,
   \`email\` VARCHAR(128) NOT NULL,
   \`role\` ENUM('admin','technician','receptionist') NOT NULL,
@@ -6860,16 +7900,23 @@ USE \`${opts.databaseName}\`;`);
   UNIQUE KEY \`email\` (\`email\`)
 ) ENGINE=${opts.engine} DEFAULT CHARSET=${opts.charset} COLLATE=${opts.collation};`;
 
-      const userRows = this.users.map((u) => [
-        sqlVal(u.id),
-        sqlVal(u.name),
-        sqlVal(u.email),
-        sqlVal(u.role),
-        sqlVal(u.title),
-        sqlVal(u.hasPasskey ? 1 : 0),
-        sqlVal(u.has2FA ? 1 : 0),
-      ]);
-      const inserts = formatBatch(`${prefix}users`, ['id_user', 'name', 'email', 'role', 'title', 'has_passkey', 'has_totp_2fa'], userRows);
+      const userRows = this.users.map((u) => {
+        const parts = String(u.name || '').trim().split(/\s+/).filter(Boolean);
+        const fn = u.firstName ?? parts[0] ?? '';
+        const ln = u.lastName ?? (parts.length > 1 ? parts.slice(1).join(' ') : '');
+        return [
+          sqlVal(u.id),
+          sqlVal(fn),
+          sqlVal(ln),
+          sqlVal(u.name),
+          sqlVal(u.email),
+          sqlVal(u.role),
+          sqlVal(u.title),
+          sqlVal(u.hasPasskey ? 1 : 0),
+          sqlVal(u.has2FA ? 1 : 0),
+        ];
+      });
+      const inserts = formatBatch(`${prefix}users`, ['id_user', 'first_name', 'last_name', 'name', 'email', 'role', 'title', 'has_passkey', 'has_totp_2fa'], userRows);
       sections.push(`-- --------------------------------------------------------\n-- Table: \`${prefix}users\`\n-- --------------------------------------------------------\n${dropSql}${createSql}\n\n${inserts}`);
     }
 
@@ -8549,18 +9596,20 @@ SET FOREIGN_KEY_CHECKS = 1;
           : `${periodZReports.length} clôture(s) Z équilibrée(s) sans écart.`,
     });
 
-    // 5. Chaînage d'inaltérabilité NF525 (journal d'audit) et identité légale SIRET
-    const missingHashes = this.auditLogs.filter((l) => !l.integrityHash || l.integrityHash.length < 8);
+    // 5. Chaînage d'inaltérabilité NF525 (journal d'audit SHA-256 vérifié) et identité légale SIRET
+    const auditReport = this.verifyAuditIntegrity();
     const hasSiret = Boolean(this.shopInfo.siret && this.shopInfo.siret.replace(/\s+/g, '').length >= 9);
     checks.push({
       id: 'nf525_legal',
       label: 'Inaltérabilité NF525 & mentions légales SIRET',
-      status: !hasSiret ? 'warning' : missingHashes.length > 0 ? 'error' : 'ok',
-      details: !hasSiret
+      status: !auditReport.isValid ? 'error' : !hasSiret ? 'warning' : 'ok',
+      details: !auditReport.isValid
+        ? `Rupture de chaînage SHA-256 détectée : ${auditReport.brokenEntries.length} anomalie(s) sur ${auditReport.totalCount} événements.`
+        : !hasSiret
         ? 'SIRET manquant ou incomplet dans Paramètres > Fiche entreprise (requis pour le FEC DGFiP).'
-        : missingHashes.length > 0
-        ? `${missingHashes.length} entrée(s) du journal NF525 sans empreinte d'intégrité.`
-        : `Chaîne d'audit NF525 intègre (${this.auditLogs.length} événements) · SIRET ${this.shopInfo.siret}.`,
+        : `Chaîne SHA-256 vérifiée (${auditReport.verifiedV2Count} bloc(s) v2${
+            auditReport.legacyCount > 0 ? `, ${auditReport.legacyCount} historique(s)` : ''
+          }) · SIRET ${this.shopInfo.siret}.`,
     });
 
     const hasError = checks.some((c) => c.status === 'error');

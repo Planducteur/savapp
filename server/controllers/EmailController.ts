@@ -341,7 +341,7 @@ const sanitizeFilename = (raw: unknown): string => {
 };
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-const ALLOWED_ATTACHMENT_MIME = new Set(['application/pdf', 'application/xml', 'text/xml']);
+const ALLOWED_ATTACHMENT_MIME = new Set(['application/pdf', 'application/xml', 'text/xml', 'image/png']);
 const BASE64_STRICT_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const emailSendRateLimiter = createRateLimiter({
@@ -352,8 +352,22 @@ const emailSendRateLimiter = createRateLimiter({
   keyFn: (req) => String((req as any).sessionUser?.sub || extractClientIp(req)),
 });
 
-function detectRealAttachmentMime(buf: Buffer): 'application/pdf' | 'application/xml' | null {
+function detectRealAttachmentMime(buf: Buffer): 'application/pdf' | 'application/xml' | 'image/png' | null {
   if (buf.length < 5) return null;
+  // PNG magic bytes: \x89PNG\r\n\x1a\n
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
   // PDF magic bytes: %PDF-
   if (buf.subarray(0, 5).toString('ascii') === '%PDF-') {
     return 'application/pdf';
@@ -1062,7 +1076,12 @@ export function registerEmailRoutes(app: Express) {
       const replyTo = stripHeaderBreaks(body.replyTo, 254);
       const subject = stripHeaderBreaks(body.subject, 200);
       const text = String(body.text || '').trim().slice(0, 20000);
-      const docType = body.documentType === 'devis' ? 'devis' : 'invoice';
+      const docType =
+        body.documentType === 'devis'
+          ? 'devis'
+          : body.documentType === 'loyalty_card'
+          ? 'loyalty_card'
+          : 'invoice';
       const docNumber = stripHeaderBreaks(body.documentNumber, 64);
 
       if (!EMAIL_RE.test(to)) {
@@ -1114,6 +1133,10 @@ export function registerEmailRoutes(app: Express) {
           res.status(400).json({ success: false, message: 'Extension XML attendue pour cette pièce jointe.' });
           return;
         }
+        if (declaredMime === 'image/png' && !lowerName.endsWith('.png')) {
+          res.status(400).json({ success: false, message: 'Extension PNG attendue pour cette pièce jointe.' });
+          return;
+        }
 
         const rawB64 = String(att?.contentBase64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
         if (!rawB64) continue;
@@ -1128,7 +1151,12 @@ export function registerEmailRoutes(app: Express) {
           return;
         }
         const detectedMime = detectRealAttachmentMime(buf);
-        const expectedCanonical = declaredMime === 'application/pdf' ? 'application/pdf' : 'application/xml';
+        const expectedCanonical =
+          declaredMime === 'application/pdf'
+            ? 'application/pdf'
+            : declaredMime === 'image/png'
+            ? 'image/png'
+            : 'application/xml';
         if (!detectedMime || detectedMime !== expectedCanonical) {
           logger.security('WARN', 'EMAIL_MIME_MISMATCH', `Pièce jointe refusée : contenu réel incompatible avec ${declaredMime} (${safeFilename}).`, {
             actorId: (req as any).sessionUser?.sub,
@@ -1145,9 +1173,44 @@ export function registerEmailRoutes(app: Express) {
         });
       }
 
+      const rawWalletUrl =
+        docType === 'loyalty_card' && typeof body.walletUrl === 'string' ? body.walletUrl.trim() : '';
+      let safeWalletUrl = '';
+      if (rawWalletUrl && rawWalletUrl.length <= 2048) {
+        try {
+          const parsed = new URL(rawWalletUrl);
+          const envOrigin = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+          const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+            .split(',')[0]
+            .trim()
+            .toLowerCase();
+          let allowedHost = false;
+          if (envOrigin && /^https?:\/\//i.test(envOrigin) && !envOrigin.includes('MY_APP_URL')) {
+            allowedHost = parsed.host.toLowerCase() === new URL(envOrigin).host.toLowerCase();
+          } else if (reqHost) {
+            allowedHost = parsed.host.toLowerCase() === reqHost;
+          }
+          if (
+            (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+            allowedHost &&
+            Boolean(parsed.searchParams.get('card'))
+          ) {
+            safeWalletUrl = parsed.toString();
+          }
+        } catch {
+          safeWalletUrl = '';
+        }
+      }
+
+      const walletCtaHtml = safeWalletUrl
+        ? `<div style="margin:20px 0;"><a href="${escapeHtml(
+            safeWalletUrl
+          )}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:12px 20px;border-radius:10px;">Ouvrir ma carte (Apple / Google / Samsung Wallet)</a></div>`
+        : '';
+
       const htmlBody = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; font-size: 14px; line-height: 1.6; max-width: 640px;">${escapeHtml(
         text
-      ).replace(/\n/g, '<br/>')}</div>`;
+      ).replace(/\n/g, '<br/>')}${walletCtaHtml}</div>`;
 
       try {
         const info = await sendViaEmailConfig(config, {
@@ -1161,7 +1224,9 @@ export function registerEmailRoutes(app: Express) {
 
         logger.info(
           'EMAIL_SENT',
-          `E-mail ${docType === 'devis' ? 'Devis' : 'Facture'} ${docNumber || ''} envoyé via ${config.mode} à ${to} (${info.messageId || 'ok'}).`,
+          `E-mail ${
+            docType === 'devis' ? 'Devis' : docType === 'loyalty_card' ? 'Carte fidélité' : 'Facture'
+          } ${docNumber || ''} envoyé via ${config.mode} à ${to} (${info.messageId || 'ok'}).`,
           {
             actorId: (req as any).sessionUser?.sub,
             ip: extractClientIp(req),

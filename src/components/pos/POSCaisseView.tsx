@@ -18,6 +18,12 @@ import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
 import { PrintDocumentButton } from '@/src/components/common/PrintDocument';
 import { PageHeader } from '@/src/components/common/PageHeader';
+import { AuditIntegrityModal } from '@/src/components/common/AuditIntegrityModal';
+import {
+  findClientByLoyaltyCode,
+  getClientLoyaltyCode,
+  isLoyaltyBarcodeFormat,
+} from '@/src/utils/loyaltyCard';
 import {
   ShoppingCart,
   Search,
@@ -55,6 +61,12 @@ import {
   Percent,
   User,
   Building2,
+  GripVertical,
+  EyeOff,
+  Eye,
+  ShieldCheck,
+  ShieldAlert,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface POSCaisseViewProps {
@@ -99,6 +111,10 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
 
   // Live data from store
   const zReport = api.getZReport();
+  const zCumulatives =
+    zReport.status === 'closed' && zReport.cumulativeTotals
+      ? zReport.cumulativeTotals
+      : api.getZReportCumulatives(zReport);
   const previousClosingFloat = api.getPreviousClosingCashFloat();
   const shopInfo = api.getShopInfo();
   const currentUser = api.getCurrentUser();
@@ -130,8 +146,25 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   const [searchQuery, setSearchQuery] = useState('');
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('stock');
   const [onlyInStock, setOnlyInStock] = useState(true);
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const [tactileMode, setTactileMode] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [scanAlert, setScanAlert] = useState<{
+    itemName: string;
+    stockNote?: string;
+    stockSeverity?: 'critical' | 'warning';
+    warrantyNote?: string;
+    warrantyNone?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!scanAlert) return;
+    const timer = setTimeout(() => setScanAlert(null), 6500);
+    return () => clearTimeout(timer);
+  }, [scanAlert]);
 
   // Keyboard shortcut F2 -> focus catalog search, Escape -> clear search
   useEffect(() => {
@@ -252,6 +285,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   const [refundReason, setRefundReason] = useState<string>('Retour article comptoir');
 
   const [showXReportModal, setShowXReportModal] = useState(false);
+  const [showAuditIntegrityModal, setShowAuditIntegrityModal] = useState(false);
 
   const [showZReportModal, setShowZReportModal] = useState(false);
   const [actualCashInput, setActualCashInput] = useState<number>(zReport.cashClosingExpected);
@@ -262,13 +296,33 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   const [newClientError, setNewClientError] = useState<string | null>(null);
 
   // Stock & Service filtering (strictly boutique stock in POS)
+  const boutiqueInventory = useMemo(
+    () => allInventory.filter((i) => i.stockType === 'boutique'),
+    [allInventory]
+  );
+
+  const unavailableStockCount = useMemo(
+    () => boutiqueInventory.filter((i) => i.posUnavailable).length,
+    [boutiqueInventory]
+  );
+
+  const unavailableServiceCount = useMemo(
+    () => catalogServices.filter((s) => s.posUnavailable).length,
+    [catalogServices]
+  );
+
   const stockItems = useMemo(() => {
-    const boutiqueOnly = allInventory.filter((i) => i.stockType === 'boutique');
-    return boutiqueOnly.filter((item) => {
-      if (onlyInStock && item.quantity <= 0) return false;
-      return true;
-    });
-  }, [allInventory, onlyInStock]);
+    return boutiqueInventory
+      .filter((item) => {
+        if (!showUnavailable && !reorderMode && item.posUnavailable) return false;
+        if (onlyInStock && !reorderMode && item.quantity <= 0) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (a.posSortOrder ?? Number.MAX_SAFE_INTEGER) - (b.posSortOrder ?? Number.MAX_SAFE_INTEGER)
+      );
+  }, [boutiqueInventory, onlyInStock, showUnavailable, reorderMode]);
 
   const stockCategories = useMemo(() => {
     const map = new Map<string, number>();
@@ -284,18 +338,19 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   const serviceCategories = useMemo(() => {
     const map = new Map<string, number>();
     for (const srv of catalogServices) {
+      if (!showUnavailable && !reorderMode && srv.posUnavailable) continue;
       const cat = srv.category?.trim() || 'Prestations';
       map.set(cat, (map.get(cat) || 0) + 1);
     }
     return Array.from(map.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  }, [catalogServices]);
+  }, [catalogServices, showUnavailable, reorderMode]);
 
   const filteredStockItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stockItems.filter((item) => {
-      if (!q && tactileMode && selectedCategory && selectedCategory !== '__ALL__') {
+      if (!q && !reorderMode && tactileMode && selectedCategory && selectedCategory !== '__ALL__') {
         const cat = item.category?.trim() || 'Divers';
         if (cat !== selectedCategory) return false;
       }
@@ -307,24 +362,30 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [stockItems, searchQuery, tactileMode, selectedCategory]);
+  }, [stockItems, searchQuery, tactileMode, selectedCategory, reorderMode]);
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return catalogServices.filter((srv) => {
-      if (!q && tactileMode && selectedCategory && selectedCategory !== '__ALL__') {
-        const cat = srv.category?.trim() || 'Prestations';
-        if (cat !== selectedCategory) return false;
-      }
-      if (!q) return true;
-      return (
-        srv.name.toLowerCase().includes(q) ||
-        srv.brand.toLowerCase().includes(q) ||
-        srv.model.toLowerCase().includes(q) ||
-        srv.category.toLowerCase().includes(q)
+    return catalogServices
+      .filter((srv) => {
+        if (!showUnavailable && !reorderMode && srv.posUnavailable) return false;
+        if (!q && !reorderMode && tactileMode && selectedCategory && selectedCategory !== '__ALL__') {
+          const cat = srv.category?.trim() || 'Prestations';
+          if (cat !== selectedCategory) return false;
+        }
+        if (!q) return true;
+        return (
+          srv.name.toLowerCase().includes(q) ||
+          srv.brand.toLowerCase().includes(q) ||
+          srv.model.toLowerCase().includes(q) ||
+          srv.category.toLowerCase().includes(q)
+        );
+      })
+      .sort(
+        (a, b) =>
+          (a.posSortOrder ?? Number.MAX_SAFE_INTEGER) - (b.posSortOrder ?? Number.MAX_SAFE_INTEGER)
       );
-    });
-  }, [catalogServices, searchQuery, tactileMode, selectedCategory]);
+  }, [catalogServices, searchQuery, tactileMode, selectedCategory, showUnavailable, reorderMode]);
 
   const matchingClients = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
@@ -339,15 +400,99 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           (c.email && c.email.toLowerCase().includes(q)) ||
           (c.company && c.company.toLowerCase().includes(q)) ||
           (c.siret && c.siret.replace(/\s+/g, '').includes(cleanQ)) ||
-          (c.city && c.city.toLowerCase().includes(q))
+          (c.city && c.city.toLowerCase().includes(q)) ||
+          getClientLoyaltyCode(c).toLowerCase().includes(q)
       )
       .slice(0, 8);
   }, [allClients, clientSearch]);
 
+  // Helpers: discreet stock & warranty alert on scan/add
+  const triggerScanAlertForStock = (item: InventoryItem, cartQtyAfter: number, fromScan: boolean) => {
+    const remaining = item.quantity - cartQtyAfter;
+    const min = item.minThreshold || 0;
+    let stockNote: string | undefined;
+    let stockSeverity: 'critical' | 'warning' | undefined;
+
+    if (remaining <= 0) {
+      stockNote = 'Fin de lot : dernier exemplaire disponible ajouté au panier.';
+      stockSeverity = 'critical';
+    } else if (remaining <= min) {
+      stockNote = `Stock critique : plus que ${remaining} restant(s) après cette vente (seuil ${min}).`;
+      stockSeverity = 'warning';
+    }
+
+    let warrantyNote: string | undefined;
+    let warrantyNone = false;
+    if (fromScan || stockNote) {
+      if (item.warrantyMonths === 0) {
+        warrantyNote = 'Sans garantie (consommable)';
+        warrantyNone = true;
+      } else if (item.warrantyMonths && item.warrantyMonths > 0) {
+        warrantyNote = `Garantie ${item.warrantyMonths} mois${item.warrantyTerms ? ` · ${item.warrantyTerms}` : ''}`;
+      }
+    }
+
+    if (stockNote || (fromScan && warrantyNote)) {
+      setScanAlert({
+        itemName: item.name,
+        stockNote,
+        stockSeverity,
+        warrantyNote,
+        warrantyNone,
+      });
+    }
+  };
+
+  const handleTogglePosUnavailable = (
+    e: React.MouseEvent,
+    kind: 'stock' | 'services',
+    id: string,
+    name: string
+  ) => {
+    e.stopPropagation();
+    const nextUnavailable = api.togglePosItemAvailability(kind, id);
+    if (nextUnavailable === null) return;
+    triggerRefresh();
+    showToast(
+      'info',
+      nextUnavailable
+        ? `${name} marqué indisponible en caisse.`
+        : `${name} de nouveau disponible en caisse.`
+    );
+  };
+
+  const handleDropReorder = (kind: 'stock' | 'services', targetId: string) => {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const baseList =
+      kind === 'stock' ? filteredStockItems.map((i) => i.id) : filteredServices.map((s) => s.id);
+    const fromIdx = baseList.indexOf(draggedId);
+    const toIdx = baseList.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const nextOrder = [...baseList];
+    const [moved] = nextOrder.splice(fromIdx, 1);
+    nextOrder.splice(toIdx, 0, moved);
+    api.reorderPosItems(kind, nextOrder);
+    setDraggedId(null);
+    setDragOverId(null);
+    triggerRefresh();
+  };
+
   // Cart manipulation
-  const addStockToCart = (item: InventoryItem) => {
+  const addStockToCart = (item: InventoryItem, fromScan = false) => {
     if (zReport.status === 'closed') {
       showToast('error', 'Veuillez ouvrir la session de caisse avant de saisir une vente.');
+      return;
+    }
+    if (item.posUnavailable) {
+      showToast('error', `${item.name} est temporairement indisponible en caisse.`);
       return;
     }
     if (item.quantity <= 0) {
@@ -360,11 +505,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         showToast('info', `Stock maximum atteint pour ${item.name} (${item.quantity}).`);
         return;
       }
+      const nextQty = existing.quantity + 1;
       setCart((prev) =>
         prev.map((c) =>
-          c.id === item.id && c.kind === 'stock' ? { ...c, quantity: c.quantity + 1 } : c
+          c.id === item.id && c.kind === 'stock' ? { ...c, quantity: nextQty } : c
         )
       );
+      triggerScanAlertForStock(item, nextQty, fromScan);
     } else {
       setCart((prev) => [
         ...prev,
@@ -380,12 +527,17 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           maxStock: item.quantity,
         },
       ]);
+      triggerScanAlertForStock(item, 1, fromScan);
     }
   };
 
   const addServiceToCart = (srv: CatalogServiceItem) => {
     if (zReport.status === 'closed') {
       showToast('error', 'Veuillez ouvrir la session de caisse avant de saisir une vente.');
+      return;
+    }
+    if (srv.posUnavailable) {
+      showToast('error', `${srv.name} est temporairement indisponible en caisse.`);
       return;
     }
     const lineId = `srv_${srv.id}`;
@@ -411,19 +563,46 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
         },
       ]);
     }
+    if (srv.warrantyMonths !== undefined) {
+      setScanAlert({
+        itemName: srv.name,
+        warrantyNote:
+          srv.warrantyMonths === 0
+            ? 'Sans garantie'
+            : `Garantie prestation ${srv.warrantyMonths} mois`,
+        warrantyNone: srv.warrantyMonths === 0,
+      });
+    }
   };
 
   const handleBarcodeEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || !searchQuery.trim()) return;
+    // 1. Check loyalty card barcode first so scanning a client card anywhere on POS selects the client automatically
+    const loyaltyClient = findClientByLoyaltyCode(allClients, searchQuery);
+    if (loyaltyClient) {
+      e.preventDefault();
+      setSelectedClient(loyaltyClient);
+      setClientSearch('');
+      setSearchQuery('');
+      showToast(
+        'success',
+        `Client fidélité ajouté : ${getClientDisplayName(loyaltyClient)} (${loyaltyClient.loyaltyPoints || 0} pts)`
+      );
+      return;
+    }
+
     const q = searchQuery.trim().toLowerCase();
-    const exactMatch = stockItems.find(
+    // Search all boutique items so scanning an unavailable/out-of-stock item gives clear feedback
+    const exactMatch = boutiqueInventory.find(
       (i) => (i.barcode && i.barcode.toLowerCase() === q) || i.sku.toLowerCase() === q
     );
     if (exactMatch) {
       e.preventDefault();
-      addStockToCart(exactMatch);
+      addStockToCart(exactMatch, true);
       setSearchQuery('');
-      showToast('success', `Article ajouté : ${exactMatch.name}`);
+      if (!exactMatch.posUnavailable && exactMatch.quantity > 0) {
+        showToast('success', `Article ajouté : ${exactMatch.name}`);
+      }
     }
   };
 
@@ -990,6 +1169,16 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             <span>X-Report</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setShowAuditIntegrityModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200/70 bg-emerald-50/50 hover:bg-emerald-100/60 text-emerald-800 text-xs font-medium transition-colors cursor-pointer"
+            title="Vérifier l'intégrité SHA-256 du chaînage NF525 (Art. 286 CGI)"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Intégrité</span>
+          </button>
+
           {zReport.status === 'open' ? (
             <button
               type="button"
@@ -1085,9 +1274,25 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Rechercher dans le catalogue... (F2)"
+                placeholder="Rechercher produit, code-barres ou carte fidélité... (F2)"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (isLoyaltyBarcodeFormat(next)) {
+                    const matchedClient = findClientByLoyaltyCode(allClients, next);
+                    if (matchedClient) {
+                      setSelectedClient(matchedClient);
+                      setClientSearch('');
+                      setSearchQuery('');
+                      showToast(
+                        'success',
+                        `Client fidélité ajouté : ${getClientDisplayName(matchedClient)} (${matchedClient.loyaltyPoints || 0} pts)`
+                      );
+                      return;
+                    }
+                  }
+                  setSearchQuery(next);
+                }}
                 onKeyDown={handleBarcodeEnter}
                 className="w-full text-xs pl-10 pr-10 py-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
               />
@@ -1152,6 +1357,25 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <span>Services</span>
                 </button>
 
+                {((catalogTab === 'stock' && unavailableStockCount > 0) ||
+                  (catalogTab === 'services' && unavailableServiceCount > 0)) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowUnavailable((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      showUnavailable
+                        ? 'bg-rose-50/80 text-rose-800 border-rose-200/80'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                    title="Afficher ou masquer les articles marqués indisponibles"
+                  >
+                    <EyeOff className="w-3 h-3" />
+                    <span>
+                      Indispo ({catalogTab === 'stock' ? unavailableStockCount : unavailableServiceCount})
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={zReport.status === 'closed'}
@@ -1163,22 +1387,112 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setTactileMode((v) => !v);
-                  setSelectedCategory(null);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  tactileMode
-                    ? 'bg-slate-50 text-slate-900 border-slate-300'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReorderMode((v) => !v);
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    reorderMode
+                      ? 'bg-violet-50/90 text-violet-800 border-violet-200/90'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                  title="Réorganiser l'ordre des boutons produits par glisser-déposer"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                  <span>{reorderMode ? 'Terminer' : 'Réorganiser'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTactileMode((v) => !v);
+                    setSelectedCategory(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    tactileMode
+                      ? 'bg-slate-50 text-slate-900 border-slate-300'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Tactile</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Discreet Scan Alert Banner (Stock critique / Fin de lot / Garantie) */}
+            {scanAlert && (
+              <div
+                className={`flex items-start justify-between gap-2.5 px-3 py-2 rounded-lg border text-[11px] transition-all ${
+                  scanAlert.stockSeverity === 'critical'
+                    ? 'bg-rose-50/80 border-rose-200/80 text-rose-900'
+                    : scanAlert.stockSeverity === 'warning'
+                    ? 'bg-amber-50/80 border-amber-200/80 text-amber-900'
+                    : 'bg-blue-50/60 border-blue-200/70 text-slate-800'
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Tactile</span>
-              </button>
-            </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                  <span className="font-semibold truncate">{scanAlert.itemName}</span>
+                  {scanAlert.stockNote && (
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          scanAlert.stockSeverity === 'critical' ? 'text-rose-600' : 'text-amber-600'
+                        }`}
+                      />
+                      <span>{scanAlert.stockNote}</span>
+                    </span>
+                  )}
+                  {scanAlert.warrantyNote && (
+                    <span
+                      className={`inline-flex items-center gap-1 ${
+                        scanAlert.warrantyNone ? 'text-amber-800 font-medium' : 'text-slate-600'
+                      }`}
+                    >
+                      {scanAlert.warrantyNone ? (
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      )}
+                      <span>{scanAlert.warrantyNote}</span>
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScanAlert(null)}
+                  className="text-slate-400 hover:text-slate-700 shrink-0"
+                  title="Fermer l'alerte"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Reorder Mode Helper Bar */}
+            {reorderMode && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-violet-50/60 border border-violet-200/70 text-[11px] text-violet-900">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <GripVertical className="w-3.5 h-3.5 text-violet-600" />
+                  Glissez-déposez les cartes pour personnaliser l’ordre en caisse.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    api.reorderPosItems(catalogTab, null);
+                    triggerRefresh();
+                    showToast('info', 'Ordre par défaut rétabli.');
+                  }}
+                  className="font-semibold text-violet-700 hover:text-violet-900 underline cursor-pointer"
+                >
+                  Réinitialiser l’ordre
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Tactile Breadcrumb */}
@@ -1206,7 +1520,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           )}
 
           {/* Tactile Category Folder Tiles (Root Level) */}
-          {tactileMode && !searchQuery.trim() && !selectedCategory ? (
+          {tactileMode && !reorderMode && !searchQuery.trim() && !selectedCategory ? (
             catalogTab === 'stock' ? (
               stockCategories.length === 0 ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
@@ -1298,37 +1612,123 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   const inCart =
                     cart.find((c) => c.id === item.id && c.kind === 'stock')?.quantity || 0;
                   const isOut = item.quantity <= 0;
+                  const isUnavailable = Boolean(item.posUnavailable);
+                  const isLow = !isOut && item.quantity <= (item.minThreshold || 3);
+                  const isDragOver = reorderMode && dragOverId === item.id && draggedId !== item.id;
                   return (
-                    <button
-                      type="button"
+                    <div
                       key={item.id}
-                      disabled={isOut || zReport.status === 'closed'}
-                      onClick={() => addStockToCart(item)}
-                      className={`p-3.5 rounded-xl border text-left flex flex-col justify-between transition-all ${
-                        isOut || zReport.status === 'closed'
-                          ? 'bg-slate-50 border-slate-200 opacity-50 cursor-not-allowed'
-                          : 'bg-white border-slate-200 hover:border-slate-900 hover:shadow-xs active:scale-[0.98]'
+                      role="button"
+                      tabIndex={0}
+                      draggable={reorderMode}
+                      onDragStart={() => {
+                        if (!reorderMode) return;
+                        setDraggedId(item.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!reorderMode) return;
+                        e.preventDefault();
+                        if (dragOverId !== item.id) setDragOverId(item.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverId === item.id) setDragOverId(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!reorderMode) return;
+                        e.preventDefault();
+                        handleDropReorder('stock', item.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedId(null);
+                        setDragOverId(null);
+                      }}
+                      onClick={() => {
+                        if (reorderMode) return;
+                        if (isUnavailable) {
+                          showToast('error', `${item.name} est indisponible en caisse.`);
+                          return;
+                        }
+                        if (isOut || zReport.status === 'closed') return;
+                        addStockToCart(item);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          if (reorderMode || isOut || zReport.status === 'closed') return;
+                          addStockToCart(item);
+                        }
+                      }}
+                      className={`group relative p-3.5 rounded-xl border text-left flex flex-col justify-between transition-all select-none ${
+                        isDragOver
+                          ? 'border-violet-400 border-dashed bg-violet-50/50 scale-[1.01]'
+                          : draggedId === item.id
+                          ? 'opacity-45 border-violet-300'
+                          : isUnavailable
+                          ? 'bg-rose-50/35 border-rose-200/70 opacity-75 cursor-pointer'
+                          : isOut || zReport.status === 'closed'
+                          ? 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed'
+                          : reorderMode
+                          ? 'bg-white border-violet-200/80 hover:border-violet-400 cursor-grab active:cursor-grabbing'
+                          : 'bg-white border-slate-200 hover:border-slate-900 hover:shadow-xs active:scale-[0.98] cursor-pointer'
                       }`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-1 mb-1">
-                          <span className="text-[10px] text-slate-400 font-mono truncate">
-                            {item.sku}
+                          <span className="text-[10px] text-slate-400 font-mono truncate inline-flex items-center gap-1 min-w-0">
+                            {reorderMode && (
+                              <GripVertical className="w-3 h-3 text-violet-500 shrink-0" />
+                            )}
+                            <span className="truncate">{item.sku}</span>
                           </span>
-                          <span
-                            className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold shrink-0 ${
-                              item.quantity <= 3
-                                ? 'bg-slate-100 text-slate-900'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            Stock: {item.quantity}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isUnavailable ? (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
+                                Indispo
+                              </span>
+                            ) : (
+                              <span
+                                className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold ${
+                                  isLow
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {item.quantity}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                handleTogglePosUnavailable(e, 'stock', item.id, item.name)
+                              }
+                              title={
+                                isUnavailable
+                                  ? 'Rendre disponible en caisse'
+                                  : 'Marquer indisponible en caisse (1 clic)'
+                              }
+                              className={`p-1 rounded-md border transition-all cursor-pointer ${
+                                isUnavailable
+                                  ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-700 hover:bg-emerald-100'
+                                  : 'bg-white border-slate-200/80 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/70 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              {isUnavailable ? (
+                                <Eye className="w-3 h-3" />
+                              ) : (
+                                <EyeOff className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
                         </div>
                         <div className="font-semibold text-xs text-slate-900 line-clamp-2 leading-snug">
                           {item.name}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{item.category}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 truncate">
+                          <span className="truncate">{item.category}</span>
+                          {item.warrantyMonths === 0 && (
+                            <span className="text-[9px] text-amber-700 shrink-0">· Sans gar.</span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center justify-between pt-3 mt-2 border-t border-slate-100">
@@ -1341,7 +1741,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           </span>
                         )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1356,24 +1756,106 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {filteredServices.map((srv) => {
                   const inCart = cart.find((c) => c.id === `srv_${srv.id}`)?.quantity || 0;
+                  const isUnavailable = Boolean(srv.posUnavailable);
+                  const isDragOver = reorderMode && dragOverId === srv.id && draggedId !== srv.id;
                   return (
-                    <button
-                      type="button"
+                    <div
                       key={srv.id}
-                      disabled={zReport.status === 'closed'}
-                      onClick={() => addServiceToCart(srv)}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-900 hover:shadow-xs active:scale-[0.98] text-left flex flex-col justify-between transition-all disabled:opacity-50"
+                      role="button"
+                      tabIndex={0}
+                      draggable={reorderMode}
+                      onDragStart={() => {
+                        if (!reorderMode) return;
+                        setDraggedId(srv.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!reorderMode) return;
+                        e.preventDefault();
+                        if (dragOverId !== srv.id) setDragOverId(srv.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverId === srv.id) setDragOverId(null);
+                      }}
+                      onDrop={(e) => {
+                        if (!reorderMode) return;
+                        e.preventDefault();
+                        handleDropReorder('services', srv.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedId(null);
+                        setDragOverId(null);
+                      }}
+                      onClick={() => {
+                        if (reorderMode) return;
+                        if (isUnavailable) {
+                          showToast('error', `${srv.name} est indisponible en caisse.`);
+                          return;
+                        }
+                        if (zReport.status === 'closed') return;
+                        addServiceToCart(srv);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          if (reorderMode || zReport.status === 'closed') return;
+                          addServiceToCart(srv);
+                        }
+                      }}
+                      className={`group relative p-3.5 rounded-xl border text-left flex flex-col justify-between transition-all select-none ${
+                        isDragOver
+                          ? 'border-violet-400 border-dashed bg-violet-50/50 scale-[1.01]'
+                          : draggedId === srv.id
+                          ? 'opacity-45 border-violet-300'
+                          : isUnavailable
+                          ? 'bg-rose-50/35 border-rose-200/70 opacity-75 cursor-pointer'
+                          : zReport.status === 'closed'
+                          ? 'bg-slate-50 border-slate-200 opacity-50 cursor-not-allowed'
+                          : reorderMode
+                          ? 'bg-white border-violet-200/80 hover:border-violet-400 cursor-grab active:cursor-grabbing'
+                          : 'bg-white border-slate-200 hover:border-slate-900 hover:shadow-xs active:scale-[0.98] cursor-pointer'
+                      }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-1.5 py-0.5 rounded">
-                            {srv.category}
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-900 bg-slate-50 px-1.5 py-0.5 rounded truncate">
+                            {reorderMode && (
+                              <GripVertical className="w-3 h-3 text-violet-500 shrink-0" />
+                            )}
+                            <span className="truncate">{srv.category}</span>
                           </span>
-                          {srv.brand && (
-                            <span className="text-[10px] text-slate-400 truncate">
-                              {srv.brand}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isUnavailable ? (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
+                                Indispo
+                              </span>
+                            ) : srv.brand ? (
+                              <span className="text-[10px] text-slate-400 truncate max-w-[60px]">
+                                {srv.brand}
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                handleTogglePosUnavailable(e, 'services', srv.id, srv.name)
+                              }
+                              title={
+                                isUnavailable
+                                  ? 'Rendre disponible en caisse'
+                                  : 'Marquer indisponible en caisse (1 clic)'
+                              }
+                              className={`p-1 rounded-md border transition-all cursor-pointer ${
+                                isUnavailable
+                                  ? 'bg-emerald-50/80 border-emerald-200/80 text-emerald-700 hover:bg-emerald-100'
+                                  : 'bg-white border-slate-200/80 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/70 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              {isUnavailable ? (
+                                <Eye className="w-3 h-3" />
+                              ) : (
+                                <EyeOff className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
                         </div>
                         <div className="font-semibold text-xs text-slate-900 line-clamp-2 leading-snug">
                           {srv.name}
@@ -1395,7 +1877,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           </span>
                         )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1788,12 +2270,40 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Rechercher un client (nom, num...)"
+                  placeholder="Rechercher client (nom, tél, carte fidélité...)"
                   value={clientSearch}
                   onFocus={() => setShowClientDropdown(true)}
                   onBlur={() => setTimeout(() => setShowClientDropdown(false), 180)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || !clientSearch.trim()) return;
+                    const matched = findClientByLoyaltyCode(allClients, clientSearch);
+                    if (matched) {
+                      e.preventDefault();
+                      setSelectedClient(matched);
+                      setClientSearch('');
+                      setShowClientDropdown(false);
+                      showToast(
+                        'success',
+                        `Client fidélité ajouté : ${getClientDisplayName(matched)} (${matched.loyaltyPoints || 0} pts)`
+                      );
+                    }
+                  }}
                   onChange={(e) => {
-                    setClientSearch(e.target.value);
+                    const next = e.target.value;
+                    if (isLoyaltyBarcodeFormat(next)) {
+                      const matched = findClientByLoyaltyCode(allClients, next);
+                      if (matched) {
+                        setSelectedClient(matched);
+                        setClientSearch('');
+                        setShowClientDropdown(false);
+                        showToast(
+                          'success',
+                          `Client fidélité ajouté : ${getClientDisplayName(matched)} (${matched.loyaltyPoints || 0} pts)`
+                        );
+                        return;
+                      }
+                    }
+                    setClientSearch(next);
                     setShowClientDropdown(true);
                   }}
                   className="w-full pl-8 pr-2 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-900"
@@ -2050,6 +2560,23 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
 
             <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-3">
               <div className="font-bold text-sm uppercase">{shopInfo.name || 'SAV.IO BOUTIQUE'}</div>
+              {(receiptSale.printCount || 0) >= 1 ? (
+                <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
+                  <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>
+                  <div className="text-[9px] font-semibold">
+                    Copie n° {receiptSale.printCount} · Impression n° {(receiptSale.printCount || 0) + 1}
+                  </div>
+                  {receiptSale.lastPrintedAt && (
+                    <div className="text-[9px] text-slate-700">
+                      Préc. : {new Date(receiptSale.lastPrintedAt).toLocaleString('fr-FR')}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[9px] font-semibold tracking-[0.18em] text-slate-400">
+                  ORIGINAL
+                </div>
+              )}
               <div className="text-[11px] text-slate-500">Ticket N° : {receiptSale.saleNumber}</div>
               <div className="text-[10px] text-slate-400">
                 {new Date(receiptSale.timestamp).toLocaleString('fr-FR')} · {receiptSale.cashierName}
@@ -2123,9 +2650,20 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             <div className="pt-2 flex gap-2 font-sans print:hidden">
               <PrintDocumentButton
                 targetId="pos-print-receipt"
-                documentTitle={`Ticket_Caisse_${receiptSale.saleNumber}`}
+                documentTitle={`Ticket_Caisse_${receiptSale.saleNumber}${
+                  (receiptSale.printCount || 0) >= 1
+                    ? `_DUPLICATA_${(receiptSale.printCount || 0) + 1}`
+                    : ''
+                }`}
                 pageSize="80mm"
-                label="Imprimer"
+                label={(receiptSale.printCount || 0) >= 1 ? 'Réimprimer (DUPLICATA)' : 'Imprimer'}
+                onAfterPrint={() => {
+                  const updated = api.recordPosSalePrint(receiptSale.id);
+                  if (updated) {
+                    setReceiptSale(updated);
+                    triggerRefresh();
+                  }
+                }}
                 className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 text-slate-800 rounded-lg font-medium flex items-center justify-center gap-1.5 text-xs cursor-pointer"
                 iconClassName="w-3.5 h-3.5"
               />
@@ -2525,29 +3063,43 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               </button>
             </div>
             <div className="p-5 space-y-2 max-h-96 overflow-y-auto text-xs">
-              {sessionSales.map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  onClick={() => {
-                    setShowReprintModal(false);
-                    setReceiptSale(s);
-                  }}
-                  className="w-full p-3 rounded-lg border border-slate-200 hover:border-slate-900 flex items-center justify-between text-left"
-                >
-                  <div>
-                    <div className="font-mono font-bold text-slate-900">{s.saleNumber}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {new Date(s.timestamp).toLocaleTimeString('fr-FR')} ·{' '}
-                      {s.clientName || 'Client Comptoir'} ·{' '}
-                      {s.paymentMethodLabel || s.paymentMethod.toUpperCase()}
+              {sessionSales.map((s) => {
+                const copies = s.printCount || 0;
+                return (
+                  <button
+                    type="button"
+                    key={s.id}
+                    onClick={() => {
+                      setShowReprintModal(false);
+                      setReceiptSale(s);
+                    }}
+                    className="w-full p-3 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-50/70 flex items-center justify-between text-left transition-colors"
+                  >
+                    <div className="min-w-0 pr-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-slate-900">{s.saleNumber}</span>
+                        {copies >= 1 ? (
+                          <span className="px-1.5 py-0.5 rounded border border-amber-200/80 bg-amber-50/80 text-amber-800 text-[10px] font-semibold">
+                            Duplicata · {copies} impr.
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded border border-slate-200/80 bg-slate-50 text-slate-500 text-[10px] font-medium">
+                            Original
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {new Date(s.timestamp).toLocaleTimeString('fr-FR')} ·{' '}
+                        {s.clientName || 'Client Comptoir'} ·{' '}
+                        {s.paymentMethodLabel || s.paymentMethod.toUpperCase()}
+                      </div>
                     </div>
-                  </div>
-                  <span className="font-mono font-bold text-slate-900">
-                    {s.totalTTC.toFixed(2)} €
-                  </span>
-                </button>
-              ))}
+                    <span className="font-mono font-bold text-slate-900 shrink-0 tabular-nums">
+                      {s.totalTTC.toFixed(2)} €
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -2707,6 +3259,61 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 </div>
               </div>
 
+              <div className="p-3.5 rounded-lg border border-indigo-200/70 bg-indigo-50/40 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-sans font-semibold text-indigo-950 text-[11px]">
+                    Cumuls NF525 (provisoires)
+                  </span>
+                  <span className="text-[10px] font-mono text-indigo-700">Art. 286 CGI</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-[11px]">
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Jour ({zCumulatives.day.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.day.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.day.totalHT.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Mois ({zCumulatives.month.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.month.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.month.totalHT.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Année ({zCumulatives.year.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.year.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.year.totalHT.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-indigo-50/90 border border-indigo-200/80">
+                    <div className="font-sans text-[10px] font-semibold text-indigo-800">
+                      Grand Total perpétuel ({zCumulatives.perpetual.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-indigo-950">
+                      {zCumulatives.perpetual.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-indigo-700">
+                      HT {zCumulatives.perpetual.totalHT.toFixed(2)} €
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
                 <div className="p-3 rounded-lg border border-slate-200 space-y-1">
                   <div className="font-sans font-bold text-slate-700 mb-1">Paiements</div>
@@ -2855,6 +3462,61 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 <div className="flex justify-between font-bold text-slate-900 text-sm pt-1 border-t border-slate-300">
                   <span>CA Total TTC :</span>
                   <span>{zReport.totalTTC.toFixed(2)} €</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg border border-indigo-200/70 bg-indigo-50/40 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-sans font-semibold text-indigo-950 text-[11px]">
+                    Cumuls NF525 scellés à la clôture
+                  </span>
+                  <span className="text-[10px] font-mono text-indigo-700">Grand Total perpétuel</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-[11px]">
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Jour ({zCumulatives.day.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.day.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.day.totalHT.toFixed(2)} € · TVA {zCumulatives.day.totalTVA.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Mois ({zCumulatives.month.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.month.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.month.totalHT.toFixed(2)} € · TVA {zCumulatives.month.totalTVA.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-white/90 border border-slate-200/70">
+                    <div className="font-sans text-[10px] text-slate-500">
+                      Année ({zCumulatives.year.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-slate-900">
+                      {zCumulatives.year.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      HT {zCumulatives.year.totalHT.toFixed(2)} € · TVA {zCumulatives.year.totalTVA.toFixed(2)} €
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-indigo-50/90 border border-indigo-200/80">
+                    <div className="font-sans text-[10px] font-semibold text-indigo-800">
+                      Perpétuel ({zCumulatives.perpetual.salesCount} v.)
+                    </div>
+                    <div className="font-bold text-indigo-950">
+                      {zCumulatives.perpetual.totalTTC.toFixed(2)} € TTC
+                    </div>
+                    <div className="text-[10px] text-indigo-700">
+                      HT {zCumulatives.perpetual.totalHT.toFixed(2)} € · TVA {zCumulatives.perpetual.totalTVA.toFixed(2)} €
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -3296,6 +3958,12 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
           </form>
         </div>
       )}
+
+      {/* Modal: Contrôle d'intégrité SHA-256 (Art. 286 CGI) */}
+      <AuditIntegrityModal
+        isOpen={showAuditIntegrityModal}
+        onClose={() => setShowAuditIntegrityModal(false)}
+      />
     </div>
   );
 };

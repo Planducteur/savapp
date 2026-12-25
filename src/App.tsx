@@ -104,6 +104,7 @@ const TiimeInvoiceModal = lazyModuleView<{
 const WebAuthnModal = lazyNamed(() => import('./components/common/WebAuthnModal'), 'WebAuthnModal');
 const CustomerDisplayView = lazyNamed(() => import('./components/customer/CustomerDisplayView'), 'CustomerDisplayView');
 const PublicTrackingView = lazyNamed(() => import('./components/customer/PublicTrackingView'), 'PublicTrackingView');
+const PublicLoyaltyCardView = lazyNamed(() => import('./components/clients/PublicLoyaltyCardView'), 'PublicLoyaltyCardView');
 const SettingsView = lazyNamed(() => import('./components/settings/SettingsView'), 'SettingsView');
 const OperationsHubView = lazyNamed(() => import('./components/operations/OperationsHubView'), 'OperationsHubView');
 const FinancialDashboardView = lazyNamed(() => import('./components/dashboard/FinancialDashboardView'), 'FinancialDashboardView');
@@ -184,6 +185,13 @@ export default function App() {
   const [trackingCode, setTrackingCode] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.has('track') ? (params.get('track') || '') : null;
+  });
+
+  // Public mobile loyalty card route (?card=SIGNED_TOKEN)
+  const [loyaltyCardToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const val = params.get('card');
+    return val && val.trim() ? val.trim() : null;
   });
 
   // Customer Tablet / 2nd Display mode state
@@ -409,6 +417,15 @@ export default function App() {
             setTrackingCode(null);
           }}
         />
+      </Suspense>
+    );
+  }
+
+  // 0b. Public Mobile Loyalty Card Pass (?card=TOKEN) - no login required
+  if (loyaltyCardToken !== null) {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <PublicLoyaltyCardView token={loyaltyCardToken} />
       </Suspense>
     );
   }

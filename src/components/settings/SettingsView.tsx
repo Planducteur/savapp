@@ -164,16 +164,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [section, effectiveSection, isAdmin]);
 
   // 1. Profile / Credentials State (for current logged in user)
-  const [profileForm, setProfileForm] = useState({
-    name: currentUser.name || '',
-    email: currentUser.email || '',
-    title: currentUser.title || '',
-    phone: currentUser.phone || '',
-    currentPassword: '',
-    newPassword: '',
-    confirmNewPassword: '',
-    hasPasskey: currentUser.hasPasskey,
-    has2FA: currentUser.has2FA,
+  const [profileForm, setProfileForm] = useState(() => {
+    const parts = String(currentUser.name || '').trim().split(/\s+/).filter(Boolean);
+    return {
+      firstName: currentUser.firstName ?? (parts[0] || ''),
+      lastName: currentUser.lastName ?? (parts.length > 1 ? parts.slice(1).join(' ') : ''),
+      email: currentUser.email || '',
+      title: currentUser.title || '',
+      phone: currentUser.phone || '',
+      currentPassword: '',
+      newPassword: '',
+      confirmNewPassword: '',
+      hasPasskey: currentUser.hasPasskey,
+      has2FA: currentUser.has2FA,
+    };
   });
   const [showPasswordFields, setShowPasswordFields] = useState(false);
   const [showPassRaw, setShowPassRaw] = useState(false);
@@ -219,9 +223,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   useEffect(() => {
+    const parts = String(currentUser.name || '').trim().split(/\s+/).filter(Boolean);
     setProfileForm((prev) => ({
       ...prev,
-      name: currentUser.name || '',
+      firstName: currentUser.firstName ?? (parts[0] || ''),
+      lastName: currentUser.lastName ?? (parts.length > 1 ? parts.slice(1).join(' ') : ''),
       email: currentUser.email || '',
       title: currentUser.title || '',
       phone: currentUser.phone || '',
@@ -341,7 +347,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // New user form state
   const [newUserForm, setNewUserForm] = useState({
-    name: '',
+    firstName: '',
+    lastName: '',
     email: '',
     role: 'technician' as User['role'],
     title: 'Technicien Réparation',
@@ -357,8 +364,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setProfileSuccessMsg(null);
     setProfileErrorMsg(null);
 
-    if (!profileForm.name.trim() || !profileForm.email.trim()) {
-      setProfileErrorMsg("Le nom et l'adresse email sont obligatoires.");
+    if (!profileForm.firstName.trim() || !profileForm.lastName.trim() || !profileForm.email.trim()) {
+      setProfileErrorMsg("Le prénom, le nom et l'adresse email sont obligatoires.");
       return;
     }
 
@@ -380,8 +387,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     setProfileSaving(true);
     try {
+      const fn = profileForm.firstName.trim();
+      const ln = profileForm.lastName.trim();
       await api.updateMyProfileAsync({
-        name: profileForm.name.trim(),
+        firstName: fn,
+        lastName: ln,
+        name: `${fn} ${ln}`.trim(),
         title: profileForm.title.trim(),
         phone: profileForm.phone.trim(),
         currentPassword: showPasswordFields && profileForm.newPassword ? profileForm.currentPassword : undefined,
@@ -650,8 +661,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setUserSuccessMsg(null);
     setUserErrorMsg(null);
 
-    if (!newUserForm.name.trim() || !newUserForm.email.trim()) {
-      setUserErrorMsg("Veuillez renseigner le nom complet et l'adresse email du collaborateur.");
+    if (!newUserForm.firstName.trim() || !newUserForm.lastName.trim() || !newUserForm.email.trim()) {
+      setUserErrorMsg("Veuillez renseigner le prénom, le nom et l'adresse email du collaborateur.");
       return;
     }
     const newUserPwdCheck = validateStrongPassword(newUserForm.password);
@@ -667,8 +678,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
 
     try {
+      const fn = newUserForm.firstName.trim();
+      const ln = newUserForm.lastName.trim();
       const created = await api.createUserAsync({
-        name: newUserForm.name.trim(),
+        firstName: fn,
+        lastName: ln,
+        name: `${fn} ${ln}`.trim(),
         email: newUserForm.email.trim().toLowerCase(),
         role: newUserForm.role,
         title: newUserForm.title.trim(),
@@ -679,7 +694,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setUsersList(api.getUsers());
       setShowNewUserModal(false);
       setNewUserForm({
-        name: '',
+        firstName: '',
+        lastName: '',
         email: '',
         role: 'technician',
         title: 'Technicien Réparation',
@@ -698,10 +714,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // --- Handlers: Update existing user from list (Admin) ---
   const handleUpdateUserInList = (userToSave: User) => {
     try {
-      api.updateUser(userToSave.id, userToSave);
+      const fn = (userToSave.firstName || '').trim();
+      const ln = (userToSave.lastName || '').trim();
+      const normalized: User = {
+        ...userToSave,
+        firstName: fn,
+        lastName: ln,
+        name: [fn, ln].filter(Boolean).join(' ') || userToSave.name,
+      };
+      api.updateUser(normalized.id, normalized);
       setUsersList(api.getUsers());
       setEditingUser(null);
-      setUserSuccessMsg(`Compte utilisateur ${userToSave.name} mis à jour avec succès.`);
+      setUserSuccessMsg(`Compte utilisateur ${normalized.name} mis à jour avec succès.`);
       onUserDataUpdated();
     } catch (err: any) {
       setUserErrorMsg(err.message || 'Erreur lors de la modification du compte.');
@@ -1895,7 +1919,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setEditingUser(user)}
+                              onClick={() => {
+                                const parts = String(user.name || '').trim().split(/\s+/).filter(Boolean);
+                                setEditingUser({
+                                  ...user,
+                                  firstName: user.firstName ?? (parts[0] || ''),
+                                  lastName: user.lastName ?? (parts.length > 1 ? parts.slice(1).join(' ') : ''),
+                                });
+                              }}
                               className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
                             >
                               Modifier
@@ -1943,31 +1974,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Nom complet *
+                        Prénom *
                       </label>
                       <input
                         type="text"
                         required
-                        value={newUserForm.name}
-                        onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
-                        placeholder="ex: Marc Lefebvre"
+                        value={newUserForm.firstName}
+                        onChange={(e) => setNewUserForm({ ...newUserForm, firstName: e.target.value })}
+                        placeholder="ex: Marc"
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                       />
                     </div>
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Email de connexion *
+                        Nom *
                       </label>
                       <input
-                        type="email"
+                        type="text"
                         required
-                        value={newUserForm.email}
-                        onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                        placeholder="marc@sav.io"
+                        value={newUserForm.lastName}
+                        onChange={(e) => setNewUserForm({ ...newUserForm, lastName: e.target.value })}
+                        placeholder="ex: Lefebvre"
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email de connexion *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={newUserForm.email}
+                      onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
+                      placeholder="marc@sav.io"
+                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2090,23 +2135,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nom complet</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Prénom *</label>
                       <input
                         type="text"
-                        value={editingUser.name}
-                        onChange={(e) => setEditingUser({ ...editingUser, name: e.target.value })}
+                        required
+                        value={editingUser.firstName || ''}
+                        onChange={(e) =>
+                          setEditingUser({
+                            ...editingUser,
+                            firstName: e.target.value,
+                            name: `${e.target.value} ${editingUser.lastName || ''}`.trim(),
+                          })
+                        }
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nom *</label>
                       <input
-                        type="email"
-                        value={editingUser.email}
-                        onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                        type="text"
+                        required
+                        value={editingUser.lastName || ''}
+                        onChange={(e) =>
+                          setEditingUser({
+                            ...editingUser,
+                            lastName: e.target.value,
+                            name: `${editingUser.firstName || ''} ${e.target.value}`.trim(),
+                          })
+                        }
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                    <input
+                      type="email"
+                      value={editingUser.email}
+                      onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                      className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2234,17 +2303,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nom & Prénom *
+                  Prénom *
                 </label>
                 <input
                   type="text"
                   required
-                  value={profileForm.name}
-                  onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                  value={profileForm.firstName}
+                  onChange={(e) => setProfileForm({ ...profileForm, firstName: e.target.value })}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nom *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.lastName}
+                  onChange={(e) => setProfileForm({ ...profileForm, lastName: e.target.value })}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Adresse Email de Connexion *

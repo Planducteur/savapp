@@ -4,10 +4,15 @@
  */
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
-import { AlertCircle, Building2, Mail, MapPin, Phone, Search, User, UserPlus, X } from 'lucide-react';
+import { AlertCircle, Building2, CheckCircle2, Mail, MapPin, Phone, Search, User, UserPlus, X } from 'lucide-react';
 import { Client, CompanyLookupResult } from '@/src/types';
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
+import {
+  findClientByLoyaltyCode,
+  getClientLoyaltyCode,
+  isLoyaltyBarcodeFormat,
+} from '@/src/utils/loyaltyCard';
 
 export interface ClientSearchAndQuickCreateHandle {
   /** Validates and returns the selected client (or creates one if in quick-create mode). Returns null if validation fails. */
@@ -105,6 +110,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
     const [searchQuery, setSearchQuery] = useState('');
     const [isCreating, setIsCreating] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [scanFeedback, setScanFeedback] = useState<string | null>(null);
     const [draft, setDraft] = useState<NewClientDraft>(createEmptyDraft);
 
     useEffect(() => {
@@ -135,6 +141,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
         const matchSiret = (c.siret || '').replace(/\s+/g, '').toLowerCase().includes(qDigits);
         const matchCity = (c.city || '').toLowerCase().includes(q);
         const matchAddress = (c.address || '').toLowerCase().includes(q);
+        const matchLoyalty = getClientLoyaltyCode(c).toLowerCase().includes(q);
         return (
           matchName ||
           matchPhone ||
@@ -142,7 +149,8 @@ export const ClientSearchAndQuickCreate = forwardRef<
           matchCompany ||
           matchSiret ||
           matchCity ||
-          matchAddress
+          matchAddress ||
+          matchLoyalty
         );
       });
     }, [clients, searchQuery]);
@@ -200,6 +208,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
       setSearchQuery('');
       setIsCreating(false);
       setError(null);
+      setScanFeedback(null);
       setDraft(createEmptyDraft());
     };
 
@@ -262,6 +271,13 @@ export const ClientSearchAndQuickCreate = forwardRef<
           <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-medium">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {scanFeedback && (
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/70 text-emerald-800 text-xs flex items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{scanFeedback}</span>
           </div>
         )}
 
@@ -639,6 +655,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 onSelectClient(null);
                 setSearchQuery('');
                 setError(null);
+                setScanFeedback(null);
               }}
               className="px-2.5 py-1 text-xs text-slate-900 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md font-medium transition-colors shrink-0"
             >
@@ -654,9 +671,34 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 autoFocus={autoFocusSearch}
                 placeholder={searchPlaceholder}
                 value={searchQuery}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || !searchQuery.trim()) return;
+                  const matched = findClientByLoyaltyCode(clients, searchQuery);
+                  if (matched) {
+                    e.preventDefault();
+                    onSelectClient(matched);
+                    setSearchQuery('');
+                    setError(null);
+                    setScanFeedback(`Client identifié par carte fidélité (${getClientLoyaltyCode(matched)}).`);
+                    setTimeout(() => setScanFeedback(null), 4000);
+                  }
+                }}
                 onChange={(e) => {
-                  setSearchQuery(e.target.value);
+                  const next = e.target.value;
+                  if (isLoyaltyBarcodeFormat(next)) {
+                    const matched = findClientByLoyaltyCode(clients, next);
+                    if (matched) {
+                      onSelectClient(matched);
+                      setSearchQuery('');
+                      setError(null);
+                      setScanFeedback(`Client identifié par carte fidélité (${getClientLoyaltyCode(matched)}).`);
+                      setTimeout(() => setScanFeedback(null), 4000);
+                      return;
+                    }
+                  }
+                  setSearchQuery(next);
                   if (error) setError(null);
+                  if (scanFeedback) setScanFeedback(null);
                 }}
                 className="w-full text-xs pl-9 pr-8 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
               />
