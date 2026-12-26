@@ -770,11 +770,29 @@ function savapp_verify_hmac_sha512_antireplay(
     return ['valid' => true, 'timestamp' => $ts, 'nonce' => $nonce];
 }
 
+function savapp_normalize_db_engine(string $rawEngine, string $host = '', int $port = 0): string {
+    $e = strtolower(trim($rawEngine));
+    $h = strtolower(trim($host));
+    $isSupabase = str_contains($h, 'supabase');
+    if ($e === 'postgresql' || $e === 'postgres' || $e === 'pgsql' || $e === 'supabase' || $isSupabase) {
+        return 'postgresql';
+    }
+    if ($e === 'mysql' || $e === 'mariadb') {
+        return 'mysql';
+    }
+    if ($port === 5432 || $port === 6543) {
+        return 'postgresql';
+    }
+    return 'mysql';
+}
+
 function savapp_load_db_config(string $rootDir): array {
     $configFile = $rootDir . '/config/settings.inc.php';
-    $cfg = ['host' => '', 'port' => 3306, 'database' => '', 'username' => '', 'password' => '', 'prefix' => 'sav_', 'configFileExists' => file_exists($configFile)];
+    $cfg = ['engine' => 'mysql', 'host' => '', 'port' => 3306, 'database' => '', 'username' => '', 'password' => '', 'prefix' => 'sav_', 'configFileExists' => file_exists($configFile)];
+    $rawEngine = '';
     if ($cfg['configFileExists']) {
         include_once $configFile;
+        if (defined('_DB_ENGINE_')) $rawEngine = (string)_DB_ENGINE_;
         if (defined('_DB_SERVER_')) $cfg['host'] = (string)_DB_SERVER_;
         if (defined('_DB_PORT_'))   $cfg['port'] = (int)_DB_PORT_;
         if (defined('_DB_NAME_'))   $cfg['database'] = (string)_DB_NAME_;
@@ -784,6 +802,7 @@ function savapp_load_db_config(string $rootDir): array {
     } elseif (getenv('savapp_ALLOW_DYNAMIC_DB_CONFIG') === 'true' && !empty($_SERVER['HTTP_X_savapp_CONFIG'])) {
         $dyn = json_decode((string)$_SERVER['HTTP_X_savapp_CONFIG'], true);
         if (is_array($dyn)) {
+            if (!empty($dyn['engine']))   $rawEngine = (string)$dyn['engine'];
             if (!empty($dyn['host']))     $cfg['host'] = (string)$dyn['host'];
             if (!empty($dyn['port']))     $cfg['port'] = (int)$dyn['port'];
             if (!empty($dyn['database'])) $cfg['database'] = (string)$dyn['database'];
@@ -792,11 +811,46 @@ function savapp_load_db_config(string $rootDir): array {
             if (!empty($dyn['prefix']))   $cfg['prefix'] = (string)$dyn['prefix'];
         }
     }
+    $cfg['engine'] = savapp_normalize_db_engine($rawEngine, (string)$cfg['host'], (int)$cfg['port']);
+    if ($cfg['port'] <= 0) {
+        $cfg['port'] = $cfg['engine'] === 'postgresql' ? 5432 : 3306;
+    }
     if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,19}$/', $cfg['prefix'])) {
         throw new RuntimeException('Préfixe de table invalide.');
     }
     savapp_validate_db_host($cfg['host'], (int)$cfg['port']);
     return $cfg;
+}
+
+function savapp_qid(string $engine, string $identifier): string {
+    return $engine === 'postgresql' ? '"' . str_replace('"', '""', $identifier) . '"' : '`' . str_replace('`', '``', $identifier) . '`';
+}
+
+function savapp_bool_param(string $engine, mixed $value): bool|int {
+    return $engine === 'postgresql' ? (bool)$value : ($value ? 1 : 0);
+}
+
+function savapp_list_tables_pdo(PDO $pdo, string $engine, string $dbName = ''): array {
+    if ($engine === 'postgresql') {
+        $stmt = $pdo->query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+        return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
+    }
+    $stmt = $pdo->query('SHOW TABLES');
+    return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
+}
+
+function savapp_upsert_sql(string $engine, string $table, array $cols, string $pkCol, array $updateCols): string {
+    $tbl = savapp_qid($engine, $table);
+    $quotedCols = array_map(static fn(string $c): string => savapp_qid($engine, $c), $cols);
+    $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+    $colList = implode(', ', $quotedCols);
+    if ($engine === 'postgresql') {
+        $pk = savapp_qid($engine, $pkCol);
+        $updates = array_map(static fn(string $c): string => savapp_qid($engine, $c) . ' = EXCLUDED.' . savapp_qid($engine, $c), $updateCols);
+        return "INSERT INTO {$tbl} ({$colList}) VALUES ({$placeholders}) ON CONFLICT ({$pk}) DO UPDATE SET " . implode(', ', $updates);
+    }
+    $updates = array_map(static fn(string $c): string => savapp_qid($engine, $c) . ' = VALUES(' . savapp_qid($engine, $c) . ')', $updateCols);
+    return "INSERT INTO {$tbl} ({$colList}) VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updates);
 }
 
 function savapp_resolve_mysql_ssl_ca(): ?string {
@@ -823,14 +877,16 @@ function savapp_resolve_mysql_ssl_ca(): ?string {
 
 function savapp_get_pdo(array $cfg): PDO {
     if ($cfg['host'] === '' || $cfg['database'] === '' || $cfg['username'] === '') {
-        throw new RuntimeException('Identifiants MySQL non configurés.');
+        throw new RuntimeException('Identifiants de base de données non configurés.');
     }
-    savapp_validate_db_host((string)$cfg['host'], (int)$cfg['port']);
-    $dsn = "mysql:host={$cfg['host']};port={$cfg['port']};dbname={$cfg['database']};charset=utf8mb4";
+    $engine = savapp_normalize_db_engine((string)($cfg['engine'] ?? ''), (string)$cfg['host'], (int)($cfg['port'] ?? 0));
+    $port = (int)($cfg['port'] ?? ($engine === 'postgresql' ? 5432 : 3306));
+    savapp_validate_db_host((string)$cfg['host'], $port);
     $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_TIMEOUT => 7,
     ];
 
     $host = strtolower(trim((string)$cfg['host']));
@@ -838,6 +894,17 @@ function savapp_get_pdo(array $cfg): PDO {
     $rejectUnauthEnv = strtolower(trim((string)(getenv('DB_SSL_REJECT_UNAUTHORIZED') ?: '')));
     $verifyServerCert = $rejectUnauthEnv !== 'false' && (($cfg['sslRejectUnauthorized'] ?? true) !== false);
 
+    if ($engine === 'postgresql') {
+        $isSupabase = str_contains($host, 'supabase');
+        $sslMode = ($isSupabase || !$isLocal) ? 'require' : 'prefer';
+        if (isset($cfg['ssl']) && $cfg['ssl'] === false && !$isSupabase) {
+            $sslMode = 'disable';
+        }
+        $dsn = "pgsql:host={$cfg['host']};port={$port};dbname={$cfg['database']};sslmode={$sslMode}";
+        return new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+    }
+
+    $dsn = "mysql:host={$cfg['host']};port={$port};dbname={$cfg['database']};charset=utf8mb4";
     $sslCa = (!$isLocal || trim((string)(getenv('DB_SSL_CA') ?: '')) !== '')
         ? savapp_resolve_mysql_ssl_ca()
         : null;
@@ -850,6 +917,154 @@ function savapp_get_pdo(array $cfg): PDO {
     }
 
     return new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+}
+
+function savapp_ensure_schema_pdo(PDO $pdo, string $engine, string $prefix): void {
+    if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,19}$/', $prefix)) {
+        throw new RuntimeException('Préfixe de table invalide.');
+    }
+    $p = $prefix;
+    if ($engine === 'postgresql') {
+        $stmts = [
+            "CREATE TABLE IF NOT EXISTS \"{$p}configuration\" (\"name\" VARCHAR(128) PRIMARY KEY, \"value\" TEXT DEFAULT NULL, \"date_upd\" TIMESTAMPTZ NOT NULL DEFAULT NOW())",
+            "CREATE TABLE IF NOT EXISTS \"{$p}users\" (\"id_user\" VARCHAR(64) PRIMARY KEY, \"first_name\" VARCHAR(64) DEFAULT NULL, \"last_name\" VARCHAR(64) DEFAULT NULL, \"name\" VARCHAR(128) NOT NULL, \"email\" VARCHAR(128) NOT NULL UNIQUE, \"password_hash\" VARCHAR(255) DEFAULT NULL, \"role\" VARCHAR(32) NOT NULL DEFAULT 'technician', \"title\" VARCHAR(128) DEFAULT NULL, \"phone\" VARCHAR(64) DEFAULT NULL, \"has_passkey\" BOOLEAN DEFAULT FALSE, \"has_totp_2fa\" BOOLEAN DEFAULT FALSE, \"failed_login_attempts\" INTEGER NOT NULL DEFAULT 0, \"locked_until\" VARCHAR(64) DEFAULT NULL, \"last_failed_login_at\" VARCHAR(64) DEFAULT NULL, \"totp_secret_enc\" TEXT DEFAULT NULL, \"totp_backup_codes_json\" TEXT DEFAULT NULL, \"totp_last_step\" BIGINT NOT NULL DEFAULT 0, \"password_updated_at\" VARCHAR(64) DEFAULT NULL, \"sso_subject\" VARCHAR(191) DEFAULT NULL, \"created_at\" VARCHAR(64) DEFAULT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}auth_sessions\" (\"id_session\" VARCHAR(64) PRIMARY KEY, \"id_user\" VARCHAR(64) NOT NULL, \"refresh_token_hash\" VARCHAR(128) NOT NULL, \"prev_refresh_hash\" VARCHAR(128) DEFAULT NULL, \"user_agent\" VARCHAR(255) DEFAULT NULL, \"ip_address\" VARCHAR(64) DEFAULT NULL, \"expires_at\" VARCHAR(64) NOT NULL, \"revoked_at\" VARCHAR(64) DEFAULT NULL, \"last_used_at\" VARCHAR(64) NOT NULL, \"created_at\" VARCHAR(64) NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}auth_tokens\" (\"id_token\" VARCHAR(64) PRIMARY KEY, \"id_user\" VARCHAR(64) NOT NULL, \"purpose\" VARCHAR(32) NOT NULL, \"token_hash\" VARCHAR(128) NOT NULL UNIQUE, \"expires_at\" VARCHAR(64) NOT NULL, \"used_at\" VARCHAR(64) DEFAULT NULL, \"created_ip\" VARCHAR(64) DEFAULT NULL, \"created_at\" VARCHAR(64) NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}revoked_tokens\" (\"id_token\" VARCHAR(64) PRIMARY KEY, \"id_user\" VARCHAR(64) DEFAULT NULL, \"sid\" VARCHAR(64) DEFAULT NULL, \"jti\" VARCHAR(128) NOT NULL UNIQUE, \"expires_at\" VARCHAR(64) NOT NULL, \"revoked_at\" VARCHAR(64) NOT NULL, \"created_at\" VARCHAR(64) NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}api_keys\" (\"id_key\" VARCHAR(64) PRIMARY KEY, \"name\" VARCHAR(128) NOT NULL, \"key_prefix\" VARCHAR(32) NOT NULL, \"key_hash\" VARCHAR(128) NOT NULL UNIQUE, \"id_user\" VARCHAR(64) NOT NULL, \"role\" VARCHAR(32) NOT NULL, \"scopes_json\" TEXT NOT NULL, \"last_used_at\" VARCHAR(64) DEFAULT NULL, \"expires_at\" VARCHAR(64) DEFAULT NULL, \"revoked_at\" VARCHAR(64) DEFAULT NULL, \"created_at\" VARCHAR(64) NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}clients\" (\"id_client\" VARCHAR(64) PRIMARY KEY, \"civility\" VARCHAR(16) NOT NULL DEFAULT 'M.', \"firstname\" TEXT NOT NULL DEFAULT '', \"lastname\" TEXT NOT NULL DEFAULT '', \"company\" TEXT DEFAULT NULL, \"email\" TEXT NOT NULL DEFAULT '', \"phone\" TEXT NOT NULL DEFAULT '', \"address\" TEXT DEFAULT NULL, \"postal_code\" TEXT DEFAULT NULL, \"city\" TEXT DEFAULT NULL, \"siret\" TEXT DEFAULT NULL, \"loyalty_points\" INTEGER NOT NULL DEFAULT 0, \"internal_notes\" TEXT DEFAULT NULL, \"rgpd_consent_date\" VARCHAR(64) NOT NULL DEFAULT '', \"is_anonymized\" BOOLEAN NOT NULL DEFAULT FALSE, \"archived\" BOOLEAN NOT NULL DEFAULT FALSE, \"created_at\" VARCHAR(64) NOT NULL DEFAULT '', \"extra_json\" TEXT DEFAULT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}tickets\" (\"id_ticket\" VARCHAR(64) PRIMARY KEY, \"code\" VARCHAR(64) NOT NULL UNIQUE, \"id_client\" VARCHAR(64) NOT NULL, \"client_json\" TEXT DEFAULT NULL, \"status\" VARCHAR(32) NOT NULL, \"urgency\" VARCHAR(32) NOT NULL DEFAULT 'standard', \"assigned_technician_id\" VARCHAR(64) DEFAULT NULL, \"assigned_technician_name\" VARCHAR(128) DEFAULT NULL, \"device_json\" TEXT NOT NULL, \"reported_problem\" TEXT NOT NULL, \"symptoms_json\" TEXT NOT NULL, \"diagnostic_notes_json\" TEXT NOT NULL, \"allocated_parts_json\" TEXT NOT NULL, \"labor_items_json\" TEXT NOT NULL, \"intake_fee\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"qualirepar_bonus\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"deposit_paid\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"total_ht\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"total_tva\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"total_ttc\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"balance_due\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"devis_json\" TEXT DEFAULT NULL, \"tiime_invoice_json\" TEXT DEFAULT NULL, \"invoice_id\" VARCHAR(64) DEFAULT NULL, \"invoice_number\" VARCHAR(64) DEFAULT NULL, \"applied_credits_json\" TEXT DEFAULT NULL, \"history_json\" TEXT NOT NULL, \"origin_intervention_id\" VARCHAR(64) DEFAULT NULL, \"origin_intervention_number\" VARCHAR(64) DEFAULT NULL, \"tracking_token_hash\" VARCHAR(128) DEFAULT NULL, \"tracking_token_created_at\" VARCHAR(64) DEFAULT NULL, \"created_at\" VARCHAR(64) DEFAULT NULL, \"updated_at\" VARCHAR(64) DEFAULT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}inventory\" (\"id_item\" VARCHAR(64) PRIMARY KEY, \"sku\" VARCHAR(128) NOT NULL UNIQUE, \"barcode\" VARCHAR(64) DEFAULT NULL, \"name\" VARCHAR(191) NOT NULL, \"category\" VARCHAR(128) NOT NULL, \"sub_category\" VARCHAR(128) DEFAULT NULL, \"brand\" VARCHAR(128) DEFAULT NULL, \"model\" VARCHAR(128) DEFAULT NULL, \"stock_type\" VARCHAR(32) NOT NULL DEFAULT 'atelier', \"quantity\" INTEGER NOT NULL DEFAULT 0, \"min_threshold\" INTEGER NOT NULL DEFAULT 2, \"buy_price_ht\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"sell_price_ht\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"tva_rate\" NUMERIC(5,2) NOT NULL DEFAULT 20.00, \"sell_price_ttc\" NUMERIC(10,2) NOT NULL DEFAULT 0.00, \"shelf_location\" VARCHAR(128) DEFAULT NULL, \"supplier\" VARCHAR(128) DEFAULT NULL, \"compatibility_json\" TEXT DEFAULT NULL, \"warranty_months\" INTEGER DEFAULT NULL, \"warranty_terms\" TEXT DEFAULT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}catalog_services\" (\"id_service\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}invoices\" (\"id_invoice\" VARCHAR(64) PRIMARY KEY, \"invoice_number\" VARCHAR(64) NOT NULL, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}devis\" (\"id_devis\" VARCHAR(64) PRIMARY KEY, \"devis_number\" VARCHAR(64) NOT NULL, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}credit_notes\" (\"id_credit\" VARCHAR(64) PRIMARY KEY, \"credit_number\" VARCHAR(64) NOT NULL, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}vouchers\" (\"id_voucher\" VARCHAR(64) PRIMARY KEY, \"code\" VARCHAR(64) NOT NULL, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}agenda_events\" (\"id_event\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}interventions\" (\"id_intervention\" VARCHAR(64) PRIMARY KEY, \"intervention_number\" VARCHAR(64) NOT NULL, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}warranties\" (\"id_warranty\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}police_register\" (\"id_entry\" VARCHAR(64) PRIMARY KEY, \"entry_number\" INTEGER NOT NULL DEFAULT 0, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}pos_sales\" (\"id_sale\" VARCHAR(64) PRIMARY KEY, \"sale_number\" VARCHAR(64) NOT NULL, \"timestamp\" VARCHAR(64) NOT NULL, \"cashier_name\" VARCHAR(128) NOT NULL, \"items_json\" TEXT NOT NULL, \"total_ht\" NUMERIC(10,2) NOT NULL, \"total_tva\" NUMERIC(10,2) NOT NULL, \"total_ttc\" NUMERIC(10,2) NOT NULL, \"payment_method\" VARCHAR(32) NOT NULL, \"payload_json\" TEXT DEFAULT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}expenses\" (\"id_expense\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}stock_movements\" (\"id_movement\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}audit_trail_nf525\" (\"id_log\" VARCHAR(96) PRIMARY KEY, \"timestamp\" VARCHAR(64) NOT NULL, \"user_id\" VARCHAR(64) NOT NULL, \"user_name\" VARCHAR(128) NOT NULL, \"action\" VARCHAR(96) NOT NULL, \"entity_type\" VARCHAR(32) NOT NULL, \"entity_id\" VARCHAR(96) NOT NULL, \"details\" TEXT NOT NULL, \"integrity_hash\" VARCHAR(191) NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS \"{$p}modules\" (\"id_module\" VARCHAR(64) PRIMARY KEY, \"payload_json\" TEXT NOT NULL)",
+        ];
+        foreach ($stmts as $sql) $pdo->exec($sql);
+        $alters = [
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"rgpd_consent_date\" VARCHAR(64) NOT NULL DEFAULT ''",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"created_at\" VARCHAR(64) NOT NULL DEFAULT ''",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"company\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"postal_code\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"city\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"internal_notes\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"archived\" BOOLEAN NOT NULL DEFAULT FALSE",
+            "ALTER TABLE \"{$p}clients\" ADD COLUMN IF NOT EXISTS \"extra_json\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"client_json\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"assigned_technician_id\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"assigned_technician_name\" VARCHAR(128) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"qualirepar_bonus\" NUMERIC(10,2) NOT NULL DEFAULT 0.00",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"invoice_id\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"invoice_number\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"applied_credits_json\" TEXT DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"origin_intervention_id\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"origin_intervention_number\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"tracking_token_hash\" VARCHAR(128) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"tracking_token_created_at\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"created_at\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}tickets\" ADD COLUMN IF NOT EXISTS \"updated_at\" VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE \"{$p}pos_sales\" ADD COLUMN IF NOT EXISTS \"payload_json\" TEXT DEFAULT NULL",
+        ];
+        foreach ($alters as $sql) {
+            try { $pdo->exec($sql); } catch (Throwable $ignored) {}
+        }
+        return;
+    }
+
+    $stmts = [
+        "CREATE TABLE IF NOT EXISTS `{$p}configuration` (`name` VARCHAR(128) NOT NULL, `value` LONGTEXT DEFAULT NULL, `date_upd` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (`name`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}users` (`id_user` VARCHAR(64) NOT NULL, `first_name` VARCHAR(64) DEFAULT NULL, `last_name` VARCHAR(64) DEFAULT NULL, `name` VARCHAR(128) NOT NULL, `email` VARCHAR(128) NOT NULL, `password_hash` VARCHAR(255) DEFAULT NULL, `role` VARCHAR(32) NOT NULL DEFAULT 'technician', `title` VARCHAR(128) DEFAULT NULL, `phone` VARCHAR(64) DEFAULT NULL, `has_passkey` TINYINT(1) DEFAULT 0, `has_totp_2fa` TINYINT(1) DEFAULT 0, `failed_login_attempts` INT(11) NOT NULL DEFAULT 0, `locked_until` VARCHAR(64) DEFAULT NULL, `last_failed_login_at` VARCHAR(64) DEFAULT NULL, `totp_secret_enc` TEXT DEFAULT NULL, `totp_backup_codes_json` TEXT DEFAULT NULL, `totp_last_step` BIGINT NOT NULL DEFAULT 0, `password_updated_at` VARCHAR(64) DEFAULT NULL, `sso_subject` VARCHAR(191) DEFAULT NULL, `created_at` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (`id_user`), UNIQUE KEY `uniq_email` (`email`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}auth_sessions` (`id_session` VARCHAR(64) NOT NULL, `id_user` VARCHAR(64) NOT NULL, `refresh_token_hash` VARCHAR(128) NOT NULL, `prev_refresh_hash` VARCHAR(128) DEFAULT NULL, `user_agent` VARCHAR(255) DEFAULT NULL, `ip_address` VARCHAR(64) DEFAULT NULL, `expires_at` VARCHAR(64) NOT NULL, `revoked_at` VARCHAR(64) DEFAULT NULL, `last_used_at` VARCHAR(64) NOT NULL, `created_at` VARCHAR(64) NOT NULL, PRIMARY KEY (`id_session`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}auth_tokens` (`id_token` VARCHAR(64) NOT NULL, `id_user` VARCHAR(64) NOT NULL, `purpose` VARCHAR(32) NOT NULL, `token_hash` VARCHAR(128) NOT NULL, `expires_at` VARCHAR(64) NOT NULL, `used_at` VARCHAR(64) DEFAULT NULL, `created_ip` VARCHAR(64) DEFAULT NULL, `created_at` VARCHAR(64) NOT NULL, PRIMARY KEY (`id_token`), UNIQUE KEY `uniq_token_hash` (`token_hash`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}revoked_tokens` (`id_token` VARCHAR(64) NOT NULL, `id_user` VARCHAR(64) DEFAULT NULL, `sid` VARCHAR(64) DEFAULT NULL, `jti` VARCHAR(128) NOT NULL, `expires_at` VARCHAR(64) NOT NULL, `revoked_at` VARCHAR(64) NOT NULL, `created_at` VARCHAR(64) NOT NULL, PRIMARY KEY (`id_token`), UNIQUE KEY `uniq_jti` (`jti`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}api_keys` (`id_key` VARCHAR(64) NOT NULL, `name` VARCHAR(128) NOT NULL, `key_prefix` VARCHAR(32) NOT NULL, `key_hash` VARCHAR(128) NOT NULL, `id_user` VARCHAR(64) NOT NULL, `role` VARCHAR(32) NOT NULL, `scopes_json` TEXT NOT NULL, `last_used_at` VARCHAR(64) DEFAULT NULL, `expires_at` VARCHAR(64) DEFAULT NULL, `revoked_at` VARCHAR(64) DEFAULT NULL, `created_at` VARCHAR(64) NOT NULL, PRIMARY KEY (`id_key`), UNIQUE KEY `uniq_key_hash` (`key_hash`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}clients` (`id_client` VARCHAR(64) NOT NULL, `civility` VARCHAR(16) NOT NULL DEFAULT 'M.', `firstname` TEXT NOT NULL, `lastname` TEXT NOT NULL, `company` TEXT DEFAULT NULL, `email` TEXT NOT NULL, `phone` TEXT NOT NULL, `address` TEXT DEFAULT NULL, `postal_code` TEXT DEFAULT NULL, `city` TEXT DEFAULT NULL, `siret` TEXT DEFAULT NULL, `loyalty_points` INT(11) NOT NULL DEFAULT 0, `internal_notes` TEXT DEFAULT NULL, `rgpd_consent_date` VARCHAR(64) NOT NULL DEFAULT '', `is_anonymized` TINYINT(1) NOT NULL DEFAULT 0, `archived` TINYINT(1) NOT NULL DEFAULT 0, `created_at` VARCHAR(64) NOT NULL DEFAULT '', `extra_json` LONGTEXT DEFAULT NULL, PRIMARY KEY (`id_client`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}tickets` (`id_ticket` VARCHAR(64) NOT NULL, `code` VARCHAR(64) NOT NULL, `id_client` VARCHAR(64) NOT NULL, `client_json` LONGTEXT DEFAULT NULL, `status` VARCHAR(32) NOT NULL, `urgency` VARCHAR(32) NOT NULL DEFAULT 'standard', `assigned_technician_id` VARCHAR(64) DEFAULT NULL, `assigned_technician_name` VARCHAR(128) DEFAULT NULL, `device_json` LONGTEXT NOT NULL, `reported_problem` TEXT NOT NULL, `symptoms_json` LONGTEXT NOT NULL, `diagnostic_notes_json` LONGTEXT NOT NULL, `allocated_parts_json` LONGTEXT NOT NULL, `labor_items_json` LONGTEXT NOT NULL, `intake_fee` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `qualirepar_bonus` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `deposit_paid` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `total_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `total_tva` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `total_ttc` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `balance_due` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `devis_json` LONGTEXT DEFAULT NULL, `tiime_invoice_json` LONGTEXT DEFAULT NULL, `invoice_id` VARCHAR(64) DEFAULT NULL, `invoice_number` VARCHAR(64) DEFAULT NULL, `applied_credits_json` LONGTEXT DEFAULT NULL, `history_json` LONGTEXT NOT NULL, `origin_intervention_id` VARCHAR(64) DEFAULT NULL, `origin_intervention_number` VARCHAR(64) DEFAULT NULL, `tracking_token_hash` VARCHAR(128) DEFAULT NULL, `tracking_token_created_at` VARCHAR(64) DEFAULT NULL, `created_at` VARCHAR(64) DEFAULT NULL, `updated_at` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (`id_ticket`), UNIQUE KEY `uniq_code` (`code`), INDEX `idx_tickets_status_created` (`status`, `created_at`), INDEX `idx_tickets_assigned` (`assigned_technician_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}inventory` (`id_item` VARCHAR(64) NOT NULL, `sku` VARCHAR(128) NOT NULL, `barcode` VARCHAR(64) DEFAULT NULL, `name` VARCHAR(191) NOT NULL, `category` VARCHAR(128) NOT NULL, `sub_category` VARCHAR(128) DEFAULT NULL, `brand` VARCHAR(128) DEFAULT NULL, `model` VARCHAR(128) DEFAULT NULL, `stock_type` VARCHAR(32) NOT NULL DEFAULT 'atelier', `quantity` INT(11) NOT NULL DEFAULT 0, `min_threshold` INT(11) NOT NULL DEFAULT 2, `buy_price_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `sell_price_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `tva_rate` DECIMAL(5,2) NOT NULL DEFAULT 20.00, `sell_price_ttc` DECIMAL(10,2) NOT NULL DEFAULT 0.00, `shelf_location` VARCHAR(128) DEFAULT NULL, `supplier` VARCHAR(128) DEFAULT NULL, `compatibility_json` LONGTEXT DEFAULT NULL, `warranty_months` INT(11) DEFAULT NULL, `warranty_terms` TEXT DEFAULT NULL, PRIMARY KEY (`id_item`), UNIQUE KEY `uniq_sku` (`sku`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}catalog_services` (`id_service` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_service`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}invoices` (`id_invoice` VARCHAR(64) NOT NULL, `invoice_number` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_invoice`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}devis` (`id_devis` VARCHAR(64) NOT NULL, `devis_number` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_devis`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}credit_notes` (`id_credit` VARCHAR(64) NOT NULL, `credit_number` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_credit`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}vouchers` (`id_voucher` VARCHAR(64) NOT NULL, `code` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_voucher`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}agenda_events` (`id_event` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_event`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}interventions` (`id_intervention` VARCHAR(64) NOT NULL, `intervention_number` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_intervention`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}warranties` (`id_warranty` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_warranty`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}police_register` (`id_entry` VARCHAR(64) NOT NULL, `entry_number` INT(11) NOT NULL DEFAULT 0, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_entry`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}pos_sales` (`id_sale` VARCHAR(64) NOT NULL, `sale_number` VARCHAR(64) NOT NULL, `timestamp` VARCHAR(64) NOT NULL, `cashier_name` VARCHAR(128) NOT NULL, `items_json` LONGTEXT NOT NULL, `total_ht` DECIMAL(10,2) NOT NULL, `total_tva` DECIMAL(10,2) NOT NULL, `total_ttc` DECIMAL(10,2) NOT NULL, `payment_method` VARCHAR(32) NOT NULL, `payload_json` LONGTEXT DEFAULT NULL, PRIMARY KEY (`id_sale`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}expenses` (`id_expense` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_expense`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}stock_movements` (`id_movement` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_movement`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}audit_trail_nf525` (`id_log` VARCHAR(96) NOT NULL, `timestamp` VARCHAR(64) NOT NULL, `user_id` VARCHAR(64) NOT NULL, `user_name` VARCHAR(128) NOT NULL, `action` VARCHAR(96) NOT NULL, `entity_type` VARCHAR(32) NOT NULL, `entity_id` VARCHAR(96) NOT NULL, `details` TEXT NOT NULL, `integrity_hash` VARCHAR(191) NOT NULL, PRIMARY KEY (`id_log`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS `{$p}modules` (`id_module` VARCHAR(64) NOT NULL, `payload_json` LONGTEXT NOT NULL, PRIMARY KEY (`id_module`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
+    foreach ($stmts as $sql) $pdo->exec($sql);
+    $alters = [
+        "ALTER TABLE `{$p}clients` ADD COLUMN `company` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `postal_code` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `city` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `internal_notes` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `archived` TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `created_at` VARCHAR(64) NOT NULL DEFAULT ''",
+        "ALTER TABLE `{$p}clients` ADD COLUMN `extra_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `id_client` VARCHAR(64) NOT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `civility` VARCHAR(16) NOT NULL DEFAULT 'M.'",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `firstname` TEXT NOT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `lastname` TEXT NOT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `email` TEXT NOT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `phone` TEXT NOT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `siret` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `rgpd_consent_date` VARCHAR(64) NOT NULL DEFAULT ''",
+        "ALTER TABLE `{$p}clients` MODIFY COLUMN `created_at` VARCHAR(64) NOT NULL DEFAULT ''",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `client_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `assigned_technician_id` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `assigned_technician_name` VARCHAR(128) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `qualirepar_bonus` DECIMAL(10,2) NOT NULL DEFAULT 0.00",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `invoice_id` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `invoice_number` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `applied_credits_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `origin_intervention_id` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `origin_intervention_number` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `tracking_token_hash` VARCHAR(128) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `tracking_token_created_at` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `created_at` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` ADD COLUMN `updated_at` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `id_ticket` VARCHAR(64) NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `code` VARCHAR(64) NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `id_client` VARCHAR(64) NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `urgency` VARCHAR(32) NOT NULL DEFAULT 'standard'",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `device_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `symptoms_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `diagnostic_notes_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `allocated_parts_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `labor_items_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `devis_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `tiime_invoice_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `history_json` LONGTEXT NOT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `created_at` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}tickets` MODIFY COLUMN `updated_at` VARCHAR(64) DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `sub_category` VARCHAR(128) DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `brand` VARCHAR(128) DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `model` VARCHAR(128) DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `compatibility_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `warranty_months` INT(11) DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` ADD COLUMN `warranty_terms` TEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}inventory` MODIFY COLUMN `stock_type` VARCHAR(32) NOT NULL DEFAULT 'atelier'",
+        "ALTER TABLE `{$p}pos_sales` ADD COLUMN `payload_json` LONGTEXT DEFAULT NULL",
+        "ALTER TABLE `{$p}pos_sales` MODIFY COLUMN `timestamp` VARCHAR(64) NOT NULL",
+        "ALTER TABLE `{$p}pos_sales` MODIFY COLUMN `items_json` LONGTEXT NOT NULL",
+    ];
+    foreach ($alters as $sql) {
+        try { $pdo->exec($sql); } catch (Throwable $ignored) {}
+    }
 }
 
 function savapp_sanitize_rel_path(string $raw): string {

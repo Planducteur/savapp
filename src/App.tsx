@@ -431,10 +431,18 @@ export default function App() {
       });
     };
     const handlePasskeyRegistered = () => reloadData();
+    const handleSyncError = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      setAuthNotice(
+        detail?.message ||
+          "Erreur d'enregistrement dans la base de données. Vos dernières modifications risquent de ne pas être sauvegardées."
+      );
+    };
 
     window.addEventListener('savapp-db-synced', handleSyncState);
     window.addEventListener('savapp-auth-expired', handleAuthExpired);
     window.addEventListener('savapp:auth-expired', handleAuthExpired);
+    window.addEventListener('savapp-sync-error', handleSyncError);
     window.addEventListener('passkeyRegistered', handlePasskeyRegistered);
 
     api
@@ -480,14 +488,17 @@ export default function App() {
       window.removeEventListener('savapp-db-synced', handleSyncState);
       window.removeEventListener('savapp-auth-expired', handleAuthExpired);
       window.removeEventListener('savapp:auth-expired', handleAuthExpired);
+      window.removeEventListener('savapp-sync-error', handleSyncError);
       window.removeEventListener('passkeyRegistered', handlePasskeyRegistered);
     };
   }, []);
 
   const handleLogout = useCallback(() => {
-    api.logout();
-    setIsAuthenticated(false);
-  }, []);
+    void api.logout().finally(() => {
+      setIsAuthenticated(false);
+      reloadData();
+    });
+  }, [reloadData]);
 
   // 0. Public QR Code Online Tracking (?track=CODE) - no login or installation required
   if (trackingCode !== null) {
@@ -623,6 +634,18 @@ export default function App() {
 
         {/* Main Viewport Container */}
         <main className="flex-1 min-w-0 w-full max-w-[1640px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overflow-x-hidden">
+        {authNotice && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+            <span>{authNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAuthNotice(null)}
+              className="rounded px-2 py-0.5 text-rose-700 hover:bg-rose-100"
+            >
+              Fermer
+            </button>
+          </div>
+        )}
         <Suspense fallback={<PageLoadingSkeleton />}>
         <motion.div
           key={currentTab}

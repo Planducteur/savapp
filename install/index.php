@@ -44,6 +44,7 @@ $checks = [
     'php' => version_compare(PHP_VERSION, '8.0.0', '>='),
     'zip' => class_exists('ZipArchive'),
     'pdo_mysql' => extension_loaded('pdo_mysql'),
+    'pdo_pgsql' => extension_loaded('pdo_pgsql'),
     'json' => extension_loaded('json'),
     'unpack_writable' => is_dir($rootDir . '/var/unpack') ? is_writable($rootDir . '/var/unpack') : is_writable($rootDir),
     'modules_writable' => is_dir($modulesDir) ? is_writable($modulesDir) : is_writable($rootDir),
@@ -90,7 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = "L'import d'archives .zip depuis l'installeur PHP est désactivé par sécurité. Déployez vos fichiers via SFTP/CI-CD avant de lancer la configuration SQL.";
     } elseif ($action === 'install_db') {
         $dbHost = trim((string)($_POST['db_host'] ?? '127.0.0.1'));
-        $dbPort = (int)($_POST['db_port'] ?? 3306);
+        $dbEngine = savapp_normalize_db_engine((string)($_POST['db_engine'] ?? 'mysql'), $dbHost, (int)($_POST['db_port'] ?? 0));
+        $dbPort = (int)($_POST['db_port'] ?? ($dbEngine === 'postgresql' ? 5432 : 3306));
         $dbName = trim((string)($_POST['db_name'] ?? ''));
         $dbUser = trim((string)($_POST['db_user'] ?? ''));
         $dbPass = (string)($_POST['db_pass'] ?? '');
@@ -116,34 +118,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException($pwdErr);
             }
 
-            $dsn = "mysql:host={$dbHost};port={$dbPort};dbname={$dbName};charset=utf8mb4";
-            $pdo = new PDO($dsn, $dbUser, $dbPass, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_EMULATE_PREPARES => false,
+            $pdo = savapp_get_pdo([
+                'engine' => $dbEngine,
+                'host' => $dbHost,
+                'port' => $dbPort,
+                'database' => $dbName,
+                'username' => $dbUser,
+                'password' => $dbPass,
+                'prefix' => $dbPrefix,
             ]);
 
-            $schemaPath = $installDir . '/sql/schema.sql';
-            if (!file_exists($schemaPath)) {
-                throw new RuntimeException("Fichier /install/sql/schema.sql introuvable.");
-            }
-            $sqlRaw = str_replace('{{PREFIX}}', $dbPrefix, (string)file_get_contents($schemaPath));
-            foreach (explode(";\n", $sqlRaw) as $stmt) {
-                $trimmed = trim($stmt);
-                if ($trimmed !== '' && !str_starts_with($trimmed, '--')) {
-                    $pdo->exec($trimmed);
-                }
-            }
+            savapp_ensure_schema_pdo($pdo, $dbEngine, $dbPrefix);
 
-            // Enregistrer la configuration boutique
-            $cfgStmt = $pdo->prepare("INSERT INTO `{$dbPrefix}configuration` (`name`, `value`, `date_upd`) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `date_upd` = NOW()");
-            $cfgStmt->execute(['SAV_SHOP_NAME', $shopName]);
-            $cfgStmt->execute(['SAV_SHOP_INFO_JSON', json_encode(['name' => $shopName, 'defaultTvaRate' => 20, 'intakeFeeDefault' => 20])]);
+            $nowSql = $dbEngine === 'postgresql' ? date('c') : date('Y-m-d H:i:s');
+            $nowIso = date('c');
+            $cfgSql = savapp_upsert_sql($dbEngine, $dbPrefix . 'configuration', ['name', 'value', 'date_upd'], 'name', ['value', 'date_upd']);
+            $cfgStmt = $pdo->prepare($cfgSql);
+            $cfgStmt->execute(['SAV_SHOP_NAME', $shopName, $nowSql]);
+            $cfgStmt->execute(['SAV_SHOP_INFO_JSON', json_encode(['name' => $shopName, 'defaultTvaRate' => 20, 'intakeFeeDefault' => 20], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}', $nowSql]);
 
-            // Créer le compte administrateur
             $adminId = 'usr_admin_' . time();
             $passHash = savapp_hash_password_argon2id($adminPass);
-            $usrStmt = $pdo->prepare("INSERT INTO `{$dbPrefix}users` (`id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at`) VALUES (?, ?, ?, ?, 'admin', 'Directeur & Administrateur', 0, 0, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `password_hash` = VALUES(`password_hash`)");
-            $usrStmt->execute([$adminId, $adminName, $adminEmail, $passHash, date('c')]);
+            $usrSql = savapp_upsert_sql(
+                $dbEngine,
+                $dbPrefix . 'users',
+                ['id_user', 'name', 'email', 'password_hash', 'role', 'title', 'has_passkey', 'has_totp_2fa', 'created_at'],
+                'id_user',
+                ['name', 'password_hash']
+            );
+            $usrStmt = $pdo->prepare($usrSql);
+            $usrStmt->execute([
+                $adminId,
+                $adminName,
+                $adminEmail,
+                $passHash,
+                'admin',
+                'Directeur & Administrateur',
+                savapp_bool_param($dbEngine, false),
+                savapp_bool_param($dbEngine, false),
+                $nowIso,
+            ]);
 
             // Générer /config/settings.inc.php
             if (!is_dir($rootDir . '/config')) {
@@ -152,6 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $appSecret = bin2hex(random_bytes(32));
             $settingsContent = "<?php\n"
                 . "// Fichier généré par l'installeur sav.app le " . date('c') . "\n"
+                . "define('_DB_ENGINE_', " . var_export($dbEngine, true) . ");\n"
                 . "define('_DB_SERVER_', " . var_export($dbHost, true) . ");\n"
                 . "define('_DB_PORT_', " . var_export($dbPort, true) . ");\n"
                 . "define('_DB_NAME_', " . var_export($dbName, true) . ");\n"
@@ -164,7 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             chmod($configFile, 0600);
             file_put_contents($lockFile, date('c'));
 
-            $success = "Installation PHP terminée ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et /install verrouillé.";
+            $success = "Installation PHP terminée ({$dbEngine}) ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et /install verrouillé.";
         } catch (Throwable $e) {
             savapp_log($rootDir, 'app', 'ERROR', 'PHP_INSTALL_ERROR', $e->getMessage());
             $error = savapp_public_error($e, "Erreur lors de l'installation. Vérifiez les paramètres SQL et consultez les journaux.");
@@ -184,7 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .card { background: #020617; border: 1px solid #1e293b; border-radius: 16px; padding: 24px; }
     h1, h2 { margin-top: 0; }
     label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; margin-top: 10px; }
-    input { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 13px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 13px; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .btn { margin-top: 16px; background: #2563eb; color: #fff; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; cursor: pointer; font-size: 13px; }
     .ok { color: #34d399; }
@@ -205,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <ul style="font-size:13px;line-height:1.8;">
         <li>PHP >= 8.0 (actuel <?= esc(PHP_VERSION) ?>) : <strong class="<?= $checks['php'] ? 'ok' : 'ko' ?>"><?= $checks['php'] ? 'OK' : 'MANQUANT' ?></strong></li>
         <li>Extension ZipArchive : <strong class="<?= $checks['zip'] ? 'ok' : 'ko' ?>"><?= $checks['zip'] ? 'OK' : 'MANQUANT' ?></strong></li>
-        <li>Extension PDO MySQL : <strong class="<?= $checks['pdo_mysql'] ? 'ok' : 'ko' ?>"><?= $checks['pdo_mysql'] ? 'OK' : 'MANQUANT' ?></strong></li>
+        <li>Extension PDO MySQL / MariaDB : <strong class="<?= $checks['pdo_mysql'] ? 'ok' : 'ko' ?>"><?= $checks['pdo_mysql'] ? 'OK' : 'ABSENT' ?></strong> · PDO PostgreSQL : <strong class="<?= $checks['pdo_pgsql'] ? 'ok' : 'ko' ?>"><?= $checks['pdo_pgsql'] ? 'OK' : 'ABSENT' ?></strong></li>
         <li>Écriture <code>/var/unpack/</code> &amp; <code>/modules/</code> &amp; <code>/config/</code> : <strong class="<?= ($checks['unpack_writable'] && $checks['modules_writable'] && $checks['config_writable']) ? 'ok' : 'ko' ?>"><?= ($checks['unpack_writable'] && $checks['modules_writable'] && $checks['config_writable']) ? 'OK' : 'DROITS REQUIS' ?></strong></li>
       </ul>
     </div>
@@ -216,15 +231,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
 
     <div class="card">
-      <h2>2. Base de données MySQL / MariaDB &amp; Compte Administrateur</h2>
+      <h2>2. Base de données (MySQL 8 / MariaDB / PostgreSQL) &amp; Compte Administrateur</h2>
       <form method="post">
         <input type="hidden" name="action" value="install_db" />
         <input type="hidden" name="csrf_token" value="<?= esc($installCsrfToken) ?>" />
         <div class="grid2">
-          <div><label>Hôte MySQL</label><input name="db_host" value="127.0.0.1" required /></div>
-          <div><label>Port</label><input name="db_port" type="number" value="3306" required /></div>
-          <div><label>Nom de la base</label><input name="db_name" placeholder="savapp_prod" required /></div>
+          <div><label>Moteur SQL</label><select name="db_engine"><option value="mysql">MySQL 8 / MariaDB</option><option value="postgresql">PostgreSQL / Supabase</option></select></div>
           <div><label>Préfixe des tables</label><input name="db_prefix" value="sav_" required /></div>
+          <div><label>Hôte SQL</label><input name="db_host" value="127.0.0.1" required /></div>
+          <div><label>Port (3306 MySQL / 5432 PostgreSQL)</label><input name="db_port" type="number" value="3306" required /></div>
+          <div><label>Nom de la base</label><input name="db_name" placeholder="savapp_prod" required /></div>
           <div><label>Utilisateur SQL</label><input name="db_user" required /></div>
           <div><label>Mot de passe SQL</label><input name="db_pass" type="password" /></div>
         </div>

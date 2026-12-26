@@ -216,6 +216,7 @@ class Store {
   private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private syncInFlight: Promise<{ success: boolean; message?: string }> | null = null;
   private syncQueued = false;
+  private hasDirtySync = false;
   private companyLookupCache = new Map<string, { ts: number; results: CompanyLookupResult[] }>();
   private memoryCatalogs = new Map<string, any>();
   private activeCustomerTicketId: string | null = null;
@@ -542,16 +543,55 @@ class Store {
 
   private save<T>(key: string, value: T) {
     this.saveRaw(key, value);
-    if (!this.isHydratingFromDb && !this.isLocalSessionKey(key) && this.dbConfig?.isConnected) {
+    if (!this.isHydratingFromDb && !this.isLocalSessionKey(key) && this.dbConfig?.isConnected && this.authenticated) {
+      this.hasDirtySync = true;
       this.scheduleSyncToDatabase(150);
     }
   }
 
   hasPendingSync(): boolean {
-    return false;
+    return Boolean(this.syncTimer || this.syncInFlight || this.hasDirtySync);
+  }
+
+  private clearPendingSyncTimer() {
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+  }
+
+  async flushPendingSync(): Promise<{ success: boolean; message?: string }> {
+    this.clearPendingSyncTimer();
+    if (!this.dbConfig?.isConnected || !this.authenticated) {
+      return { success: false, message: 'Non connecté.' };
+    }
+    if (this.syncInFlight) {
+      await this.syncInFlight;
+    }
+    if (this.hasDirtySync || this.syncQueued) {
+      this.syncQueued = false;
+      return this.syncToDatabase();
+    }
+    return { success: true };
+  }
+
+  private notifySyncError(message?: string) {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('savapp-sync-error', {
+        detail: {
+          message:
+            message ||
+            "Impossible d'enregistrer les modifications dans la base de données.",
+        },
+      })
+    );
   }
 
   private handleAuthExpired(message?: string) {
+    this.clearPendingSyncTimer();
+    this.syncQueued = false;
+    this.hasDirtySync = false;
     this.authenticated = false;
     this.authToken = null;
     this.currentUser = { ...EMPTY_GUEST_USER };
@@ -571,10 +611,36 @@ class Store {
   private scheduleSyncToDatabase(delayMs = 250) {
     if (this.syncTimer) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
       this.syncToDatabase().catch((err) => {
         console.warn('[sav.app] Auto-sync DB failed:', err);
       });
     }, delayMs);
+  }
+
+  private async upsertTicketRemote(ticket: SAVTicket): Promise<void> {
+    if (!this.dbConfig?.isConnected || !this.authenticated) return;
+    try {
+      const resp = await httpClient.request('/api/v1/tickets', {
+        method: 'POST',
+        keepalive: true,
+        body: JSON.stringify({ ticket }),
+      });
+      if (resp.status === 401) {
+        const json = await resp.json().catch(() => ({}));
+        this.handleAuthExpired(json?.message);
+        return;
+      }
+      if (!resp.ok) {
+        const json = await resp.json().catch(() => ({}));
+        console.warn('[sav.app] Direct ticket upsert rejected:', resp.status, json?.message);
+        this.notifySyncError(json?.message || `Échec sauvegarde ticket (${resp.status}).`);
+        this.scheduleSyncToDatabase(300);
+      }
+    } catch (err) {
+      console.warn('[sav.app] Direct ticket upsert failed, fallback sync queued:', err);
+      this.scheduleSyncToDatabase(300);
+    }
   }
 
   private async upsertClientRemote(client: Client): Promise<void> {
@@ -1158,16 +1224,23 @@ class Store {
     if (!client) throw new Error('Client introuvable');
 
     const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const todaysCount = this.tickets.filter((t) => t.code.startsWith(`SAV-${todayStr}`)).length;
-    const seq = String(todaysCount + 1).padStart(3, '0');
-    const code = `SAV-${todayStr}-${seq}`;
+    const codePrefix = `SAV-${todayStr}-`;
+    const maxSeq = this.tickets.reduce((max, t) => {
+      if (t.code && t.code.startsWith(codePrefix)) {
+        const n = parseInt(t.code.slice(codePrefix.length), 10);
+        if (!Number.isNaN(n) && n > max) return n;
+      }
+      return max;
+    }, 0);
+    const seq = String(maxSeq + 1).padStart(3, '0');
+    const code = `${codePrefix}${seq}`;
     const intakeFee = payload.intakeFee !== undefined ? payload.intakeFee : 20.0;
     const deposit = payload.depositPaid !== undefined ? payload.depositPaid : 0.0;
     const feeHT = intakeFee / 1.2; // 20€ TTC = 16.67 HT + 3.33 TVA
     const feeTVA = intakeFee - feeHT;
 
     const ticket: SAVTicket = {
-      id: `tkt_${Date.now()}`,
+      id: `tkt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       code,
       clientId: client.id,
       client,
@@ -1214,6 +1287,7 @@ class Store {
     this.save(STORAGE_KEYS.TICKETS, this.tickets);
     this.logAudit('CREATION_TICKET_SAV', 'ticket', ticket.id, `Ticket ${ticket.code} généré pour ${client.firstName} ${client.lastName}`);
     this.dispatchHook('actionTicketCreated', { ticketCode: ticket.code, clientId: client.id });
+    void this.upsertTicketRemote(ticket);
     return ticket;
   }
 
@@ -1289,7 +1363,9 @@ class Store {
     if (isClosing) {
       this.dispatchHook('actionTicketClosed', { ticketCode: existing.code });
     }
-    return this.tickets.find((t) => t.id === ticketId)!;
+    const updatedTicket = this.tickets.find((t) => t.id === ticketId)!;
+    void this.upsertTicketRemote(updatedTicket);
+    return updatedTicket;
   }
 
   allocatePartToTicket(ticketId: string, partId: string, quantity = 1) {
@@ -5726,14 +5802,27 @@ ${taxSummaryXml}
     };
   }
 
-  logout() {
-    if (this.currentUser?.id) {
+  async logout(): Promise<void> {
+    if (this.currentUser?.id && this.authenticated) {
       this.logAudit('DECONNEXION_UTILISATEUR', 'rgpd', this.currentUser.id, `Déconnexion de session pour ${this.currentUser.name}`);
+      try {
+        await this.flushPendingSync();
+      } catch {
+        // best-effort flush before revoking server session
+      }
     }
-    httpClient.request('/api/v1/auth/logout', { method: 'POST', skipCsrf: true }).catch(() => {});
+    this.clearPendingSyncTimer();
+    this.syncQueued = false;
+    this.hasDirtySync = false;
+    try {
+      await httpClient.request('/api/v1/auth/logout', { method: 'POST', skipCsrf: true, keepalive: true });
+    } catch {
+      // ignore network errors during logout
+    }
     this.authenticated = false;
     this.authToken = null;
     this.currentUser = { ...EMPTY_GUEST_USER };
+    this.clearInMemoryBusinessState();
     this.wipeAllBrowserStorage();
     httpClient.clearSessionTokens();
   }
@@ -6518,13 +6607,19 @@ ${taxSummaryXml}
         });
         const json = await resp.json().catch(() => ({}));
         if (!resp.ok || !json.success) {
+          this.hasDirtySync = true;
           if (resp.status === 401) {
             this.handleAuthExpired(json?.message);
+          } else {
+            this.notifySyncError(json?.message || 'Erreur de synchronisation avec la base de données.');
           }
           this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: json.message };
           return { success: false, message: json.message || 'Erreur de synchronisation.' };
         }
 
+        if (!this.syncQueued) {
+          this.hasDirtySync = false;
+        }
         this.dbConfig = {
           ...this.dbConfig,
           syncStatus: 'synced',
@@ -6533,6 +6628,8 @@ ${taxSummaryXml}
         };
         return { success: true };
       } catch (err: any) {
+        this.hasDirtySync = true;
+        this.notifySyncError(err?.message || 'Erreur réseau lors de la synchronisation.');
         this.dbConfig = { ...this.dbConfig, syncStatus: 'error', syncError: err?.message };
         return { success: false, message: err?.message || 'Erreur réseau lors de la synchronisation.' };
       }

@@ -2,6 +2,7 @@
 -- sav.app Enterprise - Schéma SQL d'Installation (MySQL 8.0+ / MariaDB 10.5+)
 -- Architecture type PrestaShop · Conformité NF525 / BOFIP / RGPD
 -- Le marqueur {{PREFIX}} est remplacé automatiquement par le préfixe choisi (ex: sav_)
+-- Aligné sur server/classes/DatabaseManager.ts (ensureAllTables)
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}configuration` (
@@ -18,34 +19,97 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}users` (
   `name` VARCHAR(128) NOT NULL,
   `email` VARCHAR(128) NOT NULL,
   `password_hash` VARCHAR(255) DEFAULT NULL,
-  `role` ENUM('admin','technician','receptionist') NOT NULL,
+  `role` VARCHAR(32) NOT NULL DEFAULT 'technician',
   `title` VARCHAR(128) DEFAULT NULL,
   `phone` VARCHAR(64) DEFAULT NULL,
   `has_passkey` TINYINT(1) DEFAULT 0,
   `has_totp_2fa` TINYINT(1) DEFAULT 0,
+  `failed_login_attempts` INT(11) NOT NULL DEFAULT 0,
+  `locked_until` VARCHAR(64) DEFAULT NULL,
+  `last_failed_login_at` VARCHAR(64) DEFAULT NULL,
+  `totp_secret_enc` TEXT DEFAULT NULL,
+  `totp_backup_codes_json` TEXT DEFAULT NULL,
+  `totp_last_step` BIGINT NOT NULL DEFAULT 0,
+  `password_updated_at` VARCHAR(64) DEFAULT NULL,
+  `sso_subject` VARCHAR(191) DEFAULT NULL,
   `created_at` VARCHAR(64) DEFAULT NULL,
   PRIMARY KEY (`id_user`),
   UNIQUE KEY `uniq_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}auth_sessions` (
+  `id_session` VARCHAR(64) NOT NULL,
+  `id_user` VARCHAR(64) NOT NULL,
+  `refresh_token_hash` VARCHAR(128) NOT NULL,
+  `prev_refresh_hash` VARCHAR(128) DEFAULT NULL,
+  `user_agent` VARCHAR(255) DEFAULT NULL,
+  `ip_address` VARCHAR(64) DEFAULT NULL,
+  `expires_at` VARCHAR(64) NOT NULL,
+  `revoked_at` VARCHAR(64) DEFAULT NULL,
+  `last_used_at` VARCHAR(64) NOT NULL,
+  `created_at` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id_session`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}auth_tokens` (
+  `id_token` VARCHAR(64) NOT NULL,
+  `id_user` VARCHAR(64) NOT NULL,
+  `purpose` VARCHAR(32) NOT NULL,
+  `token_hash` VARCHAR(128) NOT NULL,
+  `expires_at` VARCHAR(64) NOT NULL,
+  `used_at` VARCHAR(64) DEFAULT NULL,
+  `created_ip` VARCHAR(64) DEFAULT NULL,
+  `created_at` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id_token`),
+  UNIQUE KEY `uniq_token_hash` (`token_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}revoked_tokens` (
+  `id_token` VARCHAR(64) NOT NULL,
+  `id_user` VARCHAR(64) DEFAULT NULL,
+  `sid` VARCHAR(64) DEFAULT NULL,
+  `jti` VARCHAR(128) NOT NULL,
+  `expires_at` VARCHAR(64) NOT NULL,
+  `revoked_at` VARCHAR(64) NOT NULL,
+  `created_at` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id_token`),
+  UNIQUE KEY `uniq_jti` (`jti`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}api_keys` (
+  `id_key` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(128) NOT NULL,
+  `key_prefix` VARCHAR(32) NOT NULL,
+  `key_hash` VARCHAR(128) NOT NULL,
+  `id_user` VARCHAR(64) NOT NULL,
+  `role` VARCHAR(32) NOT NULL,
+  `scopes_json` TEXT NOT NULL,
+  `last_used_at` VARCHAR(64) DEFAULT NULL,
+  `expires_at` VARCHAR(64) DEFAULT NULL,
+  `revoked_at` VARCHAR(64) DEFAULT NULL,
+  `created_at` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id_key`),
+  UNIQUE KEY `uniq_key_hash` (`key_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}clients` (
   `id_client` VARCHAR(64) NOT NULL,
   `civility` VARCHAR(16) NOT NULL DEFAULT 'M.',
-  `firstname` VARCHAR(128) NOT NULL,
-  `lastname` VARCHAR(128) NOT NULL,
-  `company` VARCHAR(191) DEFAULT NULL,
-  `email` VARCHAR(191) NOT NULL DEFAULT '',
-  `phone` VARCHAR(64) NOT NULL DEFAULT '',
+  `firstname` TEXT NOT NULL,
+  `lastname` TEXT NOT NULL,
+  `company` TEXT DEFAULT NULL,
+  `email` TEXT NOT NULL,
+  `phone` TEXT NOT NULL,
   `address` TEXT DEFAULT NULL,
-  `postal_code` VARCHAR(32) DEFAULT NULL,
-  `city` VARCHAR(128) DEFAULT NULL,
-  `siret` VARCHAR(64) DEFAULT NULL,
+  `postal_code` TEXT DEFAULT NULL,
+  `city` TEXT DEFAULT NULL,
+  `siret` TEXT DEFAULT NULL,
   `loyalty_points` INT(11) NOT NULL DEFAULT 0,
   `internal_notes` TEXT DEFAULT NULL,
-  `rgpd_consent_date` VARCHAR(64) NOT NULL,
+  `rgpd_consent_date` VARCHAR(64) NOT NULL DEFAULT '',
   `is_anonymized` TINYINT(1) NOT NULL DEFAULT 0,
   `archived` TINYINT(1) NOT NULL DEFAULT 0,
-  `created_at` VARCHAR(64) NOT NULL,
+  `created_at` VARCHAR(64) NOT NULL DEFAULT '',
   `extra_json` LONGTEXT DEFAULT NULL,
   PRIMARY KEY (`id_client`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -56,7 +120,7 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}tickets` (
   `id_client` VARCHAR(64) NOT NULL,
   `client_json` LONGTEXT DEFAULT NULL,
   `status` VARCHAR(32) NOT NULL,
-  `urgency` VARCHAR(32) NOT NULL,
+  `urgency` VARCHAR(32) NOT NULL DEFAULT 'standard',
   `assigned_technician_id` VARCHAR(64) DEFAULT NULL,
   `assigned_technician_name` VARCHAR(128) DEFAULT NULL,
   `device_json` LONGTEXT NOT NULL,
@@ -80,10 +144,14 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}tickets` (
   `history_json` LONGTEXT NOT NULL,
   `origin_intervention_id` VARCHAR(64) DEFAULT NULL,
   `origin_intervention_number` VARCHAR(64) DEFAULT NULL,
+  `tracking_token_hash` VARCHAR(128) DEFAULT NULL,
+  `tracking_token_created_at` VARCHAR(64) DEFAULT NULL,
   `created_at` VARCHAR(64) DEFAULT NULL,
   `updated_at` VARCHAR(64) DEFAULT NULL,
   PRIMARY KEY (`id_ticket`),
-  UNIQUE KEY `uniq_code` (`code`)
+  UNIQUE KEY `uniq_code` (`code`),
+  INDEX `idx_tickets_status_created` (`status`, `created_at`),
+  INDEX `idx_tickets_assigned` (`assigned_technician_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}inventory` (
@@ -95,7 +163,7 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}inventory` (
   `sub_category` VARCHAR(128) DEFAULT NULL,
   `brand` VARCHAR(128) DEFAULT NULL,
   `model` VARCHAR(128) DEFAULT NULL,
-  `stock_type` ENUM('atelier','boutique') NOT NULL,
+  `stock_type` VARCHAR(32) NOT NULL DEFAULT 'atelier',
   `quantity` INT(11) NOT NULL DEFAULT 0,
   `min_threshold` INT(11) NOT NULL DEFAULT 2,
   `buy_price_ht` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -181,7 +249,20 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}pos_sales` (
   `total_tva` DECIMAL(10,2) NOT NULL,
   `total_ttc` DECIMAL(10,2) NOT NULL,
   `payment_method` VARCHAR(32) NOT NULL,
+  `payload_json` LONGTEXT DEFAULT NULL,
   PRIMARY KEY (`id_sale`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}expenses` (
+  `id_expense` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_expense`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `{{PREFIX}}stock_movements` (
+  `id_movement` VARCHAR(64) NOT NULL,
+  `payload_json` LONGTEXT NOT NULL,
+  PRIMARY KEY (`id_movement`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}audit_trail_nf525` (

@@ -33,6 +33,7 @@ $installDir = $rootDir . '/install';
 $configFile = $rootDir . '/config/settings.inc.php';
 
 $cfg = savapp_load_db_config($rootDir);
+$DB_ENGINE = $cfg['engine'];
 $DB_HOST = $cfg['host'];
 $DB_PORT = $cfg['port'];
 $DB_NAME = $cfg['database'];
@@ -74,7 +75,8 @@ function savapp_php_require_mutation_auth(string $rootDir, array $cfg, bool $adm
     }
     try {
         $pdo = savapp_get_pdo($cfg);
-        $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$cfg['prefix']}users`")->fetch()['cnt'] ?? 0);
+        $uTbl = savapp_qid($cfg['engine'], $cfg['prefix'] . 'users');
+        $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
         if ($cnt === 0) {
             if (file_exists($rootDir . '/install/install.lock')) {
                 http_response_code(401);
@@ -128,6 +130,61 @@ function savapp_php_require_csrf(string $rootDir, ?array $session = null): void 
     }
 }
 
+function savapp_safe_json(mixed $value, string $fallback = 'null'): string {
+    $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    return is_string($encoded) ? $encoded : $fallback;
+}
+
+function savapp_upsert_ticket_pdo(PDO $pdo, string $engine, string $DB_PREFIX, array $t): void {
+    if (empty($t['id']) || empty($t['code'])) return;
+    $cols = [
+        'id_ticket', 'code', 'id_client', 'client_json', 'status', 'urgency',
+        'assigned_technician_id', 'assigned_technician_name', 'device_json',
+        'reported_problem', 'symptoms_json', 'diagnostic_notes_json',
+        'allocated_parts_json', 'labor_items_json', 'intake_fee', 'qualirepar_bonus',
+        'deposit_paid', 'total_ht', 'total_tva', 'total_ttc', 'balance_due',
+        'devis_json', 'tiime_invoice_json', 'invoice_id', 'invoice_number',
+        'applied_credits_json', 'history_json', 'origin_intervention_id',
+        'origin_intervention_number', 'created_at', 'updated_at',
+    ];
+    $updateCols = array_values(array_filter($cols, static fn(string $c): bool => $c !== 'id_ticket' && $c !== 'created_at'));
+    $sql = savapp_upsert_sql($engine, $DB_PREFIX . 'tickets', $cols, 'id_ticket', $updateCols);
+    $tStmt = $pdo->prepare($sql);
+    $tStmt->execute([
+        substr((string)$t['id'], 0, 64),
+        substr((string)$t['code'], 0, 64),
+        substr((string)($t['clientId'] ?? ''), 0, 64),
+        savapp_safe_json($t['client'] ?? null, 'null'),
+        substr((string)($t['status'] ?? 'received'), 0, 32),
+        substr((string)($t['urgency'] ?? 'standard'), 0, 32),
+        !empty($t['assignedTechnicianId']) ? substr((string)$t['assignedTechnicianId'], 0, 64) : null,
+        !empty($t['assignedTechnicianName']) ? substr((string)$t['assignedTechnicianName'], 0, 128) : null,
+        savapp_safe_json($t['device'] ?? [], '{}'),
+        (string)($t['reportedProblem'] ?? ''),
+        savapp_safe_json($t['symptoms'] ?? [], '[]'),
+        savapp_safe_json($t['diagnosticNotes'] ?? [], '[]'),
+        savapp_safe_json($t['allocatedParts'] ?? [], '[]'),
+        savapp_safe_json($t['laborItems'] ?? [], '[]'),
+        (float)($t['intakeFee'] ?? 0),
+        (float)($t['qualireparBonus'] ?? 0),
+        (float)($t['depositPaid'] ?? 0),
+        (float)($t['totalHT'] ?? 0),
+        (float)($t['totalTVA'] ?? 0),
+        (float)($t['totalTTC'] ?? 0),
+        (float)($t['balanceDue'] ?? 0),
+        isset($t['devis']) ? savapp_safe_json($t['devis'], 'null') : null,
+        isset($t['tiimeInvoice']) ? savapp_safe_json($t['tiimeInvoice'], 'null') : null,
+        !empty($t['invoiceId']) ? substr((string)$t['invoiceId'], 0, 64) : null,
+        !empty($t['invoiceNumber']) ? substr((string)$t['invoiceNumber'], 0, 64) : null,
+        savapp_safe_json($t['appliedAdjustments'] ?? $t['appliedCredits'] ?? [], '[]'),
+        savapp_safe_json($t['history'] ?? [], '[]'),
+        !empty($t['originInterventionId']) ? substr((string)$t['originInterventionId'], 0, 64) : null,
+        !empty($t['originInterventionNumber']) ? substr((string)$t['originInterventionNumber'], 0, 64) : null,
+        (string)($t['createdAt'] ?? date('c')),
+        (string)($t['updatedAt'] ?? date('c')),
+    ]);
+}
+
 $action = (string)($_GET['action'] ?? 'health');
 $route = trim((string)($_GET['route'] ?? ''), '/');
 $rawBody = (string)file_get_contents('php://input');
@@ -151,7 +208,8 @@ try {
                     try {
                         $pdo = savapp_get_pdo($cfg);
                         $dbConnected = true;
-                        $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
+                        $uTbl = savapp_qid($DB_ENGINE, $DB_PREFIX . 'users');
+                        $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
                         $hasUsers = $cnt > 0;
                         $authRequired = $hasUsers;
                     } catch (Throwable $ignored) {
@@ -204,7 +262,8 @@ try {
                 }
                 try {
                     $lPdo = savapp_get_pdo($cfg);
-                    $stmt = $lPdo->prepare("SELECT `id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users` WHERE LOWER(`email`) = ? LIMIT 1");
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $stmt = $lPdo->prepare("SELECT {$q('id_user')}, {$q('name')}, {$q('email')}, {$q('password_hash')}, {$q('role')}, {$q('title')}, {$q('has_passkey')}, {$q('has_totp_2fa')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'users')} WHERE LOWER({$q('email')}) = ? LIMIT 1");
                     $stmt->execute([$loginEmail]);
                     $uRow = $stmt->fetch();
                     if (!$uRow || empty($uRow['password_hash']) || !password_verify($loginPass, (string)$uRow['password_hash'])) {
@@ -267,9 +326,22 @@ try {
                 }
                 exit;
 
+            case 'auth/logout':
+                $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                setcookie('savapp_access', '', [
+                    'expires' => time() - 3600,
+                    'path' => '/',
+                    'httponly' => true,
+                    'secure' => $isHttps,
+                    'samesite' => 'Lax',
+                ]);
+                echo json_encode(['success' => true, 'message' => 'Session fermée.']);
+                exit;
+
             case 'database/test-connection':
                 $tHost = trim((string)($body['host'] ?? '127.0.0.1'));
-                $tPort = (int)($body['port'] ?? 3306);
+                $tEngine = savapp_normalize_db_engine((string)($body['engine'] ?? ''), $tHost, (int)($body['port'] ?? 0));
+                $tPort = (int)($body['port'] ?? ($tEngine === 'postgresql' ? 5432 : 3306));
                 $tDb = trim((string)($body['database'] ?? ''));
                 $tUser = trim((string)($body['username'] ?? ''));
                 $tPass = (string)($body['password'] ?? '');
@@ -287,20 +359,29 @@ try {
                 try {
                     savapp_validate_db_host($tHost, $tPort);
                     $t0 = microtime(true);
-                    $tPdo = new PDO("mysql:host={$tHost};port={$tPort};dbname={$tDb};charset=utf8mb4", $tUser, $tPass, [
-                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                        PDO::ATTR_TIMEOUT => 5,
+                    $tPdo = savapp_get_pdo([
+                        'engine' => $tEngine,
+                        'host' => $tHost,
+                        'port' => $tPort,
+                        'database' => $tDb,
+                        'username' => $tUser,
+                        'password' => $tPass,
+                        'prefix' => $tPrefix,
+                        'ssl' => $body['ssl'] ?? null,
+                        'sslRejectUnauthorized' => $body['sslRejectUnauthorized'] ?? true,
                     ]);
                     $latencyMs = (int)round((microtime(true) - $t0) * 1000);
-                    $ver = (string)($tPdo->query('SELECT VERSION() as v')->fetch()['v'] ?? 'MySQL');
-                    $tables = $tPdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+                    $ver = (string)($tPdo->query('SELECT VERSION() as v')->fetch()['v'] ?? ($tEngine === 'postgresql' ? 'PostgreSQL' : 'MySQL'));
+                    $tables = savapp_list_tables_pdo($tPdo, $tEngine, $tDb);
                     $hasUsers = false;
                     if (in_array($tPrefix . 'users', $tables, true)) {
-                        $uCnt = (int)($tPdo->query("SELECT COUNT(*) as cnt FROM `{$tPrefix}users`")->fetch()['cnt'] ?? 0);
+                        $uTbl = savapp_qid($tEngine, $tPrefix . 'users');
+                        $uCnt = (int)($tPdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
                         $hasUsers = $uCnt > 0;
                     }
                     echo json_encode([
                         'success' => true,
+                        'engine' => $tEngine,
                         'latencyMs' => $latencyMs,
                         'message' => 'Connexion SQL réussie.',
                         'version' => $ver,
@@ -323,7 +404,8 @@ try {
                     }
                 }
                 $cHost = trim((string)($body['host'] ?? '127.0.0.1'));
-                $cPort = (int)($body['port'] ?? 3306);
+                $cEngine = savapp_normalize_db_engine((string)($body['engine'] ?? ''), $cHost, (int)($body['port'] ?? 0));
+                $cPort = (int)($body['port'] ?? ($cEngine === 'postgresql' ? 5432 : 3306));
                 $cDb = trim((string)($body['database'] ?? ''));
                 $cUser = trim((string)($body['username'] ?? ''));
                 $cPass = (string)($body['password'] ?? '');
@@ -337,30 +419,26 @@ try {
                 try {
                     savapp_validate_db_host($cHost, $cPort);
                     $t0 = microtime(true);
-                    $cPdo = new PDO("mysql:host={$cHost};port={$cPort};dbname={$cDb};charset=utf8mb4", $cUser, $cPass, [
-                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                        PDO::ATTR_EMULATE_PREPARES => false,
+                    $cPdo = savapp_get_pdo([
+                        'engine' => $cEngine,
+                        'host' => $cHost,
+                        'port' => $cPort,
+                        'database' => $cDb,
+                        'username' => $cUser,
+                        'password' => $cPass,
+                        'prefix' => $cPrefix,
+                        'ssl' => $body['ssl'] ?? null,
+                        'sslRejectUnauthorized' => $body['sslRejectUnauthorized'] ?? true,
                     ]);
                     $latencyMs = (int)round((microtime(true) - $t0) * 1000);
-                    $tables = $cPdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
-                    if ($initIfMissing && !in_array($cPrefix . 'users', $tables, true)) {
-                        $schemaPath = $installDir . '/sql/schema.sql';
-                        if (!file_exists($schemaPath)) {
-                            throw new RuntimeException('Fichier /install/sql/schema.sql introuvable.');
-                        }
-                        $sqlRaw = str_replace(["\r\n", "\r", '{{PREFIX}}'], ["\n", "\n", $cPrefix], (string)file_get_contents($schemaPath));
-                        $sqlClean = (string)preg_replace('/^--.*$/m', '', $sqlRaw);
-                        foreach (preg_split('/;\s*(?:\n|$)/', $sqlClean) ?: [] as $stmt) {
-                            $trimmed = trim($stmt);
-                            if ($trimmed !== '') {
-                                $cPdo->exec($trimmed);
-                            }
-                        }
+                    if ($initIfMissing) {
+                        savapp_ensure_schema_pdo($cPdo, $cEngine, $cPrefix);
                     }
                     $hasUsers = false;
-                    $tablesAfter = $cPdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+                    $tablesAfter = savapp_list_tables_pdo($cPdo, $cEngine, $cDb);
                     if (in_array($cPrefix . 'users', $tablesAfter, true)) {
-                        $uCnt = (int)($cPdo->query("SELECT COUNT(*) as cnt FROM `{$cPrefix}users`")->fetch()['cnt'] ?? 0);
+                        $uTbl = savapp_qid($cEngine, $cPrefix . 'users');
+                        $uCnt = (int)($cPdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
                         $hasUsers = $uCnt > 0;
                     }
                     if (!is_dir($rootDir . '/config')) {
@@ -369,6 +447,7 @@ try {
                     $appSecret = defined('_savapp_SECRET_') ? _savapp_SECRET_ : bin2hex(random_bytes(32));
                     $settingsContent = "<?php\n"
                         . "// Fichier généré par l'installeur sav.app le " . date('c') . "\n"
+                        . "define('_DB_ENGINE_', " . var_export($cEngine, true) . ");\n"
                         . "define('_DB_SERVER_', " . var_export($cHost, true) . ");\n"
                         . "define('_DB_PORT_', " . var_export($cPort, true) . ");\n"
                         . "define('_DB_NAME_', " . var_export($cDb, true) . ");\n"
@@ -379,10 +458,10 @@ try {
                         . "define('_savapp_INSTALLED_', true);\n";
                     file_put_contents($configFile, $settingsContent);
                     @chmod($configFile, 0600);
-                    $ver = (string)($cPdo->query('SELECT VERSION() as v')->fetch()['v'] ?? 'MySQL');
+                    $ver = (string)($cPdo->query('SELECT VERSION() as v')->fetch()['v'] ?? ($cEngine === 'postgresql' ? 'PostgreSQL' : 'MySQL'));
                     echo json_encode([
                         'success' => true,
-                        'engine' => 'mysql',
+                        'engine' => $cEngine,
                         'host' => $cHost,
                         'port' => $cPort,
                         'database' => $cDb,
@@ -417,7 +496,8 @@ try {
                 }
                 try {
                     $bPdo = savapp_get_pdo($cfg);
-                    $existingUsers = (int)($bPdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
+                    $uTbl = savapp_qid($DB_ENGINE, $DB_PREFIX . 'users');
+                    $existingUsers = (int)($bPdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
                     if ($existingUsers > 0 && file_exists($installDir . '/install.lock')) {
                         http_response_code(403);
                         echo json_encode(['success' => false, 'message' => 'Un compte administrateur existe déjà.']);
@@ -438,13 +518,31 @@ try {
                     $adminId = 'usr_admin_' . time();
                     $passHash = savapp_hash_password_argon2id($password);
                     $nowIso = date('c');
-                    $usrStmt = $bPdo->prepare("INSERT INTO `{$DB_PREFIX}users` (`id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at`) VALUES (?, ?, ?, ?, 'admin', 'Directeur & Administrateur', 0, 0, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `password_hash` = VALUES(`password_hash`)");
-                    $usrStmt->execute([$adminId, $fullName, $email, $passHash, $nowIso]);
+                    $usrSql = savapp_upsert_sql(
+                        $DB_ENGINE,
+                        $DB_PREFIX . 'users',
+                        ['id_user', 'name', 'email', 'password_hash', 'role', 'title', 'has_passkey', 'has_totp_2fa', 'created_at'],
+                        'id_user',
+                        ['name', 'password_hash']
+                    );
+                    $usrStmt = $bPdo->prepare($usrSql);
+                    $usrStmt->execute([
+                        $adminId,
+                        $fullName,
+                        $email,
+                        $passHash,
+                        'admin',
+                        'Directeur & Administrateur',
+                        savapp_bool_param($DB_ENGINE, false),
+                        savapp_bool_param($DB_ENGINE, false),
+                        $nowIso,
+                    ]);
                     $shopInfoPayload = is_array($body['shopInfo'] ?? null) ? $body['shopInfo'] : [];
                     $shopName = trim((string)($shopInfoPayload['name'] ?? 'Mon Atelier SAV'));
-                    $cfgStmt = $bPdo->prepare("INSERT INTO `{$DB_PREFIX}configuration` (`name`, `value`, `date_upd`) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `date_upd` = NOW()");
-                    $cfgStmt->execute(['SAV_SHOP_NAME', $shopName]);
-                    $cfgStmt->execute(['SAV_SHOP_INFO_JSON', json_encode($shopInfoPayload)]);
+                    $cfgSql = savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'configuration', ['name', 'value', 'date_upd'], 'name', ['value', 'date_upd']);
+                    $cfgStmt = $bPdo->prepare($cfgSql);
+                    $cfgStmt->execute(['SAV_SHOP_NAME', $shopName, $nowIso]);
+                    $cfgStmt->execute(['SAV_SHOP_INFO_JSON', savapp_safe_json($shopInfoPayload, '{}'), $nowIso]);
                     file_put_contents($installDir . '/install.lock', $nowIso);
                     $adminUser = [
                         'id' => $adminId,
@@ -484,12 +582,13 @@ try {
                 }
                 try {
                     $pdo = savapp_get_pdo($cfg);
-                    $uCount = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}users`")->fetch()['cnt'] ?? 0);
-                    $ver = (string)($pdo->query('SELECT VERSION() as v')->fetch()['v'] ?? 'MySQL');
+                    $uTbl = savapp_qid($DB_ENGINE, $DB_PREFIX . 'users');
+                    $uCount = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
+                    $ver = (string)($pdo->query('SELECT VERSION() as v')->fetch()['v'] ?? ($DB_ENGINE === 'postgresql' ? 'PostgreSQL' : 'MySQL'));
                     echo json_encode([
                         'connected' => true,
                         'configured' => true,
-                        'engine' => 'mariadb',
+                        'engine' => $DB_ENGINE,
                         'host' => $DB_HOST,
                         'port' => $DB_PORT,
                         'database' => $DB_NAME,
@@ -507,210 +606,201 @@ try {
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
                 savapp_php_require_csrf($rootDir, $actor);
                 $pdo = savapp_get_pdo($cfg);
-                $pdo->beginTransaction();
+                $runSyncTx = static function () use ($pdo, $DB_ENGINE, $DB_PREFIX, $body, $actor, $rootDir): void {
+                    $pdo->beginTransaction();
+                    try {
+                        if (is_array($body['clients'] ?? null)) {
+                            $cCols = [
+                                'id_client', 'civility', 'firstname', 'lastname', 'company', 'email',
+                                'phone', 'address', 'postal_code', 'city', 'siret', 'loyalty_points',
+                                'rgpd_consent_date', 'is_anonymized', 'archived', 'created_at',
+                            ];
+                            $cUpd = array_values(array_filter($cCols, static fn(string $c): bool => $c !== 'id_client' && $c !== 'created_at'));
+                            $cStmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'clients', $cCols, 'id_client', $cUpd));
+                            foreach ($body['clients'] as $c) {
+                                if (!is_array($c) || empty($c['id'])) continue;
+                                $createdAt = (string)($c['createdAt'] ?? date('c'));
+                                $rgpdDate = (string)($c['rgpdConsentDate'] ?? $createdAt);
+                                $cStmt->execute([
+                                    substr((string)$c['id'], 0, 64),
+                                    substr((string)($c['civility'] ?? 'M.'), 0, 16),
+                                    savapp_encrypt_db_field($rootDir, (string)($c['firstName'] ?? '')),
+                                    savapp_encrypt_db_field($rootDir, (string)($c['lastName'] ?? '')),
+                                    !empty($c['company']) ? savapp_encrypt_db_field($rootDir, (string)$c['company']) : null,
+                                    savapp_encrypt_db_field($rootDir, (string)($c['email'] ?? '')),
+                                    savapp_encrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
+                                    savapp_encrypt_db_field($rootDir, (string)($c['address'] ?? '')),
+                                    !empty($c['postalCode']) ? savapp_encrypt_db_field($rootDir, (string)$c['postalCode']) : null,
+                                    !empty($c['city']) ? savapp_encrypt_db_field($rootDir, (string)$c['city']) : null,
+                                    !empty($c['siret']) ? savapp_encrypt_db_field($rootDir, (string)$c['siret']) : null,
+                                    (int)($c['loyaltyPoints'] ?? 0),
+                                    substr($rgpdDate, 0, 64),
+                                    savapp_bool_param($DB_ENGINE, !empty($c['anonymized'])),
+                                    savapp_bool_param($DB_ENGINE, !empty($c['archived'])),
+                                    substr($createdAt, 0, 64),
+                                ]);
+                            }
+                        }
+
+                        if (is_array($body['tickets'] ?? null)) {
+                            foreach ($body['tickets'] as $t) {
+                                if (!is_array($t) || empty($t['id']) || empty($t['code'])) continue;
+                                if (($actor['role'] ?? '') === 'technician') {
+                                    $assignedId = (string)($t['assignedTechnicianId'] ?? '');
+                                    if ($assignedId !== '' && $assignedId !== (string)($actor['sub'] ?? '')) continue;
+                                }
+                                savapp_upsert_ticket_pdo($pdo, $DB_ENGINE, $DB_PREFIX, $t);
+                            }
+                        }
+
+                        if (is_array($body['inventory'] ?? null)) {
+                            $iCols = [
+                                'id_item', 'sku', 'barcode', 'name', 'category', 'sub_category', 'brand', 'model',
+                                'stock_type', 'quantity', 'min_threshold', 'buy_price_ht', 'sell_price_ht',
+                                'tva_rate', 'sell_price_ttc', 'shelf_location', 'supplier', 'compatibility_json',
+                                'warranty_months', 'warranty_terms',
+                            ];
+                            $iUpd = array_values(array_filter($iCols, static fn(string $c): bool => $c !== 'id_item'));
+                            $iStmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'inventory', $iCols, 'id_item', $iUpd));
+                            foreach ($body['inventory'] as $item) {
+                                if (!is_array($item) || empty($item['id']) || empty($item['sku'])) continue;
+                                $iStmt->execute([
+                                    substr((string)$item['id'], 0, 64),
+                                    substr((string)$item['sku'], 0, 128),
+                                    isset($item['barcode']) ? substr((string)$item['barcode'], 0, 64) : null,
+                                    substr((string)($item['name'] ?? ''), 0, 191),
+                                    substr((string)($item['category'] ?? ''), 0, 128),
+                                    isset($item['subCategory']) ? substr((string)$item['subCategory'], 0, 128) : null,
+                                    isset($item['brand']) ? substr((string)$item['brand'], 0, 128) : null,
+                                    isset($item['model']) ? substr((string)$item['model'], 0, 128) : null,
+                                    ($item['stockType'] ?? 'atelier') === 'boutique' ? 'boutique' : 'atelier',
+                                    (int)($item['quantity'] ?? 0),
+                                    (int)($item['minThreshold'] ?? 2),
+                                    (float)($item['buyPriceHT'] ?? 0),
+                                    (float)($item['sellPriceHT'] ?? 0),
+                                    (float)($item['tvaRate'] ?? 20),
+                                    (float)($item['sellPriceTTC'] ?? 0),
+                                    $item['locationShelf'] ?? $item['shelfLocation'] ?? null,
+                                    $item['supplier'] ?? null,
+                                    isset($item['compatibility']) ? savapp_safe_json($item['compatibility'], '[]') : null,
+                                    isset($item['warrantyMonths']) ? (int)$item['warrantyMonths'] : null,
+                                    $item['warrantyTerms'] ?? null,
+                                ]);
+                            }
+                        }
+
+                        $syncPayload = static function (string $table, string $pk, mixed $items, ?string $extraCol = null, ?callable $extraFn = null) use ($pdo, $DB_ENGINE, $DB_PREFIX): void {
+                            if (!is_array($items)) return;
+                            $cols = $extraCol !== null ? [$pk, $extraCol, 'payload_json'] : [$pk, 'payload_json'];
+                            $upd = $extraCol !== null ? [$extraCol, 'payload_json'] : ['payload_json'];
+                            $stmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . $table, $cols, $pk, $upd));
+                            foreach ($items as $it) {
+                                if (!is_array($it) || empty($it['id'])) continue;
+                                $params = $extraCol !== null
+                                    ? [substr((string)$it['id'], 0, 64), $extraFn ? $extraFn($it) : $it['id'], savapp_safe_json($it, '{}')]
+                                    : [substr((string)$it['id'], 0, 64), savapp_safe_json($it, '{}')];
+                                $stmt->execute($params);
+                            }
+                        };
+
+                        $syncPayload('invoices', 'id_invoice', $body['invoices'] ?? null, 'invoice_number', static fn($x) => substr((string)($x['invoiceNumber'] ?? $x['number'] ?? $x['id']), 0, 64));
+                        $syncPayload('devis', 'id_devis', $body['devisList'] ?? null, 'devis_number', static fn($x) => substr((string)($x['devisNumber'] ?? $x['number'] ?? $x['id']), 0, 64));
+                        $syncPayload('credit_notes', 'id_credit', $body['creditNotes'] ?? null, 'credit_number', static fn($x) => substr((string)($x['creditNumber'] ?? $x['number'] ?? $x['id']), 0, 64));
+                        $syncPayload('vouchers', 'id_voucher', $body['vouchers'] ?? null, 'code', static fn($x) => substr((string)($x['code'] ?? $x['id']), 0, 64));
+                        $syncPayload('agenda_events', 'id_event', $body['agendaEvents'] ?? null);
+                        $syncPayload('interventions', 'id_intervention', $body['interventions'] ?? null, 'intervention_number', static fn($x) => substr((string)($x['interventionNumber'] ?? $x['number'] ?? $x['id']), 0, 64));
+                        $syncPayload('warranties', 'id_warranty', $body['warranties'] ?? null);
+                        $syncPayload('police_register', 'id_entry', $body['policeRegister'] ?? null, 'entry_number', static fn($x) => (int)($x['entryNumber'] ?? 0));
+                        $syncPayload('catalog_services', 'id_service', $body['catalogServices'] ?? null);
+                        $syncPayload('stock_movements', 'id_movement', $body['stockMovements'] ?? null);
+                        if (($actor['role'] ?? '') === 'admin' || ($actor['role'] ?? '') === 'receptionist') {
+                            $syncPayload('expenses', 'id_expense', $body['expenses'] ?? null);
+                        }
+                        if (($actor['role'] ?? '') === 'admin') {
+                            $syncPayload('modules', 'id_module', $body['modules'] ?? null);
+                        }
+
+                        if (is_array($body['posSalesHistory'] ?? null)) {
+                            $sCols = ['id_sale', 'sale_number', 'timestamp', 'cashier_name', 'items_json', 'total_ht', 'total_tva', 'total_ttc', 'payment_method', 'payload_json'];
+                            $sUpd = array_values(array_filter($sCols, static fn(string $c): bool => $c !== 'id_sale'));
+                            $sStmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'pos_sales', $sCols, 'id_sale', $sUpd));
+                            foreach ($body['posSalesHistory'] as $s) {
+                                if (!is_array($s) || empty($s['id'])) continue;
+                                $sStmt->execute([
+                                    substr((string)$s['id'], 0, 64),
+                                    substr((string)($s['saleNumber'] ?? $s['id']), 0, 64),
+                                    substr((string)($s['timestamp'] ?? date('c')), 0, 64),
+                                    substr((string)($s['cashierName'] ?? ''), 0, 128),
+                                    savapp_safe_json($s['items'] ?? [], '[]'),
+                                    (float)($s['totalHT'] ?? 0),
+                                    (float)($s['totalTVA'] ?? 0),
+                                    (float)($s['totalTTC'] ?? 0),
+                                    substr((string)($s['paymentMethod'] ?? 'card'), 0, 32),
+                                    savapp_safe_json($s, '{}'),
+                                ]);
+                            }
+                        }
+
+                        if (is_array($body['auditLogs'] ?? null)) {
+                            $aTbl = savapp_qid($DB_ENGINE, $DB_PREFIX . 'audit_trail_nf525');
+                            $aCols = implode(', ', array_map(static fn($c) => savapp_qid($DB_ENGINE, $c), ['id_log', 'timestamp', 'user_id', 'user_name', 'action', 'entity_type', 'entity_id', 'details', 'integrity_hash']));
+                            $aSql = $DB_ENGINE === 'postgresql'
+                                ? "INSERT INTO {$aTbl} ({$aCols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (" . savapp_qid($DB_ENGINE, 'id_log') . ") DO NOTHING"
+                                : "INSERT IGNORE INTO {$aTbl} ({$aCols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                            $aStmt = $pdo->prepare($aSql);
+                            foreach ($body['auditLogs'] as $a) {
+                                if (!is_array($a) || empty($a['id'])) continue;
+                                $aStmt->execute([
+                                    substr((string)$a['id'], 0, 96),
+                                    substr((string)($a['timestamp'] ?? date('c')), 0, 64),
+                                    substr((string)($a['userId'] ?? ''), 0, 64),
+                                    substr((string)($a['userName'] ?? ''), 0, 128),
+                                    substr((string)($a['action'] ?? ''), 0, 96),
+                                    substr((string)($a['entityType'] ?? 'rgpd'), 0, 32),
+                                    substr((string)($a['entityId'] ?? ''), 0, 96),
+                                    (string)($a['details'] ?? ''),
+                                    substr((string)($a['integrityHash'] ?? ''), 0, 191),
+                                ]);
+                            }
+                        }
+
+                        $cfgNow = $DB_ENGINE === 'postgresql' ? date('c') : date('Y-m-d H:i:s');
+                        $cfgStmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'configuration', ['name', 'value', 'date_upd'], 'name', ['value', 'date_upd']));
+                        if (is_array($body['shopInfo'] ?? null)) {
+                            $cfgStmt->execute(['SAV_SHOP_INFO_JSON', savapp_safe_json($body['shopInfo'], '{}'), $cfgNow]);
+                        }
+                        if (is_array($body['tiimeConfig'] ?? null)) {
+                            $cfgStmt->execute(['SAV_TIIME_CONFIG_JSON', savapp_safe_json($body['tiimeConfig'], '{}'), $cfgNow]);
+                        }
+                        if (is_array($body['catalogs'] ?? null)) {
+                            $cfgStmt->execute(['SAV_CATALOGS_JSON', savapp_safe_json($body['catalogs'], '{}'), $cfgNow]);
+                        }
+
+                        $pdo->commit();
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        throw $e;
+                    }
+                };
+
                 try {
-                    if (is_array($body['clients'] ?? null)) {
-                        $cStmt = $pdo->prepare("
-                            INSERT INTO `{$DB_PREFIX}clients`
-                            (`id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at`)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE
-                            `civility` = VALUES(`civility`), `firstname` = VALUES(`firstname`), `lastname` = VALUES(`lastname`),
-                            `company` = VALUES(`company`), `email` = VALUES(`email`), `phone` = VALUES(`phone`),
-                            `address` = VALUES(`address`), `postal_code` = VALUES(`postal_code`), `city` = VALUES(`city`),
-                            `siret` = VALUES(`siret`), `loyalty_points` = VALUES(`loyalty_points`),
-                            `is_anonymized` = VALUES(`is_anonymized`), `archived` = VALUES(`archived`)
-                        ");
-                        foreach ($body['clients'] as $c) {
-                            if (!is_array($c) || empty($c['id'])) continue;
-                            $cStmt->execute([
-                                (string)$c['id'],
-                                (string)($c['civility'] ?? 'M.'),
-                                savapp_encrypt_db_field($rootDir, (string)($c['firstName'] ?? '')),
-                                savapp_encrypt_db_field($rootDir, (string)($c['lastName'] ?? '')),
-                                !empty($c['company']) ? savapp_encrypt_db_field($rootDir, (string)$c['company']) : null,
-                                savapp_encrypt_db_field($rootDir, (string)($c['email'] ?? '')),
-                                savapp_encrypt_db_field($rootDir, (string)($c['phone'] ?? '')),
-                                savapp_encrypt_db_field($rootDir, (string)($c['address'] ?? '')),
-                                !empty($c['postalCode']) ? savapp_encrypt_db_field($rootDir, (string)$c['postalCode']) : null,
-                                !empty($c['city']) ? savapp_encrypt_db_field($rootDir, (string)$c['city']) : null,
-                                !empty($c['siret']) ? savapp_encrypt_db_field($rootDir, (string)$c['siret']) : null,
-                                (int)($c['loyaltyPoints'] ?? 0),
-                                !empty($c['anonymized']) ? 1 : 0,
-                                !empty($c['archived']) ? 1 : 0,
-                                (string)($c['createdAt'] ?? date('c')),
-                            ]);
-                        }
-                    }
-
-                    if (is_array($body['tickets'] ?? null)) {
-                        $tStmt = $pdo->prepare("
-                            INSERT INTO `{$DB_PREFIX}tickets`
-                            (`id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `symptoms_json`, `diagnostic_notes_json`, `allocated_parts_json`, `labor_items_json`, `intake_fee`, `qualirepar_bonus`, `deposit_paid`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `devis_json`, `tiime_invoice_json`, `invoice_id`, `invoice_number`, `applied_credits_json`, `history_json`, `origin_intervention_id`, `origin_intervention_number`, `created_at`, `updated_at`)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE
-                            `status` = VALUES(`status`), `urgency` = VALUES(`urgency`),
-                            `assigned_technician_id` = VALUES(`assigned_technician_id`), `assigned_technician_name` = VALUES(`assigned_technician_name`),
-                            `client_json` = VALUES(`client_json`), `device_json` = VALUES(`device_json`), `reported_problem` = VALUES(`reported_problem`),
-                            `symptoms_json` = VALUES(`symptoms_json`), `diagnostic_notes_json` = VALUES(`diagnostic_notes_json`),
-                            `allocated_parts_json` = VALUES(`allocated_parts_json`), `labor_items_json` = VALUES(`labor_items_json`),
-                            `intake_fee` = VALUES(`intake_fee`), `qualirepar_bonus` = VALUES(`qualirepar_bonus`), `deposit_paid` = VALUES(`deposit_paid`),
-                            `total_ht` = VALUES(`total_ht`), `total_tva` = VALUES(`total_tva`), `total_ttc` = VALUES(`total_ttc`), `balance_due` = VALUES(`balance_due`),
-                            `devis_json` = VALUES(`devis_json`), `tiime_invoice_json` = VALUES(`tiime_invoice_json`),
-                            `invoice_id` = VALUES(`invoice_id`), `invoice_number` = VALUES(`invoice_number`),
-                            `applied_credits_json` = VALUES(`applied_credits_json`), `history_json` = VALUES(`history_json`),
-                            `updated_at` = VALUES(`updated_at`)
-                        ");
-                        foreach ($body['tickets'] as $t) {
-                            if (!is_array($t) || empty($t['id']) || empty($t['code'])) continue;
-                            $tStmt->execute([
-                                (string)$t['id'],
-                                (string)$t['code'],
-                                (string)($t['clientId'] ?? ''),
-                                json_encode($t['client'] ?? null),
-                                (string)($t['status'] ?? 'RECUEILLI'),
-                                (string)($t['urgency'] ?? 'normale'),
-                                $t['assignedTechnicianId'] ?? null,
-                                $t['assignedTechnicianName'] ?? null,
-                                json_encode($t['device'] ?? []),
-                                (string)($t['reportedProblem'] ?? ''),
-                                json_encode($t['symptoms'] ?? []),
-                                json_encode($t['diagnosticNotes'] ?? []),
-                                json_encode($t['allocatedParts'] ?? []),
-                                json_encode($t['laborItems'] ?? []),
-                                (float)($t['intakeFee'] ?? 0),
-                                (float)($t['qualireparBonus'] ?? 0),
-                                (float)($t['depositPaid'] ?? 0),
-                                (float)($t['totalHT'] ?? 0),
-                                (float)($t['totalTVA'] ?? 0),
-                                (float)($t['totalTTC'] ?? 0),
-                                (float)($t['balanceDue'] ?? 0),
-                                isset($t['devis']) ? json_encode($t['devis']) : null,
-                                isset($t['tiimeInvoice']) ? json_encode($t['tiimeInvoice']) : null,
-                                $t['invoiceId'] ?? null,
-                                $t['invoiceNumber'] ?? null,
-                                isset($t['appliedCredits']) ? json_encode($t['appliedCredits']) : null,
-                                json_encode($t['history'] ?? []),
-                                $t['originInterventionId'] ?? null,
-                                $t['originInterventionNumber'] ?? null,
-                                (string)($t['createdAt'] ?? date('c')),
-                                (string)($t['updatedAt'] ?? date('c')),
-                            ]);
-                        }
-                    }
-
-                    if (is_array($body['inventory'] ?? null)) {
-                        $iStmt = $pdo->prepare("
-                            INSERT INTO `{$DB_PREFIX}inventory`
-                            (`id_item`, `sku`, `barcode`, `name`, `category`, `sub_category`, `brand`, `model`, `stock_type`, `quantity`, `min_threshold`, `buy_price_ht`, `sell_price_ht`, `tva_rate`, `sell_price_ttc`, `shelf_location`, `supplier`, `compatibility_json`, `warranty_months`, `warranty_terms`)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE
-                            `sku` = VALUES(`sku`), `barcode` = VALUES(`barcode`), `name` = VALUES(`name`),
-                            `category` = VALUES(`category`), `sub_category` = VALUES(`sub_category`), `brand` = VALUES(`brand`), `model` = VALUES(`model`),
-                            `stock_type` = VALUES(`stock_type`), `quantity` = VALUES(`quantity`), `min_threshold` = VALUES(`min_threshold`),
-                            `buy_price_ht` = VALUES(`buy_price_ht`), `sell_price_ht` = VALUES(`sell_price_ht`), `tva_rate` = VALUES(`tva_rate`),
-                            `sell_price_ttc` = VALUES(`sell_price_ttc`), `shelf_location` = VALUES(`shelf_location`), `supplier` = VALUES(`supplier`),
-                            `compatibility_json` = VALUES(`compatibility_json`), `warranty_months` = VALUES(`warranty_months`), `warranty_terms` = VALUES(`warranty_terms`)
-                        ");
-                        foreach ($body['inventory'] as $item) {
-                            if (!is_array($item) || empty($item['id']) || empty($item['sku'])) continue;
-                            $iStmt->execute([
-                                (string)$item['id'],
-                                (string)$item['sku'],
-                                $item['barcode'] ?? null,
-                                (string)($item['name'] ?? ''),
-                                (string)($item['category'] ?? ''),
-                                $item['subCategory'] ?? null,
-                                $item['brand'] ?? null,
-                                $item['model'] ?? null,
-                                ($item['stockType'] ?? 'atelier') === 'boutique' ? 'boutique' : 'atelier',
-                                (int)($item['quantity'] ?? 0),
-                                (int)($item['minThreshold'] ?? 2),
-                                (float)($item['buyPriceHT'] ?? 0),
-                                (float)($item['sellPriceHT'] ?? 0),
-                                (float)($item['tvaRate'] ?? 20),
-                                (float)($item['sellPriceTTC'] ?? 0),
-                                $item['shelfLocation'] ?? null,
-                                $item['supplier'] ?? null,
-                                isset($item['compatibility']) ? json_encode($item['compatibility']) : null,
-                                isset($item['warrantyMonths']) ? (int)$item['warrantyMonths'] : null,
-                                $item['warrantyTerms'] ?? null,
-                            ]);
-                        }
-                    }
-
-                    if (is_array($body['invoices'] ?? null)) {
-                        $invStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}invoices` (`id_invoice`, `invoice_number`, `payload_json`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `invoice_number` = VALUES(`invoice_number`), `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['invoices'] as $inv) {
-                            if (!is_array($inv) || empty($inv['id'])) continue;
-                            $invStmt->execute([(string)$inv['id'], (string)($inv['invoiceNumber'] ?? $inv['number'] ?? $inv['id']), json_encode($inv)]);
-                        }
-                    }
-
-                    if (is_array($body['devisList'] ?? null)) {
-                        $dStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}devis` (`id_devis`, `devis_number`, `payload_json`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `devis_number` = VALUES(`devis_number`), `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['devisList'] as $dv) {
-                            if (!is_array($dv) || empty($dv['id'])) continue;
-                            $dStmt->execute([(string)$dv['id'], (string)($dv['devisNumber'] ?? $dv['number'] ?? $dv['id']), json_encode($dv)]);
-                        }
-                    }
-
-                    if (is_array($body['creditNotes'] ?? null)) {
-                        $cnStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}credit_notes` (`id_credit`, `credit_number`, `payload_json`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `credit_number` = VALUES(`credit_number`), `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['creditNotes'] as $cn) {
-                            if (!is_array($cn) || empty($cn['id'])) continue;
-                            $cnStmt->execute([(string)$cn['id'], (string)($cn['creditNumber'] ?? $cn['number'] ?? $cn['id']), json_encode($cn)]);
-                        }
-                    }
-
-                    if (is_array($body['vouchers'] ?? null)) {
-                        $vStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}vouchers` (`id_voucher`, `code`, `payload_json`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `code` = VALUES(`code`), `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['vouchers'] as $vc) {
-                            if (!is_array($vc) || empty($vc['id'])) continue;
-                            $vStmt->execute([(string)$vc['id'], (string)($vc['code'] ?? $vc['id']), json_encode($vc)]);
-                        }
-                    }
-
-                    if (is_array($body['agendaEvents'] ?? null)) {
-                        $agStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}agenda_events` (`id_event`, `payload_json`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['agendaEvents'] as $ag) {
-                            if (!is_array($ag) || empty($ag['id'])) continue;
-                            $agStmt->execute([(string)$ag['id'], json_encode($ag)]);
-                        }
-                    }
-
-                    if (is_array($body['interventions'] ?? null)) {
-                        $inStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}interventions` (`id_intervention`, `intervention_number`, `payload_json`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `intervention_number` = VALUES(`intervention_number`), `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['interventions'] as $it) {
-                            if (!is_array($it) || empty($it['id'])) continue;
-                            $inStmt->execute([(string)$it['id'], (string)($it['interventionNumber'] ?? $it['number'] ?? $it['id']), json_encode($it)]);
-                        }
-                    }
-
-                    if (is_array($body['catalogServices'] ?? null)) {
-                        $csStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}catalog_services` (`id_service`, `payload_json`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `payload_json` = VALUES(`payload_json`)");
-                        foreach ($body['catalogServices'] as $cs) {
-                            if (!is_array($cs) || empty($cs['id'])) continue;
-                            $csStmt->execute([(string)$cs['id'], json_encode($cs)]);
-                        }
-                    }
-
-                    $cfgStmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}configuration` (`name`, `value`, `date_upd`) VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`), `date_upd` = NOW()");
-                    if (is_array($body['shopInfo'] ?? null)) {
-                        $cfgStmt->execute(['SAV_SHOP_INFO_JSON', json_encode($body['shopInfo'])]);
-                    }
-                    if (is_array($body['tiimeConfig'] ?? null)) {
-                        $cfgStmt->execute(['SAV_TIIME_CONFIG_JSON', json_encode($body['tiimeConfig'])]);
-                    }
-                    if (is_array($body['catalogs'] ?? null)) {
-                        $cfgStmt->execute(['SAV_CATALOGS_JSON', json_encode($body['catalogs'])]);
-                    }
-
-                    $pdo->commit();
+                    $runSyncTx();
                     savapp_cache_clear($rootDir);
                     echo json_encode(['success' => true, 'syncedAt' => date('c')]);
                 } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $sqlState = $e instanceof PDOException ? (string)($e->errorInfo[0] ?? $e->getCode()) : '';
+                    if (in_array($sqlState, ['42S02', '42S22', '42P01', '42703'], true)) {
+                        try {
+                            savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
+                            $runSyncTx();
+                            savapp_cache_clear($rootDir);
+                            echo json_encode(['success' => true, 'syncedAt' => date('c'), 'schemaUpgraded' => true]);
+                            exit;
+                        } catch (Throwable $retryErr) {
+                            $e = $retryErr;
+                        }
+                    }
+                    savapp_log($rootDir, 'sql', 'ERROR', 'PHP_DB_SYNC_ERROR', $e->getMessage());
                     http_response_code(500);
                     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
                 }
@@ -719,6 +809,7 @@ try {
             case 'database/pull':
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
                 $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
                 $isAdminActor = ($actor['role'] ?? '') === 'admin';
                 $actorId = (string)($actor['sub'] ?? '');
                 $mode = (string)($_GET['mode'] ?? 'full');
@@ -726,10 +817,20 @@ try {
                 $sections = $sectionsParam !== '' ? array_flip(explode(',', $sectionsParam)) : null;
 
                 $shouldLoad = static fn(string $name) => $sections === null || isset($sections[$name]) || $mode === 'full';
+                $pullPayload = static function (string $table) use ($pdo, $q, $DB_PREFIX): array {
+                    $out = [];
+                    try {
+                        foreach ($pdo->query("SELECT {$q('payload_json')} FROM {$q($DB_PREFIX . $table)}")->fetchAll() as $r) {
+                            $dec = json_decode((string)($r['payload_json'] ?? ''), true);
+                            if (is_array($dec)) $out[] = $dec;
+                        }
+                    } catch (Throwable $ignored) {}
+                    return $out;
+                };
 
                 $users = [];
                 if ($shouldLoad('users')) {
-                    foreach ($pdo->query("SELECT `id_user`, `name`, `email`, `role`, `title`, `phone`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users` LIMIT 100")->fetchAll() as $u) {
+                    foreach ($pdo->query("SELECT {$q('id_user')}, {$q('name')}, {$q('email')}, {$q('role')}, {$q('title')}, {$q('phone')}, {$q('has_passkey')}, {$q('has_totp_2fa')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'users')} LIMIT 100")->fetchAll() as $u) {
                         $users[] = [
                             'id' => $u['id_user'],
                             'name' => $u['name'],
@@ -747,7 +848,7 @@ try {
                 $clients = [];
                 if ($shouldLoad('clients')) {
                     $clientLimit = $mode === 'light' ? 50 : 500;
-                    foreach ($pdo->query("SELECT `id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at` FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC LIMIT {$clientLimit}")->fetchAll() as $c) {
+                    foreach ($pdo->query("SELECT {$q('id_client')}, {$q('civility')}, {$q('firstname')}, {$q('lastname')}, {$q('company')}, {$q('email')}, {$q('phone')}, {$q('address')}, {$q('postal_code')}, {$q('city')}, {$q('siret')}, {$q('loyalty_points')}, {$q('is_anonymized')}, {$q('archived')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'clients')} ORDER BY {$q('created_at')} DESC LIMIT {$clientLimit}")->fetchAll() as $c) {
                         $clients[] = savapp_redact_client_for_actor($actor, [
                             'id' => $c['id_client'],
                             'civility' => $c['civility'] ?? 'M.',
@@ -772,9 +873,11 @@ try {
                 $accessibleTicketIds = [];
                 if ($shouldLoad('tickets')) {
                     $ticketLimit = $mode === 'light' ? 50 : 200;
+                    $tColNames = ['id_ticket', 'code', 'id_client', 'client_json', 'status', 'urgency', 'assigned_technician_id', 'assigned_technician_name', 'device_json', 'reported_problem', 'symptoms_json', 'diagnostic_notes_json', 'allocated_parts_json', 'labor_items_json', 'intake_fee', 'qualirepar_bonus', 'deposit_paid', 'total_ht', 'total_tva', 'total_ttc', 'balance_due', 'devis_json', 'tiime_invoice_json', 'invoice_id', 'invoice_number', 'applied_credits_json', 'history_json', 'origin_intervention_id', 'origin_intervention_number', 'created_at', 'updated_at'];
+                    $tCols = implode(', ', array_map($q, $tColNames));
                     $tSql = ($actor['role'] ?? '') === 'technician'
-                        ? "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` WHERE (`assigned_technician_id` IS NULL OR `assigned_technician_id` = ?) ORDER BY `created_at` DESC LIMIT {$ticketLimit}"
-                        : "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` ORDER BY `created_at` DESC LIMIT {$ticketLimit}";
+                        ? "SELECT {$tCols} FROM {$q($DB_PREFIX . 'tickets')} WHERE ({$q('assigned_technician_id')} IS NULL OR {$q('assigned_technician_id')} = ?) ORDER BY {$q('created_at')} DESC LIMIT {$ticketLimit}"
+                        : "SELECT {$tCols} FROM {$q($DB_PREFIX . 'tickets')} ORDER BY {$q('created_at')} DESC LIMIT {$ticketLimit}";
                     $tStmt = $pdo->prepare($tSql);
                     $tStmt->execute(($actor['role'] ?? '') === 'technician' ? [$actorId] : []);
                     foreach ($tStmt->fetchAll() as $t) {
@@ -790,12 +893,25 @@ try {
                             'assignedTechnicianName' => $t['assigned_technician_name'],
                             'device' => json_decode((string)($t['device_json'] ?? 'null'), true),
                             'reportedProblem' => $t['reported_problem'],
+                            'symptoms' => json_decode((string)($t['symptoms_json'] ?? '[]'), true) ?: [],
+                            'diagnosticNotes' => json_decode((string)($t['diagnostic_notes_json'] ?? '[]'), true) ?: [],
+                            'allocatedParts' => json_decode((string)($t['allocated_parts_json'] ?? '[]'), true) ?: [],
+                            'laborItems' => json_decode((string)($t['labor_items_json'] ?? '[]'), true) ?: [],
+                            'intakeFee' => (float)($t['intake_fee'] ?? 0),
+                            'qualireparBonus' => (float)($t['qualirepar_bonus'] ?? 0),
+                            'depositPaid' => (float)($t['deposit_paid'] ?? 0),
                             'totalHT' => (float)$t['total_ht'],
                             'totalTVA' => (float)$t['total_tva'],
                             'totalTTC' => (float)$t['total_ttc'],
                             'balanceDue' => (float)$t['balance_due'],
+                            'devis' => json_decode((string)($t['devis_json'] ?? 'null'), true),
+                            'tiimeInvoice' => json_decode((string)($t['tiime_invoice_json'] ?? 'null'), true),
                             'invoiceId' => $t['invoice_id'],
                             'invoiceNumber' => $t['invoice_number'],
+                            'appliedAdjustments' => json_decode((string)($t['applied_credits_json'] ?? '[]'), true) ?: [],
+                            'history' => json_decode((string)($t['history_json'] ?? '[]'), true) ?: [],
+                            'originInterventionId' => $t['origin_intervention_id'] ?? null,
+                            'originInterventionNumber' => $t['origin_intervention_number'] ?? null,
                             'createdAt' => $t['created_at'],
                             'updatedAt' => $t['updated_at'],
                         ]);
@@ -805,7 +921,7 @@ try {
                 $invoices = [];
                 if ($shouldLoad('invoices')) {
                     $invLimit = $mode === 'light' ? 50 : 200;
-                    foreach ($pdo->query("SELECT `id_invoice`, `invoice_number`, `payload_json` FROM `{$DB_PREFIX}invoices` ORDER BY `id_invoice` DESC LIMIT {$invLimit}")->fetchAll() as $inv) {
+                    foreach ($pdo->query("SELECT {$q('id_invoice')}, {$q('invoice_number')}, {$q('payload_json')} FROM {$q($DB_PREFIX . 'invoices')} ORDER BY {$q('id_invoice')} DESC LIMIT {$invLimit}")->fetchAll() as $inv) {
                         $dec = json_decode((string)$inv['payload_json'], true);
                         if (!is_array($dec)) continue;
                         if (($actor['role'] ?? '') === 'technician') {
@@ -819,15 +935,82 @@ try {
                 $inventory = [];
                 if ($shouldLoad('inventory')) {
                     $invCountLimit = $mode === 'light' ? 100 : 500;
-                    $inventory = $pdo->query("SELECT `id_item` as `id`, `sku`, `name`, `category`, `sub_category` as `subCategory`, `brand`, `model`, `stock_type` as `stockType`, `quantity`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ht` as `sellPriceHT`, `tva_rate` as `tvaRate`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory` ORDER BY `name` ASC LIMIT {$invCountLimit}")->fetchAll();
+                    $invRows = $pdo->query("SELECT {$q('id_item')}, {$q('sku')}, {$q('barcode')}, {$q('name')}, {$q('category')}, {$q('sub_category')}, {$q('brand')}, {$q('model')}, {$q('stock_type')}, {$q('quantity')}, {$q('min_threshold')}, {$q('buy_price_ht')}, {$q('sell_price_ht')}, {$q('tva_rate')}, {$q('sell_price_ttc')}, {$q('shelf_location')}, {$q('supplier')}, {$q('compatibility_json')}, {$q('warranty_months')}, {$q('warranty_terms')} FROM {$q($DB_PREFIX . 'inventory')} ORDER BY {$q('name')} ASC LIMIT {$invCountLimit}")->fetchAll();
+                    foreach ($invRows as $ir) {
+                        $inventory[] = [
+                            'id' => $ir['id_item'],
+                            'sku' => $ir['sku'],
+                            'barcode' => $ir['barcode'] ?? null,
+                            'name' => $ir['name'],
+                            'category' => $ir['category'],
+                            'subCategory' => $ir['sub_category'] ?? null,
+                            'brand' => $ir['brand'] ?? null,
+                            'model' => $ir['model'] ?? null,
+                            'stockType' => $ir['stock_type'],
+                            'quantity' => (int)$ir['quantity'],
+                            'minThreshold' => (int)$ir['min_threshold'],
+                            'buyPriceHT' => (float)$ir['buy_price_ht'],
+                            'sellPriceHT' => (float)$ir['sell_price_ht'],
+                            'tvaRate' => (float)$ir['tva_rate'],
+                            'sellPriceTTC' => (float)$ir['sell_price_ttc'],
+                            'locationShelf' => $ir['shelf_location'] ?? null,
+                            'supplier' => $ir['supplier'] ?? null,
+                            'compatibility' => json_decode((string)($ir['compatibility_json'] ?? '[]'), true) ?: [],
+                            'warrantyMonths' => isset($ir['warranty_months']) ? (int)$ir['warranty_months'] : null,
+                            'warrantyTerms' => $ir['warranty_terms'] ?? null,
+                        ];
+                    }
+                }
+
+                $posSalesHistory = [];
+                if ($shouldLoad('posSalesHistory')) {
+                    try {
+                        foreach ($pdo->query("SELECT * FROM {$q($DB_PREFIX . 'pos_sales')} ORDER BY {$q('timestamp')} DESC LIMIT 200")->fetchAll() as $s) {
+                            $dec = isset($s['payload_json']) ? json_decode((string)$s['payload_json'], true) : null;
+                            $posSalesHistory[] = (is_array($dec) && !empty($dec['id'])) ? $dec : [
+                                'id' => $s['id_sale'],
+                                'saleNumber' => $s['sale_number'],
+                                'timestamp' => $s['timestamp'],
+                                'cashierName' => $s['cashier_name'],
+                                'items' => json_decode((string)($s['items_json'] ?? '[]'), true) ?: [],
+                                'totalHT' => (float)$s['total_ht'],
+                                'totalTVA' => (float)$s['total_tva'],
+                                'totalTTC' => (float)$s['total_ttc'],
+                                'paymentMethod' => $s['payment_method'],
+                            ];
+                        }
+                    } catch (Throwable $ignored) {}
+                }
+
+                $auditLogs = [];
+                if ($shouldLoad('auditLogs')) {
+                    try {
+                        foreach ($pdo->query("SELECT * FROM {$q($DB_PREFIX . 'audit_trail_nf525')} ORDER BY {$q('timestamp')} DESC LIMIT 200")->fetchAll() as $a) {
+                            $auditLogs[] = [
+                                'id' => $a['id_log'],
+                                'timestamp' => $a['timestamp'],
+                                'userId' => $a['user_id'],
+                                'userName' => $a['user_name'],
+                                'action' => $a['action'],
+                                'entityType' => $a['entity_type'],
+                                'entityId' => $a['entity_id'],
+                                'details' => $a['details'],
+                                'integrityHash' => $a['integrity_hash'],
+                            ];
+                        }
+                    } catch (Throwable $ignored) {}
                 }
 
                 $modules = $shouldLoad('modules') ? savapp_redact_modules_list(savapp_read_modules_from_disk($modulesDir), $isAdminActor) : [];
                 $shopInfo = null;
-                if ($shouldLoad('shopInfo')) {
-                    $cfgRows = $pdo->query("SELECT `name`, `value` FROM `{$DB_PREFIX}configuration` WHERE `name` = 'SAV_SHOP_INFO_JSON'")->fetchAll();
+                $tiimeConfig = null;
+                $catalogs = null;
+                if ($shouldLoad('shopInfo') || $shouldLoad('tiimeConfig') || $shouldLoad('catalogs')) {
+                    $cfgRows = $pdo->query("SELECT {$q('name')}, {$q('value')} FROM {$q($DB_PREFIX . 'configuration')} WHERE {$q('name')} IN ('SAV_SHOP_INFO_JSON', 'SAV_TIIME_CONFIG_JSON', 'SAV_CATALOGS_JSON')")->fetchAll();
                     foreach ($cfgRows as $cr) {
-                        $shopInfo = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_SHOP_INFO_JSON') $shopInfo = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_TIIME_CONFIG_JSON') $tiimeConfig = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_CATALOGS_JSON') $catalogs = json_decode((string)$cr['value'], true);
                     }
                 }
 
@@ -840,9 +1023,23 @@ try {
                         'clients' => $clients,
                         'tickets' => $tickets,
                         'invoices' => $invoices,
+                        'devisList' => $shouldLoad('devisList') ? $pullPayload('devis') : [],
+                        'creditNotes' => $shouldLoad('creditNotes') ? $pullPayload('credit_notes') : [],
+                        'vouchers' => $shouldLoad('vouchers') ? $pullPayload('vouchers') : [],
+                        'agendaEvents' => $shouldLoad('agendaEvents') ? $pullPayload('agenda_events') : [],
+                        'interventions' => $shouldLoad('interventions') ? $pullPayload('interventions') : [],
+                        'warranties' => $shouldLoad('warranties') ? $pullPayload('warranties') : [],
+                        'policeRegister' => $shouldLoad('policeRegister') ? $pullPayload('police_register') : [],
+                        'expenses' => $shouldLoad('expenses') ? $pullPayload('expenses') : [],
+                        'stockMovements' => $shouldLoad('stockMovements') ? $pullPayload('stock_movements') : [],
+                        'catalogServices' => $shouldLoad('catalogServices') ? $pullPayload('catalog_services') : [],
                         'inventory' => $inventory,
+                        'posSalesHistory' => $posSalesHistory,
+                        'auditLogs' => $auditLogs,
                         'modules' => $modules,
                         'shopInfo' => $shopInfo,
+                        'tiimeConfig' => $tiimeConfig,
+                        'catalogs' => $catalogs,
                     ]),
                 ]);
                 exit;
@@ -912,6 +1109,11 @@ try {
                 ]);
                 exit;
 
+            case 'clients':
+            case 'tickets':
+                $action = $route;
+                break;
+
             default:
                 http_response_code(404);
                 echo json_encode(['success' => false, 'error' => 'Route API introuvable.']);
@@ -965,14 +1167,16 @@ try {
             savapp_php_require_csrf($rootDir, $actor);
             $start = microtime(true);
             $pdo = savapp_get_pdo($cfg);
-            $info = $pdo->query('SELECT VERSION() as v, DATABASE() as db, NOW() as server_now')->fetch();
+            $infoSql = $DB_ENGINE === 'postgresql'
+                ? 'SELECT VERSION() as v, current_database() as db, NOW() as server_now'
+                : 'SELECT VERSION() as v, DATABASE() as db, NOW() as server_now';
+            $info = $pdo->query($infoSql)->fetch();
             $latency = round((microtime(true) - $start) * 1000, 2);
-            $tblStmt = $pdo->prepare('SELECT count(*) as cnt FROM information_schema.tables WHERE table_schema = ?');
-            $tblStmt->execute([$DB_NAME]);
-            $tblCount = (int)($tblStmt->fetch()['cnt'] ?? 0);
+            $tblCount = count(savapp_list_tables_pdo($pdo, $DB_ENGINE, $DB_NAME));
             echo json_encode([
                 'success' => true,
-                'message' => "Connexion réussie au serveur MySQL {$DB_HOST}:{$DB_PORT}",
+                'engine' => $DB_ENGINE,
+                'message' => "Connexion réussie au serveur {$DB_ENGINE} {$DB_HOST}:{$DB_PORT}",
                 'latencyMs' => $latency,
                 'version' => $info['v'] ?? '',
                 'database' => $info['db'] ?? $DB_NAME,
@@ -990,23 +1194,11 @@ try {
             $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
             savapp_php_require_csrf($rootDir, $actor);
             $pdo = savapp_get_pdo($cfg);
-            $schemaFile = $installDir . '/sql/schema.sql';
-            if (!file_exists($schemaFile)) {
-                throw new RuntimeException('Fichier /install/sql/schema.sql introuvable.');
-            }
-            $sqlRaw = str_replace('{{PREFIX}}', $DB_PREFIX, (string)file_get_contents($schemaFile));
-            $executed = 0;
-            foreach (explode(";\n", $sqlRaw) as $stmt) {
-                $trimmed = trim($stmt);
-                if ($trimmed !== '' && !str_starts_with($trimmed, '--')) {
-                    $pdo->exec($trimmed);
-                    $executed++;
-                }
-            }
+            savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
             savapp_cache_clear($rootDir);
             echo json_encode([
                 'success' => true,
-                'message' => "Schéma complet ({$executed} instructions SQL) initialisé avec préfixe '{$DB_PREFIX}'.",
+                'message' => "Schéma complet ({$DB_ENGINE}) initialisé avec préfixe '{$DB_PREFIX}'.",
             ]);
             break;
 
@@ -1025,7 +1217,7 @@ try {
             if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                 try {
                     $pdo = savapp_get_pdo($cfg);
-                    $rows = $pdo->query("SELECT payload_json FROM `{$DB_PREFIX}modules`")->fetchAll();
+                    $rows = $pdo->query("SELECT " . savapp_qid($DB_ENGINE, 'payload_json') . " FROM " . savapp_qid($DB_ENGINE, $DB_PREFIX . 'modules'))->fetchAll();
                     foreach ($rows as $r) {
                         $dec = json_decode((string)$r['payload_json'], true);
                         if (is_array($dec) && !empty($dec['id'])) {
@@ -1104,8 +1296,8 @@ try {
                 if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                     try {
                         $pdo = savapp_get_pdo($cfg);
-                        $stmt = $pdo->prepare("INSERT INTO `{$DB_PREFIX}modules` (`id_module`, `payload_json`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `payload_json` = VALUES(`payload_json`)");
-                        $stmt->execute([$moduleObj['id'], json_encode($moduleObj)]);
+                        $stmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'modules', ['id_module', 'payload_json'], 'id_module', ['payload_json']));
+                        $stmt->execute([$moduleObj['id'], savapp_safe_json($moduleObj, '{}')]);
                     } catch (Throwable $ignored) {
                     }
                 }
@@ -1147,7 +1339,7 @@ try {
             if ($moduleId !== '' && $DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                 try {
                     $pdo = savapp_get_pdo($cfg);
-                    $stmt = $pdo->prepare("DELETE FROM `{$DB_PREFIX}modules` WHERE `id_module` = ?");
+                    $stmt = $pdo->prepare("DELETE FROM " . savapp_qid($DB_ENGINE, $DB_PREFIX . 'modules') . " WHERE " . savapp_qid($DB_ENGINE, 'id_module') . " = ?");
                     $stmt->execute([$moduleId]);
                 } catch (Throwable $ignored) {
                 }
@@ -1169,12 +1361,13 @@ try {
         case 'clients':
             $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
             $pdo = savapp_get_pdo($cfg);
+            $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
             if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 $page = max(1, (int)($_GET['page'] ?? 1));
                 $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
                 $offset = ($page - 1) * $limit;
-                $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}clients`")->fetch()['cnt'] ?? 0);
-                $stmt = $pdo->prepare("SELECT `id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `is_anonymized`, `archived`, `created_at` FROM `{$DB_PREFIX}clients` ORDER BY `created_at` DESC LIMIT ? OFFSET ?");
+                $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$q($DB_PREFIX . 'clients')}")->fetch()['cnt'] ?? 0);
+                $stmt = $pdo->prepare("SELECT {$q('id_client')}, {$q('civility')}, {$q('firstname')}, {$q('lastname')}, {$q('company')}, {$q('email')}, {$q('phone')}, {$q('address')}, {$q('postal_code')}, {$q('city')}, {$q('siret')}, {$q('loyalty_points')}, {$q('is_anonymized')}, {$q('archived')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'clients')} ORDER BY {$q('created_at')} DESC LIMIT ? OFFSET ?");
                 $stmt->bindValue(1, $limit, PDO::PARAM_INT);
                 $stmt->bindValue(2, $offset, PDO::PARAM_INT);
                 $stmt->execute();
@@ -1209,43 +1402,29 @@ try {
                     echo json_encode(['success' => false, 'code' => 'INVALID_INPUT', 'error' => 'Données client invalides.']);
                     exit;
                 }
-                $encFirstName = savapp_encrypt_db_field($rootDir, (string)$c['firstName']);
-                $encLastName = savapp_encrypt_db_field($rootDir, (string)$c['lastName']);
-                $encCompany = ($c['company'] !== null && $c['company'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['company']) : null;
-                $encEmail = savapp_encrypt_db_field($rootDir, (string)$c['email']);
-                $encPhone = savapp_encrypt_db_field($rootDir, (string)$c['phone']);
-                $encAddr = savapp_encrypt_db_field($rootDir, (string)$c['address']);
-                $encPostalCode = ($c['postalCode'] !== null && $c['postalCode'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['postalCode']) : null;
-                $encCity = ($c['city'] !== null && $c['city'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['city']) : null;
-                $encSiret = ($c['siret'] !== null && $c['siret'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['siret']) : null;
-                $stmt = $pdo->prepare("
-                    INSERT INTO `{$DB_PREFIX}clients`
-                    (`id_client`, `civility`, `firstname`, `lastname`, `company`, `email`, `phone`, `address`, `postal_code`, `city`, `siret`, `loyalty_points`, `rgpd_consent_date`, `is_anonymized`, `created_at`)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?)
-                    ON DUPLICATE KEY UPDATE
-                    `civility` = VALUES(`civility`), `firstname` = VALUES(`firstname`), `lastname` = VALUES(`lastname`),
-                    `company` = VALUES(`company`), `email` = VALUES(`email`), `phone` = VALUES(`phone`),
-                    `address` = VALUES(`address`), `postal_code` = VALUES(`postal_code`), `city` = VALUES(`city`),
-                    `siret` = VALUES(`siret`), `loyalty_points` = VALUES(`loyalty_points`)
-                ");
+                $cCols = ['id_client', 'civility', 'firstname', 'lastname', 'company', 'email', 'phone', 'address', 'postal_code', 'city', 'siret', 'loyalty_points', 'rgpd_consent_date', 'is_anonymized', 'created_at'];
+                $cUpd = ['civility', 'firstname', 'lastname', 'company', 'email', 'phone', 'address', 'postal_code', 'city', 'siret', 'loyalty_points'];
+                $nowIso = date('c');
+                $stmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'clients', $cCols, 'id_client', $cUpd));
                 $stmt->execute([
                     $c['id'],
                     $c['civility'],
-                    $encFirstName,
-                    $encLastName,
-                    $encCompany,
-                    $encEmail,
-                    $encPhone,
-                    $encAddr,
-                    $encPostalCode,
-                    $encCity,
-                    $encSiret,
+                    savapp_encrypt_db_field($rootDir, (string)$c['firstName']),
+                    savapp_encrypt_db_field($rootDir, (string)$c['lastName']),
+                    ($c['company'] !== null && $c['company'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['company']) : null,
+                    savapp_encrypt_db_field($rootDir, (string)$c['email']),
+                    savapp_encrypt_db_field($rootDir, (string)$c['phone']),
+                    savapp_encrypt_db_field($rootDir, (string)$c['address']),
+                    ($c['postalCode'] !== null && $c['postalCode'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['postalCode']) : null,
+                    ($c['city'] !== null && $c['city'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['city']) : null,
+                    ($c['siret'] !== null && $c['siret'] !== '') ? savapp_encrypt_db_field($rootDir, (string)$c['siret']) : null,
                     $c['loyaltyPoints'],
-                    $c['anonymized'],
-                    date('c'),
+                    $nowIso,
+                    savapp_bool_param($DB_ENGINE, !empty($c['anonymized'])),
+                    $nowIso,
                 ]);
                 savapp_cache_clear($rootDir);
-                echo json_encode(['success' => true, 'clientId' => $c['id'], 'message' => 'Client synchronisé sur MySQL']);
+                echo json_encode(['success' => true, 'clientId' => $c['id'], 'message' => 'Client synchronisé']);
             } else {
                 http_response_code(405);
                 echo json_encode(['success' => false, 'error' => 'Méthode non autorisée.']);
@@ -1255,15 +1434,49 @@ try {
         case 'tickets':
             $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
             $pdo = savapp_get_pdo($cfg);
+            $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+                savapp_php_require_csrf($rootDir, $actor);
+                $t = is_array($body['ticket'] ?? null) ? $body['ticket'] : $body;
+                if (!is_array($t) || empty($t['id']) || empty($t['code'])) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Identifiant et code du ticket SAV requis.']);
+                    exit;
+                }
+                if (($actor['role'] ?? '') === 'technician') {
+                    $assignedId = (string)($t['assignedTechnicianId'] ?? '');
+                    if ($assignedId !== '' && $assignedId !== (string)($actor['sub'] ?? '')) {
+                        http_response_code(403);
+                        echo json_encode(['success' => false, 'code' => 'FORBIDDEN_ROW', 'message' => 'Accès interdit à ce dossier.']);
+                        exit;
+                    }
+                }
+                try {
+                    savapp_upsert_ticket_pdo($pdo, $DB_ENGINE, $DB_PREFIX, $t);
+                } catch (Throwable $te) {
+                    $sqlState = $te instanceof PDOException ? (string)($te->errorInfo[0] ?? $te->getCode()) : '';
+                    if (in_array($sqlState, ['42S02', '42S22', '42P01', '42703'], true)) {
+                        savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
+                        savapp_upsert_ticket_pdo($pdo, $DB_ENGINE, $DB_PREFIX, $t);
+                    } else {
+                        throw $te;
+                    }
+                }
+                savapp_cache_clear($rootDir);
+                echo json_encode(['success' => true, 'ticketId' => (string)$t['id'], 'code' => (string)$t['code']]);
+                break;
+            }
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
             $isTech = ($actor['role'] ?? '') === 'technician';
-            $where = $isTech ? "WHERE (`assigned_technician_id` IS NULL OR `assigned_technician_id` = ?)" : '';
-            $cntStmt = $pdo->prepare("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}tickets` {$where}");
+            $where = $isTech ? "WHERE ({$q('assigned_technician_id')} IS NULL OR {$q('assigned_technician_id')} = ?)" : '';
+            $cntStmt = $pdo->prepare("SELECT COUNT(*) as cnt FROM {$q($DB_PREFIX . 'tickets')} {$where}");
             $cntStmt->execute($isTech ? [(string)($actor['sub'] ?? '')] : []);
             $total = (int)($cntStmt->fetch()['cnt'] ?? 0);
-            $sql = "SELECT `id_ticket`, `code`, `id_client`, `client_json`, `status`, `urgency`, `assigned_technician_id`, `assigned_technician_name`, `device_json`, `reported_problem`, `total_ht`, `total_tva`, `total_ttc`, `balance_due`, `invoice_id`, `invoice_number`, `created_at`, `updated_at` FROM `{$DB_PREFIX}tickets` {$where} ORDER BY `created_at` DESC LIMIT ? OFFSET ?";
+            $tColNames = ['id_ticket', 'code', 'id_client', 'client_json', 'status', 'urgency', 'assigned_technician_id', 'assigned_technician_name', 'device_json', 'reported_problem', 'symptoms_json', 'diagnostic_notes_json', 'allocated_parts_json', 'labor_items_json', 'intake_fee', 'qualirepar_bonus', 'deposit_paid', 'total_ht', 'total_tva', 'total_ttc', 'balance_due', 'devis_json', 'tiime_invoice_json', 'invoice_id', 'invoice_number', 'applied_credits_json', 'history_json', 'origin_intervention_id', 'origin_intervention_number', 'created_at', 'updated_at'];
+            $tCols = implode(', ', array_map($q, $tColNames));
+            $sql = "SELECT {$tCols} FROM {$q($DB_PREFIX . 'tickets')} {$where} ORDER BY {$q('created_at')} DESC LIMIT ? OFFSET ?";
             $stmt = $pdo->prepare($sql);
             $idx = 1;
             if ($isTech) $stmt->bindValue($idx++, (string)($actor['sub'] ?? ''), PDO::PARAM_STR);
@@ -1281,12 +1494,25 @@ try {
                 'assignedTechnicianName' => $t['assigned_technician_name'],
                 'device' => json_decode((string)($t['device_json'] ?? 'null'), true),
                 'reportedProblem' => $t['reported_problem'],
+                'symptoms' => json_decode((string)($t['symptoms_json'] ?? '[]'), true) ?: [],
+                'diagnosticNotes' => json_decode((string)($t['diagnostic_notes_json'] ?? '[]'), true) ?: [],
+                'allocatedParts' => json_decode((string)($t['allocated_parts_json'] ?? '[]'), true) ?: [],
+                'laborItems' => json_decode((string)($t['labor_items_json'] ?? '[]'), true) ?: [],
+                'intakeFee' => (float)($t['intake_fee'] ?? 0),
+                'qualireparBonus' => (float)($t['qualirepar_bonus'] ?? 0),
+                'depositPaid' => (float)($t['deposit_paid'] ?? 0),
                 'totalHT' => (float)$t['total_ht'],
                 'totalTVA' => (float)$t['total_tva'],
                 'totalTTC' => (float)$t['total_ttc'],
                 'balanceDue' => (float)$t['balance_due'],
+                'devis' => json_decode((string)($t['devis_json'] ?? 'null'), true),
+                'tiimeInvoice' => json_decode((string)($t['tiime_invoice_json'] ?? 'null'), true),
                 'invoiceId' => $t['invoice_id'],
                 'invoiceNumber' => $t['invoice_number'],
+                'appliedAdjustments' => json_decode((string)($t['applied_credits_json'] ?? '[]'), true) ?: [],
+                'history' => json_decode((string)($t['history_json'] ?? '[]'), true) ?: [],
+                'originInterventionId' => $t['origin_intervention_id'] ?? null,
+                'originInterventionNumber' => $t['origin_intervention_number'] ?? null,
                 'createdAt' => $t['created_at'],
                 'updatedAt' => $t['updated_at'],
             ]), $stmt->fetchAll());
@@ -1297,11 +1523,12 @@ try {
         case 'invoices':
             $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist']);
             $pdo = savapp_get_pdo($cfg);
+            $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
-            $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}invoices`")->fetch()['cnt'] ?? 0);
-            $stmt = $pdo->prepare("SELECT `id_invoice`, `invoice_number`, `payload_json` FROM `{$DB_PREFIX}invoices` ORDER BY `id_invoice` DESC LIMIT ? OFFSET ?");
+            $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$q($DB_PREFIX . 'invoices')}")->fetch()['cnt'] ?? 0);
+            $stmt = $pdo->prepare("SELECT {$q('id_invoice')}, {$q('invoice_number')}, {$q('payload_json')} FROM {$q($DB_PREFIX . 'invoices')} ORDER BY {$q('id_invoice')} DESC LIMIT ? OFFSET ?");
             $stmt->bindValue(1, $limit, PDO::PARAM_INT);
             $stmt->bindValue(2, $offset, PDO::PARAM_INT);
             $stmt->execute();
@@ -1328,15 +1555,38 @@ try {
         case 'inventory':
             savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
             $pdo = savapp_get_pdo($cfg);
+            $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
             $page = max(1, (int)($_GET['page'] ?? 1));
             $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
             $offset = ($page - 1) * $limit;
-            $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM `{$DB_PREFIX}inventory`")->fetch()['cnt'] ?? 0);
-            $stmt = $pdo->prepare("SELECT `id_item` as `id`, `sku`, `name`, `category`, `sub_category` as `subCategory`, `brand`, `model`, `stock_type` as `stockType`, `quantity`, `min_threshold` as `minThreshold`, `buy_price_ht` as `buyPriceHT`, `sell_price_ht` as `sellPriceHT`, `tva_rate` as `tvaRate`, `sell_price_ttc` as `sellPriceTTC`, `supplier` FROM `{$DB_PREFIX}inventory` ORDER BY `name` ASC LIMIT ? OFFSET ?");
+            $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$q($DB_PREFIX . 'inventory')}")->fetch()['cnt'] ?? 0);
+            $stmt = $pdo->prepare("SELECT {$q('id_item')}, {$q('sku')}, {$q('barcode')}, {$q('name')}, {$q('category')}, {$q('sub_category')}, {$q('brand')}, {$q('model')}, {$q('stock_type')}, {$q('quantity')}, {$q('min_threshold')}, {$q('buy_price_ht')}, {$q('sell_price_ht')}, {$q('tva_rate')}, {$q('sell_price_ttc')}, {$q('shelf_location')}, {$q('supplier')}, {$q('compatibility_json')}, {$q('warranty_months')}, {$q('warranty_terms')} FROM {$q($DB_PREFIX . 'inventory')} ORDER BY {$q('name')} ASC LIMIT ? OFFSET ?");
             $stmt->bindValue(1, $limit, PDO::PARAM_INT);
             $stmt->bindValue(2, $offset, PDO::PARAM_INT);
             $stmt->execute();
-            echo json_encode(['success' => true, 'data' => $stmt->fetchAll(), 'total' => $total, 'page' => $page, 'limit' => $limit]);
+            $items = array_map(static fn($ir) => [
+                'id' => $ir['id_item'],
+                'sku' => $ir['sku'],
+                'barcode' => $ir['barcode'] ?? null,
+                'name' => $ir['name'],
+                'category' => $ir['category'],
+                'subCategory' => $ir['sub_category'] ?? null,
+                'brand' => $ir['brand'] ?? null,
+                'model' => $ir['model'] ?? null,
+                'stockType' => $ir['stock_type'],
+                'quantity' => (int)$ir['quantity'],
+                'minThreshold' => (int)$ir['min_threshold'],
+                'buyPriceHT' => (float)$ir['buy_price_ht'],
+                'sellPriceHT' => (float)$ir['sell_price_ht'],
+                'tvaRate' => (float)$ir['tva_rate'],
+                'sellPriceTTC' => (float)$ir['sell_price_ttc'],
+                'locationShelf' => $ir['shelf_location'] ?? null,
+                'supplier' => $ir['supplier'] ?? null,
+                'compatibility' => json_decode((string)($ir['compatibility_json'] ?? '[]'), true) ?: [],
+                'warrantyMonths' => isset($ir['warranty_months']) ? (int)$ir['warranty_months'] : null,
+                'warrantyTerms' => $ir['warranty_terms'] ?? null,
+            ], $stmt->fetchAll());
+            echo json_encode(['success' => true, 'data' => $items, 'total' => $total, 'page' => $page, 'limit' => $limit]);
             break;
 
         default:

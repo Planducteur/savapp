@@ -677,7 +677,7 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
       `CREATE TABLE IF NOT EXISTS "${p}auth_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) NOT NULL, "purpose" VARCHAR(32) NOT NULL, "token_hash" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "used_at" VARCHAR(64) DEFAULT NULL, "created_ip" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS "${p}revoked_tokens" ("id_token" VARCHAR(64) PRIMARY KEY, "id_user" VARCHAR(64) DEFAULT NULL, "sid" VARCHAR(64) DEFAULT NULL, "jti" VARCHAR(128) NOT NULL UNIQUE, "expires_at" VARCHAR(64) NOT NULL, "revoked_at" VARCHAR(64) NOT NULL, "created_at" VARCHAR(64) NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}api_keys" ("id_key" VARCHAR(64) PRIMARY KEY, "name" VARCHAR(128) NOT NULL, "key_prefix" VARCHAR(32) NOT NULL, "key_hash" VARCHAR(128) NOT NULL UNIQUE, "id_user" VARCHAR(64) NOT NULL, "role" VARCHAR(32) NOT NULL, "scopes_json" TEXT NOT NULL, "last_used_at" VARCHAR(64) DEFAULT NULL, "expires_at" VARCHAR(64) DEFAULT NULL, "revoked_at" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) NOT NULL)`,
-      `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" TEXT NOT NULL DEFAULT '', "lastname" TEXT NOT NULL DEFAULT '', "company" TEXT DEFAULT NULL, "email" TEXT NOT NULL DEFAULT '', "phone" TEXT NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" TEXT DEFAULT NULL, "city" TEXT DEFAULT NULL, "siret" TEXT DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL, "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL, "extra_json" TEXT DEFAULT NULL)`,
+      `CREATE TABLE IF NOT EXISTS "${p}clients" ("id_client" VARCHAR(64) PRIMARY KEY, "civility" VARCHAR(16) NOT NULL DEFAULT 'M.', "firstname" TEXT NOT NULL DEFAULT '', "lastname" TEXT NOT NULL DEFAULT '', "company" TEXT DEFAULT NULL, "email" TEXT NOT NULL DEFAULT '', "phone" TEXT NOT NULL DEFAULT '', "address" TEXT DEFAULT NULL, "postal_code" TEXT DEFAULT NULL, "city" TEXT DEFAULT NULL, "siret" TEXT DEFAULT NULL, "loyalty_points" INTEGER NOT NULL DEFAULT 0, "internal_notes" TEXT DEFAULT NULL, "rgpd_consent_date" VARCHAR(64) NOT NULL DEFAULT '', "is_anonymized" BOOLEAN NOT NULL DEFAULT FALSE, "archived" BOOLEAN NOT NULL DEFAULT FALSE, "created_at" VARCHAR(64) NOT NULL DEFAULT '', "extra_json" TEXT DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}tickets" ("id_ticket" VARCHAR(64) PRIMARY KEY, "code" VARCHAR(64) NOT NULL UNIQUE, "id_client" VARCHAR(64) NOT NULL, "client_json" TEXT DEFAULT NULL, "status" VARCHAR(32) NOT NULL, "urgency" VARCHAR(32) NOT NULL, "assigned_technician_id" VARCHAR(64) DEFAULT NULL, "assigned_technician_name" VARCHAR(128) DEFAULT NULL, "device_json" TEXT NOT NULL, "reported_problem" TEXT NOT NULL, "symptoms_json" TEXT NOT NULL, "diagnostic_notes_json" TEXT NOT NULL, "allocated_parts_json" TEXT NOT NULL, "labor_items_json" TEXT NOT NULL, "intake_fee" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "qualirepar_bonus" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "deposit_paid" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_tva" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "total_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "balance_due" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "devis_json" TEXT DEFAULT NULL, "tiime_invoice_json" TEXT DEFAULT NULL, "invoice_id" VARCHAR(64) DEFAULT NULL, "invoice_number" VARCHAR(64) DEFAULT NULL, "applied_credits_json" TEXT DEFAULT NULL, "history_json" TEXT NOT NULL, "origin_intervention_id" VARCHAR(64) DEFAULT NULL, "origin_intervention_number" VARCHAR(64) DEFAULT NULL, "tracking_token_hash" VARCHAR(128) DEFAULT NULL, "tracking_token_created_at" VARCHAR(64) DEFAULT NULL, "created_at" VARCHAR(64) DEFAULT NULL, "updated_at" VARCHAR(64) DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}inventory" ("id_item" VARCHAR(64) PRIMARY KEY, "sku" VARCHAR(128) NOT NULL UNIQUE, "barcode" VARCHAR(64) DEFAULT NULL, "name" VARCHAR(191) NOT NULL, "category" VARCHAR(128) NOT NULL, "sub_category" VARCHAR(128) DEFAULT NULL, "brand" VARCHAR(128) DEFAULT NULL, "model" VARCHAR(128) DEFAULT NULL, "stock_type" VARCHAR(32) NOT NULL DEFAULT 'atelier', "quantity" INTEGER NOT NULL DEFAULT 0, "min_threshold" INTEGER NOT NULL DEFAULT 2, "buy_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "sell_price_ht" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "tva_rate" NUMERIC(5,2) NOT NULL DEFAULT 20.00, "sell_price_ttc" NUMERIC(10,2) NOT NULL DEFAULT 0.00, "shelf_location" VARCHAR(128) DEFAULT NULL, "supplier" VARCHAR(128) DEFAULT NULL, "compatibility_json" TEXT DEFAULT NULL, "warranty_months" INTEGER DEFAULT NULL, "warranty_terms" TEXT DEFAULT NULL)`,
       `CREATE TABLE IF NOT EXISTS "${p}catalog_services" ("id_service" VARCHAR(64) PRIMARY KEY, "payload_json" TEXT NOT NULL)`,
@@ -773,14 +773,14 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
 
   const statements: string[] = [
     `CREATE TABLE IF NOT EXISTS \`${p}configuration\` (\`name\` VARCHAR(128) NOT NULL, \`value\` LONGTEXT DEFAULT NULL, \`date_upd\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (\`name\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`first_name\` VARCHAR(64) DEFAULT NULL, \`last_name\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` ENUM('admin','technician','receptionist') NOT NULL, \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0, \`locked_until\` VARCHAR(64) DEFAULT NULL, \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL, \`totp_secret_enc\` TEXT DEFAULT NULL, \`totp_backup_codes_json\` TEXT DEFAULT NULL, \`totp_last_step\` BIGINT NOT NULL DEFAULT 0, \`password_updated_at\` VARCHAR(64) DEFAULT NULL, \`sso_subject\` VARCHAR(191) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}users\` (\`id_user\` VARCHAR(64) NOT NULL, \`first_name\` VARCHAR(64) DEFAULT NULL, \`last_name\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(128) NOT NULL, \`email\` VARCHAR(128) NOT NULL, \`password_hash\` VARCHAR(255) DEFAULT NULL, \`role\` VARCHAR(32) NOT NULL DEFAULT 'technician', \`title\` VARCHAR(128) DEFAULT NULL, \`phone\` VARCHAR(64) DEFAULT NULL, \`has_passkey\` TINYINT(1) DEFAULT 0, \`has_totp_2fa\` TINYINT(1) DEFAULT 0, \`failed_login_attempts\` INT(11) NOT NULL DEFAULT 0, \`locked_until\` VARCHAR(64) DEFAULT NULL, \`last_failed_login_at\` VARCHAR(64) DEFAULT NULL, \`totp_secret_enc\` TEXT DEFAULT NULL, \`totp_backup_codes_json\` TEXT DEFAULT NULL, \`totp_last_step\` BIGINT NOT NULL DEFAULT 0, \`password_updated_at\` VARCHAR(64) DEFAULT NULL, \`sso_subject\` VARCHAR(191) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_user\`), UNIQUE KEY \`uniq_email\` (\`email\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}auth_sessions\` (\`id_session\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`refresh_token_hash\` VARCHAR(128) NOT NULL, \`prev_refresh_hash\` VARCHAR(128) DEFAULT NULL, \`user_agent\` VARCHAR(255) DEFAULT NULL, \`ip_address\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`last_used_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_session\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}auth_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`purpose\` VARCHAR(32) NOT NULL, \`token_hash\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`used_at\` VARCHAR(64) DEFAULT NULL, \`created_ip\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_token_hash\` (\`token_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}revoked_tokens\` (\`id_token\` VARCHAR(64) NOT NULL, \`id_user\` VARCHAR(64) DEFAULT NULL, \`sid\` VARCHAR(64) DEFAULT NULL, \`jti\` VARCHAR(128) NOT NULL, \`expires_at\` VARCHAR(64) NOT NULL, \`revoked_at\` VARCHAR(64) NOT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_token\`), UNIQUE KEY \`uniq_jti\` (\`jti\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}api_keys\` (\`id_key\` VARCHAR(64) NOT NULL, \`name\` VARCHAR(128) NOT NULL, \`key_prefix\` VARCHAR(32) NOT NULL, \`key_hash\` VARCHAR(128) NOT NULL, \`id_user\` VARCHAR(64) NOT NULL, \`role\` VARCHAR(32) NOT NULL, \`scopes_json\` TEXT NOT NULL, \`last_used_at\` VARCHAR(64) DEFAULT NULL, \`expires_at\` VARCHAR(64) DEFAULT NULL, \`revoked_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) NOT NULL, PRIMARY KEY (\`id_key\`), UNIQUE KEY \`uniq_key_hash\` (\`key_hash\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` TEXT NOT NULL, \`lastname\` TEXT NOT NULL, \`company\` TEXT DEFAULT NULL, \`email\` TEXT NOT NULL, \`phone\` TEXT NOT NULL, \`address\` TEXT DEFAULT NULL, \`postal_code\` TEXT DEFAULT NULL, \`city\` TEXT DEFAULT NULL, \`siret\` TEXT DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL, \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL, \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}clients\` (\`id_client\` VARCHAR(64) NOT NULL, \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.', \`firstname\` TEXT NOT NULL, \`lastname\` TEXT NOT NULL, \`company\` TEXT DEFAULT NULL, \`email\` TEXT NOT NULL, \`phone\` TEXT NOT NULL, \`address\` TEXT DEFAULT NULL, \`postal_code\` TEXT DEFAULT NULL, \`city\` TEXT DEFAULT NULL, \`siret\` TEXT DEFAULT NULL, \`loyalty_points\` INT(11) NOT NULL DEFAULT 0, \`internal_notes\` TEXT DEFAULT NULL, \`rgpd_consent_date\` VARCHAR(64) NOT NULL DEFAULT '', \`is_anonymized\` TINYINT(1) NOT NULL DEFAULT 0, \`archived\` TINYINT(1) NOT NULL DEFAULT 0, \`created_at\` VARCHAR(64) NOT NULL DEFAULT '', \`extra_json\` LONGTEXT DEFAULT NULL, PRIMARY KEY (\`id_client\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}tickets\` (\`id_ticket\` VARCHAR(64) NOT NULL, \`code\` VARCHAR(64) NOT NULL, \`id_client\` VARCHAR(64) NOT NULL, \`client_json\` LONGTEXT DEFAULT NULL, \`status\` VARCHAR(32) NOT NULL, \`urgency\` VARCHAR(32) NOT NULL, \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL, \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL, \`device_json\` LONGTEXT NOT NULL, \`reported_problem\` TEXT NOT NULL, \`symptoms_json\` LONGTEXT NOT NULL, \`diagnostic_notes_json\` LONGTEXT NOT NULL, \`allocated_parts_json\` LONGTEXT NOT NULL, \`labor_items_json\` LONGTEXT NOT NULL, \`intake_fee\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`qualirepar_bonus\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`deposit_paid\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_tva\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`total_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`balance_due\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`devis_json\` LONGTEXT DEFAULT NULL, \`tiime_invoice_json\` LONGTEXT DEFAULT NULL, \`invoice_id\` VARCHAR(64) DEFAULT NULL, \`invoice_number\` VARCHAR(64) DEFAULT NULL, \`applied_credits_json\` LONGTEXT DEFAULT NULL, \`history_json\` LONGTEXT NOT NULL, \`origin_intervention_id\` VARCHAR(64) DEFAULT NULL, \`origin_intervention_number\` VARCHAR(64) DEFAULT NULL, \`tracking_token_hash\` VARCHAR(128) DEFAULT NULL, \`tracking_token_created_at\` VARCHAR(64) DEFAULT NULL, \`created_at\` VARCHAR(64) DEFAULT NULL, \`updated_at\` VARCHAR(64) DEFAULT NULL, PRIMARY KEY (\`id_ticket\`), UNIQUE KEY \`uniq_code\` (\`code\`), INDEX \`idx_tickets_status_created\` (\`status\`, \`created_at\`), INDEX \`idx_tickets_assigned\` (\`assigned_technician_id\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` ENUM('atelier','boutique') NOT NULL, \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`${p}inventory\` (\`id_item\` VARCHAR(64) NOT NULL, \`sku\` VARCHAR(128) NOT NULL, \`barcode\` VARCHAR(64) DEFAULT NULL, \`name\` VARCHAR(191) NOT NULL, \`category\` VARCHAR(128) NOT NULL, \`sub_category\` VARCHAR(128) DEFAULT NULL, \`brand\` VARCHAR(128) DEFAULT NULL, \`model\` VARCHAR(128) DEFAULT NULL, \`stock_type\` VARCHAR(32) NOT NULL DEFAULT 'atelier', \`quantity\` INT(11) NOT NULL DEFAULT 0, \`min_threshold\` INT(11) NOT NULL DEFAULT 2, \`buy_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`sell_price_ht\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`tva_rate\` DECIMAL(5,2) NOT NULL DEFAULT 20.00, \`sell_price_ttc\` DECIMAL(10,2) NOT NULL DEFAULT 0.00, \`shelf_location\` VARCHAR(128) DEFAULT NULL, \`supplier\` VARCHAR(128) DEFAULT NULL, \`compatibility_json\` LONGTEXT DEFAULT NULL, \`warranty_months\` INT(11) DEFAULT NULL, \`warranty_terms\` TEXT DEFAULT NULL, PRIMARY KEY (\`id_item\`), UNIQUE KEY \`uniq_sku\` (\`sku\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}catalog_services\` (\`id_service\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_service\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}invoices\` (\`id_invoice\` VARCHAR(64) NOT NULL, \`invoice_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_invoice\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`${p}devis\` (\`id_devis\` VARCHAR(64) NOT NULL, \`devis_number\` VARCHAR(64) NOT NULL, \`payload_json\` LONGTEXT NOT NULL, PRIMARY KEY (\`id_devis\`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -813,13 +813,20 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `ALTER TABLE \`${p}users\` ADD COLUMN \`password_updated_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`sso_subject\` VARCHAR(191) DEFAULT NULL`,
     `ALTER TABLE \`${p}users\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}configuration\` MODIFY COLUMN \`name\` VARCHAR(128) NOT NULL`,
+    `ALTER TABLE \`${p}configuration\` MODIFY COLUMN \`value\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}users\` MODIFY COLUMN \`id_user\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}users\` MODIFY COLUMN \`role\` VARCHAR(32) NOT NULL DEFAULT 'technician'`,
+    `ALTER TABLE \`${p}users\` MODIFY COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`company\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`postal_code\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`city\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`internal_notes\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`archived\` TINYINT(1) NOT NULL DEFAULT 0`,
-    `ALTER TABLE \`${p}clients\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` ADD COLUMN \`created_at\` VARCHAR(64) NOT NULL DEFAULT ''`,
     `ALTER TABLE \`${p}clients\` ADD COLUMN \`extra_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`id_client\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`civility\` VARCHAR(16) NOT NULL DEFAULT 'M.'`,
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`firstname\` TEXT NOT NULL`,
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`lastname\` TEXT NOT NULL`,
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`company\` TEXT DEFAULT NULL`,
@@ -829,6 +836,8 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`postal_code\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`city\` TEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`siret\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`rgpd_consent_date\` VARCHAR(64) NOT NULL DEFAULT ''`,
+    `ALTER TABLE \`${p}clients\` MODIFY COLUMN \`created_at\` VARCHAR(64) NOT NULL DEFAULT ''`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`client_json\` LONGTEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_id\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`assigned_technician_name\` VARCHAR(128) DEFAULT NULL`,
@@ -842,13 +851,41 @@ export async function ensureAllTables(db: DbAdapter, prefix: string): Promise<st
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`tracking_token_created_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}tickets\` ADD COLUMN \`updated_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`id_ticket\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`code\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`id_client\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`urgency\` VARCHAR(32) NOT NULL DEFAULT 'standard'`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`device_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`symptoms_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`diagnostic_notes_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`allocated_parts_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`labor_items_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`devis_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`tiime_invoice_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`history_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`created_at\` VARCHAR(64) DEFAULT NULL`,
+    `ALTER TABLE \`${p}tickets\` MODIFY COLUMN \`updated_at\` VARCHAR(64) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`sub_category\` VARCHAR(128) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`brand\` VARCHAR(128) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`model\` VARCHAR(128) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`compatibility_json\` LONGTEXT DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_months\` INT(11) DEFAULT NULL`,
     `ALTER TABLE \`${p}inventory\` ADD COLUMN \`warranty_terms\` TEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}inventory\` MODIFY COLUMN \`id_item\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}inventory\` MODIFY COLUMN \`sku\` VARCHAR(128) NOT NULL`,
+    `ALTER TABLE \`${p}inventory\` MODIFY COLUMN \`stock_type\` VARCHAR(32) NOT NULL DEFAULT 'atelier'`,
     `ALTER TABLE \`${p}pos_sales\` ADD COLUMN \`payload_json\` LONGTEXT DEFAULT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` MODIFY COLUMN \`id_sale\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` MODIFY COLUMN \`sale_number\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` MODIFY COLUMN \`timestamp\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` MODIFY COLUMN \`items_json\` LONGTEXT NOT NULL`,
+    `ALTER TABLE \`${p}pos_sales\` MODIFY COLUMN \`payment_method\` VARCHAR(32) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`id_log\` VARCHAR(96) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`timestamp\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`user_id\` VARCHAR(64) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`action\` VARCHAR(96) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`entity_id\` VARCHAR(96) NOT NULL`,
+    `ALTER TABLE \`${p}audit_trail_nf525\` MODIFY COLUMN \`integrity_hash\` VARCHAR(191) NOT NULL`,
   ];
   for (const sql of mysqlAlters) await safeAlterColumn(db, sql);
 
@@ -1469,6 +1506,90 @@ export async function upsertInvoiceRecord(db: DbAdapter, prefix: string, invoice
   }
 }
 
+export async function upsertTicketRecord(db: DbAdapter, prefix: string, t: any) {
+  if (!t?.id) return;
+  const p = validatePrefix(prefix);
+  const isPg = db.engine === 'postgresql';
+  const ticketId = String(t.id).slice(0, 64);
+  const code = String(t.code || ticketId).slice(0, 64);
+  const params = [
+    ticketId,
+    code,
+    String(t.clientId || '').slice(0, 64),
+    encryptTicketClientJson(t.client || {}),
+    String(t.status || 'received').slice(0, 32),
+    String(t.urgency || 'standard').slice(0, 32),
+    t.assignedTechnicianId ? String(t.assignedTechnicianId).slice(0, 64) : null,
+    t.assignedTechnicianName ? String(t.assignedTechnicianName).slice(0, 128) : null,
+    JSON.stringify(t.device || {}),
+    String(t.reportedProblem || ''),
+    JSON.stringify(t.symptoms || []),
+    JSON.stringify(t.diagnosticNotes || []),
+    JSON.stringify(t.allocatedParts || []),
+    JSON.stringify(t.laborItems || []),
+    Number(t.intakeFee || 0),
+    Number(t.qualireparBonus || 0),
+    Number(t.depositPaid || 0),
+    Number(t.totalHT || 0),
+    Number(t.totalTVA || 0),
+    Number(t.totalTTC || 0),
+    Number(t.balanceDue || 0),
+    t.devis ? JSON.stringify(t.devis) : null,
+    t.tiimeInvoice ? JSON.stringify(t.tiimeInvoice) : null,
+    t.invoiceId ? String(t.invoiceId).slice(0, 64) : null,
+    t.invoiceNumber ? String(t.invoiceNumber).slice(0, 64) : null,
+    JSON.stringify(t.appliedAdjustments || []),
+    JSON.stringify(t.history || []),
+    t.originInterventionId ? String(t.originInterventionId).slice(0, 64) : null,
+    t.originInterventionNumber ? String(t.originInterventionNumber).slice(0, 64) : null,
+    hashTrackingToken(generateTrackingToken()),
+    new Date().toISOString(),
+    t.createdAt || new Date().toISOString(),
+    t.updatedAt || new Date().toISOString(),
+  ];
+  if (isPg) {
+    await db.query(
+      `INSERT INTO "${p}tickets" ("id_ticket", "code", "id_client", "client_json", "status", "urgency", "assigned_technician_id", "assigned_technician_name", "device_json", "reported_problem", "symptoms_json", "diagnostic_notes_json", "allocated_parts_json", "labor_items_json", "intake_fee", "qualirepar_bonus", "deposit_paid", "total_ht", "total_tva", "total_ttc", "balance_due", "devis_json", "tiime_invoice_json", "invoice_id", "invoice_number", "applied_credits_json", "history_json", "origin_intervention_id", "origin_intervention_number", "tracking_token_hash", "tracking_token_created_at", "created_at", "updated_at")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
+       ON CONFLICT ("id_ticket") DO UPDATE SET
+         "code" = EXCLUDED."code", "id_client" = EXCLUDED."id_client", "client_json" = EXCLUDED."client_json",
+         "status" = EXCLUDED."status", "urgency" = EXCLUDED."urgency", "assigned_technician_id" = EXCLUDED."assigned_technician_id",
+         "assigned_technician_name" = EXCLUDED."assigned_technician_name", "device_json" = EXCLUDED."device_json",
+         "reported_problem" = EXCLUDED."reported_problem", "symptoms_json" = EXCLUDED."symptoms_json",
+         "diagnostic_notes_json" = EXCLUDED."diagnostic_notes_json", "allocated_parts_json" = EXCLUDED."allocated_parts_json",
+         "labor_items_json" = EXCLUDED."labor_items_json", "intake_fee" = EXCLUDED."intake_fee",
+         "qualirepar_bonus" = EXCLUDED."qualirepar_bonus", "deposit_paid" = EXCLUDED."deposit_paid",
+         "total_ht" = EXCLUDED."total_ht", "total_tva" = EXCLUDED."total_tva", "total_ttc" = EXCLUDED."total_ttc",
+         "balance_due" = EXCLUDED."balance_due", "devis_json" = EXCLUDED."devis_json", "tiime_invoice_json" = EXCLUDED."tiime_invoice_json",
+         "invoice_id" = EXCLUDED."invoice_id", "invoice_number" = EXCLUDED."invoice_number",
+         "applied_credits_json" = EXCLUDED."applied_credits_json", "history_json" = EXCLUDED."history_json",
+         "origin_intervention_id" = EXCLUDED."origin_intervention_id", "origin_intervention_number" = EXCLUDED."origin_intervention_number",
+         "updated_at" = EXCLUDED."updated_at"`,
+      params
+    );
+  } else {
+    await db.query(
+      `INSERT INTO \`${p}tickets\` (\`id_ticket\`, \`code\`, \`id_client\`, \`client_json\`, \`status\`, \`urgency\`, \`assigned_technician_id\`, \`assigned_technician_name\`, \`device_json\`, \`reported_problem\`, \`symptoms_json\`, \`diagnostic_notes_json\`, \`allocated_parts_json\`, \`labor_items_json\`, \`intake_fee\`, \`qualirepar_bonus\`, \`deposit_paid\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`balance_due\`, \`devis_json\`, \`tiime_invoice_json\`, \`invoice_id\`, \`invoice_number\`, \`applied_credits_json\`, \`history_json\`, \`origin_intervention_id\`, \`origin_intervention_number\`, \`tracking_token_hash\`, \`tracking_token_created_at\`, \`created_at\`, \`updated_at\`)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         \`code\` = VALUES(\`code\`), \`id_client\` = VALUES(\`id_client\`), \`client_json\` = VALUES(\`client_json\`),
+         \`status\` = VALUES(\`status\`), \`urgency\` = VALUES(\`urgency\`), \`assigned_technician_id\` = VALUES(\`assigned_technician_id\`),
+         \`assigned_technician_name\` = VALUES(\`assigned_technician_name\`), \`device_json\` = VALUES(\`device_json\`),
+         \`reported_problem\` = VALUES(\`reported_problem\`), \`symptoms_json\` = VALUES(\`symptoms_json\`),
+         \`diagnostic_notes_json\` = VALUES(\`diagnostic_notes_json\`), \`allocated_parts_json\` = VALUES(\`allocated_parts_json\`),
+         \`labor_items_json\` = VALUES(\`labor_items_json\`), \`intake_fee\` = VALUES(\`intake_fee\`),
+         \`qualirepar_bonus\` = VALUES(\`qualirepar_bonus\`), \`deposit_paid\` = VALUES(\`deposit_paid\`),
+         \`total_ht\` = VALUES(\`total_ht\`), \`total_tva\` = VALUES(\`total_tva\`), \`total_ttc\` = VALUES(\`total_ttc\`),
+         \`balance_due\` = VALUES(\`balance_due\`), \`devis_json\` = VALUES(\`devis_json\`), \`tiime_invoice_json\` = VALUES(\`tiime_invoice_json\`),
+         \`invoice_id\` = VALUES(\`invoice_id\`), \`invoice_number\` = VALUES(\`invoice_number\`),
+         \`applied_credits_json\` = VALUES(\`applied_credits_json\`), \`history_json\` = VALUES(\`history_json\`),
+         \`origin_intervention_id\` = VALUES(\`origin_intervention_id\`), \`origin_intervention_number\` = VALUES(\`origin_intervention_number\`),
+         \`updated_at\` = VALUES(\`updated_at\`)`,
+      params
+    );
+  }
+}
+
 export function canActorAccessTicket(actor: AuthenticatedActor | undefined, ticket: any): boolean {
   if (!actor || actor.role === 'admin' || actor.role === 'receptionist') return true;
   if (actor.role === 'technician') {
@@ -1779,82 +1900,7 @@ export async function syncFullStateToDb(
         if (!t?.id) continue;
         // Row-level authorization check for non-admin/non-receptionist writers
         if (actor && !canActorAccessTicket(actor, t)) continue;
-        const params = [
-          t.id,
-          t.code,
-          t.clientId || '',
-          encryptTicketClientJson(t.client || {}),
-          t.status || 'received',
-          t.urgency || 'standard',
-          t.assignedTechnicianId || null,
-          t.assignedTechnicianName || null,
-          JSON.stringify(t.device || {}),
-          t.reportedProblem || '',
-          JSON.stringify(t.symptoms || []),
-          JSON.stringify(t.diagnosticNotes || []),
-          JSON.stringify(t.allocatedParts || []),
-          JSON.stringify(t.laborItems || []),
-          Number(t.intakeFee || 0),
-          Number(t.qualireparBonus || 0),
-          Number(t.depositPaid || 0),
-          Number(t.totalHT || 0),
-          Number(t.totalTVA || 0),
-          Number(t.totalTTC || 0),
-          Number(t.balanceDue || 0),
-          t.devis ? JSON.stringify(t.devis) : null,
-          t.tiimeInvoice ? JSON.stringify(t.tiimeInvoice) : null,
-          t.invoiceId || null,
-          t.invoiceNumber || null,
-          JSON.stringify(t.appliedAdjustments || []),
-          JSON.stringify(t.history || []),
-          t.originInterventionId || null,
-          t.originInterventionNumber || null,
-          hashTrackingToken(generateTrackingToken()),
-          new Date().toISOString(),
-          t.createdAt || new Date().toISOString(),
-          t.updatedAt || new Date().toISOString(),
-        ];
-        if (isPg) {
-          await db.query(
-            `INSERT INTO "${p}tickets" ("id_ticket", "code", "id_client", "client_json", "status", "urgency", "assigned_technician_id", "assigned_technician_name", "device_json", "reported_problem", "symptoms_json", "diagnostic_notes_json", "allocated_parts_json", "labor_items_json", "intake_fee", "qualirepar_bonus", "deposit_paid", "total_ht", "total_tva", "total_ttc", "balance_due", "devis_json", "tiime_invoice_json", "invoice_id", "invoice_number", "applied_credits_json", "history_json", "origin_intervention_id", "origin_intervention_number", "tracking_token_hash", "tracking_token_created_at", "created_at", "updated_at")
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
-             ON CONFLICT ("id_ticket") DO UPDATE SET
-               "code" = EXCLUDED."code", "id_client" = EXCLUDED."id_client", "client_json" = EXCLUDED."client_json",
-               "status" = EXCLUDED."status", "urgency" = EXCLUDED."urgency", "assigned_technician_id" = EXCLUDED."assigned_technician_id",
-               "assigned_technician_name" = EXCLUDED."assigned_technician_name", "device_json" = EXCLUDED."device_json",
-               "reported_problem" = EXCLUDED."reported_problem", "symptoms_json" = EXCLUDED."symptoms_json",
-               "diagnostic_notes_json" = EXCLUDED."diagnostic_notes_json", "allocated_parts_json" = EXCLUDED."allocated_parts_json",
-               "labor_items_json" = EXCLUDED."labor_items_json", "intake_fee" = EXCLUDED."intake_fee",
-               "qualirepar_bonus" = EXCLUDED."qualirepar_bonus", "deposit_paid" = EXCLUDED."deposit_paid",
-               "total_ht" = EXCLUDED."total_ht", "total_tva" = EXCLUDED."total_tva", "total_ttc" = EXCLUDED."total_ttc",
-               "balance_due" = EXCLUDED."balance_due", "devis_json" = EXCLUDED."devis_json", "tiime_invoice_json" = EXCLUDED."tiime_invoice_json",
-               "invoice_id" = EXCLUDED."invoice_id", "invoice_number" = EXCLUDED."invoice_number",
-               "applied_credits_json" = EXCLUDED."applied_credits_json", "history_json" = EXCLUDED."history_json",
-               "origin_intervention_id" = EXCLUDED."origin_intervention_id", "origin_intervention_number" = EXCLUDED."origin_intervention_number",
-               "updated_at" = EXCLUDED."updated_at"`,
-            params
-          );
-        } else {
-          await db.query(
-            `INSERT INTO \`${p}tickets\` (\`id_ticket\`, \`code\`, \`id_client\`, \`client_json\`, \`status\`, \`urgency\`, \`assigned_technician_id\`, \`assigned_technician_name\`, \`device_json\`, \`reported_problem\`, \`symptoms_json\`, \`diagnostic_notes_json\`, \`allocated_parts_json\`, \`labor_items_json\`, \`intake_fee\`, \`qualirepar_bonus\`, \`deposit_paid\`, \`total_ht\`, \`total_tva\`, \`total_ttc\`, \`balance_due\`, \`devis_json\`, \`tiime_invoice_json\`, \`invoice_id\`, \`invoice_number\`, \`applied_credits_json\`, \`history_json\`, \`origin_intervention_id\`, \`origin_intervention_number\`, \`tracking_token_hash\`, \`tracking_token_created_at\`, \`created_at\`, \`updated_at\`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-               \`code\` = VALUES(\`code\`), \`id_client\` = VALUES(\`id_client\`), \`client_json\` = VALUES(\`client_json\`),
-               \`status\` = VALUES(\`status\`), \`urgency\` = VALUES(\`urgency\`), \`assigned_technician_id\` = VALUES(\`assigned_technician_id\`),
-               \`assigned_technician_name\` = VALUES(\`assigned_technician_name\`), \`device_json\` = VALUES(\`device_json\`),
-               \`reported_problem\` = VALUES(\`reported_problem\`), \`symptoms_json\` = VALUES(\`symptoms_json\`),
-               \`diagnostic_notes_json\` = VALUES(\`diagnostic_notes_json\`), \`allocated_parts_json\` = VALUES(\`allocated_parts_json\`),
-               \`labor_items_json\` = VALUES(\`labor_items_json\`), \`intake_fee\` = VALUES(\`intake_fee\`),
-               \`qualirepar_bonus\` = VALUES(\`qualirepar_bonus\`), \`deposit_paid\` = VALUES(\`deposit_paid\`),
-               \`total_ht\` = VALUES(\`total_ht\`), \`total_tva\` = VALUES(\`total_tva\`), \`total_ttc\` = VALUES(\`total_ttc\`),
-               \`balance_due\` = VALUES(\`balance_due\`), \`devis_json\` = VALUES(\`devis_json\`), \`tiime_invoice_json\` = VALUES(\`tiime_invoice_json\`),
-               \`invoice_id\` = VALUES(\`invoice_id\`), \`invoice_number\` = VALUES(\`invoice_number\`),
-               \`applied_credits_json\` = VALUES(\`applied_credits_json\`), \`history_json\` = VALUES(\`history_json\`),
-               \`origin_intervention_id\` = VALUES(\`origin_intervention_id\`), \`origin_intervention_number\` = VALUES(\`origin_intervention_number\`),
-               \`updated_at\` = VALUES(\`updated_at\`)`,
-            params
-          );
-        }
+        await upsertTicketRecord(db, p, t);
       }
       if (canDeleteSensitive) {
         await deleteMissingIds(db, `${p}tickets`, 'id_ticket', state.tickets.map((t: any) => t.id).filter(Boolean));

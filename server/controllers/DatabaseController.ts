@@ -43,6 +43,7 @@ import {
   testDatabaseConnection,
   upsertClientRecord,
   upsertInvoiceRecord,
+  upsertTicketRecord,
   validateClientDto,
   validateInvoiceDto,
 } from '../classes/DatabaseManager';
@@ -1092,6 +1093,55 @@ export function registerDatabaseRoutes(app: Express) {
       }
     }
   );
+
+  app.post(
+    '/api/v1/tickets',
+    requireDbAuthIfUsersExist,
+    requireScope('tickets:write'),
+    requireRole(['admin', 'technician', 'receptionist']),
+    requireCsrfToken,
+    async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+    const rawTicket = req.body?.ticket || req.body;
+    if (!rawTicket || typeof rawTicket !== 'object' || !String(rawTicket.id || '').trim() || !String(rawTicket.code || '').trim()) {
+      res.status(400).json({ success: false, message: 'Identifiant et code du ticket SAV requis.' });
+      return;
+    }
+    if (!canActorAccessTicket(actor, rawTicket)) {
+      res.status(403).json({ success: false, code: 'FORBIDDEN_ROW', message: 'Accès interdit à ce dossier.' });
+      return;
+    }
+    let db: DbAdapter | null = null;
+    try {
+      db = await openConnection(currentDbConfig);
+      await ensureAllTables(db, currentDbConfig.prefix);
+      const p = validatePrefix(currentDbConfig.prefix);
+      const existingRows = await db.query(
+        `SELECT ${qId(db.engine, 'assigned_technician_id')} FROM ${qId(db.engine, `${p}tickets`)} WHERE ${qId(db.engine, 'id_ticket')} = ${ph(db.engine, 1)} LIMIT 1`,
+        [String(rawTicket.id).slice(0, 64)]
+      );
+      if (existingRows[0] && !canActorAccessTicket(actor, { assignedTechnicianId: existingRows[0].assigned_technician_id })) {
+        res.status(403).json({ success: false, code: 'FORBIDDEN_ROW', message: 'Accès interdit à ce dossier.' });
+        return;
+      }
+      await upsertTicketRecord(db, currentDbConfig.prefix, rawTicket);
+      cacheManager.invalidateNamespace('sql_lists');
+      cacheManager.invalidateNamespace('sql_status');
+      cacheManager.invalidateNamespace('tracking');
+      res.json({ success: true, ticketId: String(rawTicket.id), code: String(rawTicket.code) });
+    } catch (err: any) {
+      logger.sql('ERROR', 'DB_TICKET_UPSERT_ERROR', err?.message || 'Erreur sauvegarde ticket SQL');
+      res.status(500).json({ success: false, message: publicErrorMessage(err) });
+    } finally {
+      if (db) {
+        try {
+          await db.end();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
 
   app.post(
     '/api/v1/invoices',
