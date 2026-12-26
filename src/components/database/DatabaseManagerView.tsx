@@ -1135,7 +1135,6 @@ export const DatabaseManagerView: React.FC = () => {
       {activeTab === 'hosting' && (
         <div className="space-y-6">
           {/* Live Connection & Sync Status Banner */}
-          {/* Live Connection & Sync Status Banner */}
           <div className="p-5 rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-900 text-white shadow-md flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0">
             <div className="flex items-start gap-3 min-w-0 max-w-full flex-1">
               <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-slate-800 border border-slate-700 text-white">

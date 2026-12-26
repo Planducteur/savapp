@@ -169,6 +169,15 @@ try {
                 exit;
 
             case 'auth/login':
+                if (getenv('savapp_ENABLE_PHP_LOGIN') !== 'true') {
+                    http_response_code(403);
+                    echo json_encode([
+                        'success' => false,
+                        'code' => 'PHP_LOGIN_DISABLED',
+                        'message' => 'La connexion PHP directe est désactivée. Utilisez le serveur principal sécurisé.',
+                    ]);
+                    exit;
+                }
                 savapp_rate_limit_check($rootDir, 'php_login', 20, 60);
                 if ($DB_HOST === '' || $DB_NAME === '' || $DB_USER === '') {
                     http_response_code(503);
@@ -182,16 +191,50 @@ try {
                     echo json_encode(['success' => false, 'message' => 'Email et mot de passe requis.']);
                     exit;
                 }
+                $lockKey = 'php_lock_' . hash('sha256', $loginEmail);
+                $lockState = savapp_cache_get($rootDir, 'auth_lock', $lockKey);
+                if (is_array($lockState) && !empty($lockState['lockedUntil']) && (int)$lockState['lockedUntil'] > time()) {
+                    http_response_code(423);
+                    echo json_encode([
+                        'success' => false,
+                        'code' => PHP_LOGIN_ACCOUNT_LOCKED,
+                        'message' => 'Compte temporairement verrouillé suite à trop de tentatives. Réessayez plus tard.',
+                    ]);
+                    exit;
+                }
                 try {
                     $lPdo = savapp_get_pdo($cfg);
                     $stmt = $lPdo->prepare("SELECT `id_user`, `name`, `email`, `password_hash`, `role`, `title`, `has_passkey`, `has_totp_2fa`, `created_at` FROM `{$DB_PREFIX}users` WHERE LOWER(`email`) = ? LIMIT 1");
                     $stmt->execute([$loginEmail]);
                     $uRow = $stmt->fetch();
                     if (!$uRow || empty($uRow['password_hash']) || !password_verify($loginPass, (string)$uRow['password_hash'])) {
-                        http_response_code(401);
-                        echo json_encode(['success' => false, 'message' => 'Identifiants invalides.']);
+                        $fails = (is_array($lockState) ? (int)($lockState['fails'] ?? 0) : 0) + 1;
+                        $lockedUntil = $fails >= 5 ? time() + 900 : 0;
+                        savapp_cache_set($rootDir, 'auth_lock', $lockKey, ['fails' => $fails, 'lockedUntil' => $lockedUntil], 900);
+                        savapp_log($rootDir, 'security', 'WARN', 'PHP_LOGIN_FAILED', 'Tentative de connexion PHP invalide', ['fails' => $fails]);
+                        if ($lockedUntil > 0) {
+                            http_response_code(423);
+                            echo json_encode([
+                                'success' => false,
+                                'code' => PHP_LOGIN_ACCOUNT_LOCKED,
+                                'message' => 'Compte temporairement verrouillé suite à trop de tentatives.',
+                            ]);
+                        } else {
+                            http_response_code(401);
+                            echo json_encode(['success' => false, 'message' => 'Identifiants invalides.']);
+                        }
                         exit;
                     }
+                    if (!empty($uRow['has_totp_2fa'])) {
+                        http_response_code(403);
+                        echo json_encode([
+                            'success' => false,
+                            'code' => PHP_LOGIN_MFA_REQUIRED,
+                            'message' => 'Authentification à deux facteurs (2FA) requise via le serveur principal.',
+                        ]);
+                        exit;
+                    }
+                    savapp_cache_set($rootDir, 'auth_lock', $lockKey, ['fails' => 0, 'lockedUntil' => 0], 1);
                     $userObj = [
                         'id' => (string)$uRow['id_user'],
                         'name' => (string)$uRow['name'],
@@ -215,10 +258,10 @@ try {
                     echo json_encode([
                         'success' => true,
                         'user' => $userObj,
-                        'token' => $token,
                         'csrfToken' => $csrfToken,
                     ]);
                 } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION', savapp_public_error($e));
                     http_response_code(500);
                     echo json_encode(['success' => false, 'message' => 'Erreur serveur lors de la connexion.']);
                 }

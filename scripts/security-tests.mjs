@@ -455,7 +455,7 @@ async function run() {
     const dbCtrl = fs.readFileSync(path.join(ROOT, 'server', 'controllers', 'DatabaseController.ts'), 'utf8');
     assert.ok(dbCtrl.includes('adminDownloadRateLimiter'), 'Admin downloads must be rate limited');
     assert.ok(dbCtrl.includes('PHP_BRIDGE_DOWNLOAD_REMOVED'), 'PHP bridge download must be retired');
-    assert.equal(dbCtrl.includes("filename=\"savapp_api.php\""), false, 'Must not send savapp_api.php source directly');
+    assert.equal(dbCtrl.includes('filename="savapp_api.php"'), false, 'Must not send savapp_api.php source directly');
   });
 
   await test('PHP health is minimal and system/architecture + unpack_status require admin auth', async () => {
