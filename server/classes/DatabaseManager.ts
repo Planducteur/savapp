@@ -1767,7 +1767,7 @@ export async function syncFullStateToDb(
   const isPg = db.engine === 'postgresql';
   const state = stripPrototypePollution(rawState || {});
   const isAdmin = Boolean(actor && actor.role === 'admin');
-  const canDeleteSensitive = isAdmin;
+  const canDeleteSensitive = isAdmin && state.fullSnapshot === true;
 
   await db.beginTransaction();
   try {
@@ -1822,7 +1822,9 @@ export async function syncFullStateToDb(
           createdAt: u.createdAt || new Date().toISOString(),
         });
       }
-      await deleteMissingIds(db, `${p}users`, 'id_user', state.users.map((u: any) => u.id).filter(Boolean));
+      if (canDeleteSensitive) {
+        await deleteMissingIds(db, `${p}users`, 'id_user', state.users.map((u: any) => u.id).filter(Boolean));
+      }
     }
 
     if (Array.isArray(state.clients)) {
@@ -1902,9 +1904,7 @@ export async function syncFullStateToDb(
         if (actor && !canActorAccessTicket(actor, t)) continue;
         await upsertTicketRecord(db, p, t);
       }
-      if (canDeleteSensitive) {
-        await deleteMissingIds(db, `${p}tickets`, 'id_ticket', state.tickets.map((t: any) => t.id).filter(Boolean));
-      }
+      // Tickets have no delete UI and must never be wiped by a stale or partial sync payload.
     }
 
     const syncPayloadTable = async (
@@ -1956,7 +1956,8 @@ export async function syncFullStateToDb(
       await syncPayloadTable('catalog_services', 'id_service', state.catalogServices);
       await syncPayloadTable('modules', 'id_module', state.modules);
     }
-    await syncPayloadTable('invoices', 'id_invoice', state.invoices, { name: 'invoice_number', getter: (i) => i.invoiceNumber || i.id });
+    // NF525 compliance: issued invoices must never be deleted during sync.
+    await syncPayloadTable('invoices', 'id_invoice', state.invoices, { name: 'invoice_number', getter: (i) => i.invoiceNumber || i.id }, false);
     await syncPayloadTable('devis', 'id_devis', state.devisList, { name: 'devis_number', getter: (d) => d.devisNumber || d.id });
     await syncPayloadTable('credit_notes', 'id_credit', state.creditNotes, { name: 'credit_number', getter: (c) => c.creditNumber || c.id });
     await syncPayloadTable('vouchers', 'id_voucher', state.vouchers, { name: 'code', getter: (v) => v.code || v.id });
@@ -2012,9 +2013,7 @@ export async function syncFullStateToDb(
           );
         }
       }
-      if (canDeleteSensitive) {
-        await deleteMissingIds(db, `${p}pos_sales`, 'id_sale', state.posSalesHistory.map((s: any) => s.id).filter(Boolean));
-      }
+      // NF525 compliance: POS sales history must never be deleted during sync.
     }
 
     if (Array.isArray(state.auditLogs)) {

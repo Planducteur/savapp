@@ -217,6 +217,8 @@ class Store {
   private syncInFlight: Promise<{ success: boolean; message?: string }> | null = null;
   private syncQueued = false;
   private hasDirtySync = false;
+  private hasLoadedFromDb = false;
+  private pendingRemoteWrites = new Set<Promise<void>>();
   private companyLookupCache = new Map<string, { ts: number; results: CompanyLookupResult[] }>();
   private memoryCatalogs = new Map<string, any>();
   private activeCustomerTicketId: string | null = null;
@@ -509,6 +511,7 @@ class Store {
     this.tiimeConfig = { ...INITIAL_TIIME_CONFIG };
     this.memoryCatalogs.clear();
     this.activeCustomerTicketId = null;
+    this.hasLoadedFromDb = false;
   }
 
   private persistAllLocal() {
@@ -550,7 +553,15 @@ class Store {
   }
 
   hasPendingSync(): boolean {
-    return Boolean(this.syncTimer || this.syncInFlight || this.hasDirtySync);
+    return Boolean(this.syncTimer || this.syncInFlight || this.hasDirtySync || this.pendingRemoteWrites.size > 0);
+  }
+
+  private trackRemoteWrite(task: Promise<void>): Promise<void> {
+    this.pendingRemoteWrites.add(task);
+    task.finally(() => {
+      this.pendingRemoteWrites.delete(task);
+    });
+    return task;
   }
 
   private clearPendingSyncTimer() {
@@ -564,6 +575,9 @@ class Store {
     this.clearPendingSyncTimer();
     if (!this.dbConfig?.isConnected || !this.authenticated) {
       return { success: false, message: 'Non connecté.' };
+    }
+    while (this.pendingRemoteWrites.size > 0) {
+      await Promise.allSettled(Array.from(this.pendingRemoteWrites));
     }
     if (this.syncInFlight) {
       await this.syncInFlight;
@@ -592,6 +606,7 @@ class Store {
     this.clearPendingSyncTimer();
     this.syncQueued = false;
     this.hasDirtySync = false;
+    this.hasLoadedFromDb = false;
     this.authenticated = false;
     this.authToken = null;
     this.currentUser = { ...EMPTY_GUEST_USER };
@@ -618,79 +633,102 @@ class Store {
     }, delayMs);
   }
 
-  private async upsertTicketRemote(ticket: SAVTicket): Promise<void> {
-    if (!this.dbConfig?.isConnected || !this.authenticated) return;
-    try {
-      const resp = await httpClient.request('/api/v1/tickets', {
-        method: 'POST',
-        keepalive: true,
-        body: JSON.stringify({ ticket }),
-      });
-      if (resp.status === 401) {
-        const json = await resp.json().catch(() => ({}));
-        this.handleAuthExpired(json?.message);
-        return;
-      }
-      if (!resp.ok) {
-        const json = await resp.json().catch(() => ({}));
-        console.warn('[sav.app] Direct ticket upsert rejected:', resp.status, json?.message);
-        this.notifySyncError(json?.message || `Échec sauvegarde ticket (${resp.status}).`);
-        this.scheduleSyncToDatabase(300);
-      }
-    } catch (err) {
-      console.warn('[sav.app] Direct ticket upsert failed, fallback sync queued:', err);
-      this.scheduleSyncToDatabase(300);
-    }
+  private upsertTicketRemote(ticket: SAVTicket): Promise<void> {
+    if (!this.dbConfig?.isConnected || !this.authenticated) return Promise.resolve();
+    return this.trackRemoteWrite(
+      (async () => {
+        try {
+          const resp = await httpClient.request('/api/v1/tickets', {
+            method: 'POST',
+            keepalive: true,
+            body: JSON.stringify({ ticket }),
+          });
+          if (resp.status === 401) {
+            const json = await httpClient.safeParseJson(resp);
+            this.handleAuthExpired(json?.message);
+            return;
+          }
+          const json = await httpClient.safeParseJson(resp);
+          if (!resp.ok || (json && json.success === false)) {
+            console.warn('[sav.app] Direct ticket upsert rejected:', resp.status, json?.message);
+            this.hasDirtySync = true;
+            this.notifySyncError(json?.message || `Échec sauvegarde ticket (${resp.status}).`);
+            this.scheduleSyncToDatabase(300);
+          }
+        } catch (err) {
+          console.warn('[sav.app] Direct ticket upsert failed, fallback sync queued:', err);
+          this.hasDirtySync = true;
+          this.scheduleSyncToDatabase(300);
+        }
+      })()
+    );
   }
 
-  private async upsertClientRemote(client: Client): Promise<void> {
-    if (!this.dbConfig?.isConnected) return;
-    try {
-      const resp = await httpClient.request('/api/v1/clients', {
-        method: 'POST',
-        keepalive: true,
-        body: JSON.stringify({ client }),
-      });
-      if (resp.status === 401) {
-        const json = await resp.json().catch(() => ({}));
-        this.handleAuthExpired(json?.message);
-      }
-    } catch (err) {
-      console.warn('[sav.app] Direct client upsert failed, fallback sync queued:', err);
-    }
+  private upsertClientRemote(client: Client): Promise<void> {
+    if (!this.dbConfig?.isConnected || !this.authenticated) return Promise.resolve();
+    return this.trackRemoteWrite(
+      (async () => {
+        try {
+          const resp = await httpClient.request('/api/v1/clients', {
+            method: 'POST',
+            keepalive: true,
+            body: JSON.stringify({ client }),
+          });
+          if (resp.status === 401) {
+            const json = await httpClient.safeParseJson(resp);
+            this.handleAuthExpired(json?.message);
+          } else if (!resp.ok) {
+            const json = await httpClient.safeParseJson(resp);
+            this.hasDirtySync = true;
+            this.notifySyncError(json?.message || `Échec sauvegarde client (${resp.status}).`);
+          }
+        } catch (err) {
+          console.warn('[sav.app] Direct client upsert failed, fallback sync queued:', err);
+          this.hasDirtySync = true;
+        }
+      })()
+    );
   }
 
-  private async deleteClientRemote(clientId: string): Promise<void> {
-    if (!this.dbConfig?.isConnected) return;
-    try {
-      const resp = await httpClient.request(`/api/v1/clients/${encodeURIComponent(clientId)}`, {
-        method: 'DELETE',
-        keepalive: true,
-      });
-      if (resp.status === 401) {
-        const json = await resp.json().catch(() => ({}));
-        this.handleAuthExpired(json?.message);
-      }
-    } catch (err) {
-      console.warn('[sav.app] Direct client delete failed, fallback sync queued:', err);
-    }
+  private deleteClientRemote(clientId: string): Promise<void> {
+    if (!this.dbConfig?.isConnected || !this.authenticated) return Promise.resolve();
+    return this.trackRemoteWrite(
+      (async () => {
+        try {
+          const resp = await httpClient.request(`/api/v1/clients/${encodeURIComponent(clientId)}`, {
+            method: 'DELETE',
+            keepalive: true,
+          });
+          if (resp.status === 401) {
+            const json = await httpClient.safeParseJson(resp);
+            this.handleAuthExpired(json?.message);
+          }
+        } catch (err) {
+          console.warn('[sav.app] Direct client delete failed, fallback sync queued:', err);
+        }
+      })()
+    );
   }
 
-  private async upsertInvoiceRemote(invoice: Invoice, ticket?: SAVTicket): Promise<void> {
-    if (!this.dbConfig?.isConnected) return;
-    try {
-      const resp = await httpClient.request('/api/v1/invoices', {
-        method: 'POST',
-        keepalive: true,
-        body: JSON.stringify({ invoice, ticket }),
-      });
-      if (resp.status === 401) {
-        const json = await resp.json().catch(() => ({}));
-        this.handleAuthExpired(json?.message);
-      }
-    } catch (err) {
-      console.warn('[sav.app] Direct invoice upsert failed, fallback sync queued:', err);
-    }
+  private upsertInvoiceRemote(invoice: Invoice, ticket?: SAVTicket): Promise<void> {
+    if (!this.dbConfig?.isConnected || !this.authenticated) return Promise.resolve();
+    return this.trackRemoteWrite(
+      (async () => {
+        try {
+          const resp = await httpClient.request('/api/v1/invoices', {
+            method: 'POST',
+            keepalive: true,
+            body: JSON.stringify({ invoice, ticket }),
+          });
+          if (resp.status === 401) {
+            const json = await httpClient.safeParseJson(resp);
+            this.handleAuthExpired(json?.message);
+          }
+        } catch (err) {
+          console.warn('[sav.app] Direct invoice upsert failed, fallback sync queued:', err);
+        }
+      })()
+    );
   }
 
   logAudit(action: string, entityType: AuditLogEntry['entityType'], entityId: string, details: string) {
@@ -5437,10 +5475,13 @@ ${taxSummaryXml}
     }
     this.currentUser = data.user;
     this.authenticated = true;
-    try {
-      await this.pullFromDatabase({ mergePending: false });
-    } catch {
-      // non-fatal pull error on login
+    this.hasLoadedFromDb = false;
+    let pulled = await this.pullFromDatabase({ mergePending: false });
+    if (!pulled.success) {
+      pulled = await this.pullFromDatabase({ mergePending: false });
+    }
+    if (!pulled.success) {
+      this.notifySyncError(pulled.message || 'Impossible de charger les données existantes depuis la base SQL.');
     }
     this.logAudit(auditAction, 'rgpd', data.user.id, auditDetails);
     return data.user;
@@ -5501,7 +5542,11 @@ ${taxSummaryXml}
         this.authToken = String(data.token);
         httpClient.setAuthToken(this.authToken);
       }
-      this.currentUser = data.user;
+      this.currentUser = {
+        ...data.user,
+        id: data.user.id || data.user.sub || '',
+        name: data.user.name || data.user.email || '',
+      };
       this.authenticated = true;
       return {
         authenticated: true,
@@ -5806,7 +5851,13 @@ ${taxSummaryXml}
     if (this.currentUser?.id && this.authenticated) {
       this.logAudit('DECONNEXION_UTILISATEUR', 'rgpd', this.currentUser.id, `Déconnexion de session pour ${this.currentUser.name}`);
       try {
-        await this.flushPendingSync();
+        const flushed = await this.flushPendingSync();
+        if (!flushed.success && this.hasDirtySync) {
+          this.notifySyncError(
+            flushed.message ||
+              "Certaines modifications n'ont pas pu être enregistrées dans la base de données avant la déconnexion."
+          );
+        }
       } catch {
         // best-effort flush before revoking server session
       }
@@ -6534,6 +6585,7 @@ ${taxSummaryXml}
           this.currentUser = this.users[0];
         }
 
+        this.hasLoadedFromDb = true;
         this.dbConfig = {
           ...this.dbConfig,
           isConnected: true,
@@ -6567,6 +6619,7 @@ ${taxSummaryXml}
         const resp = await httpClient.request('/api/v1/database/sync', {
           method: 'POST',
           body: JSON.stringify({
+            fullSnapshot: this.hasLoadedFromDb,
             users: this.users,
             clients: this.clients,
             inventory: this.inventory,
@@ -6605,7 +6658,7 @@ ${taxSummaryXml}
             },
           }),
         });
-        const json = await resp.json().catch(() => ({}));
+        const json = (await httpClient.safeParseJson(resp)) || {};
         if (!resp.ok || !json.success) {
           this.hasDirtySync = true;
           if (resp.status === 401) {

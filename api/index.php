@@ -13,6 +13,7 @@
  */
 
 declare(strict_types=1);
+ini_set('display_errors', '0');
 
 const PHP_LOGIN_ACCOUNT_LOCKED = 'ACCOUNT_LOCKED';
 const PHP_LOGIN_MFA_REQUIRED = 'MFA_REQUIRED';
@@ -135,6 +136,22 @@ function savapp_safe_json(mixed $value, string $fallback = 'null'): string {
     return is_string($encoded) ? $encoded : $fallback;
 }
 
+function savapp_is_https_request(): bool {
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') return true;
+    $proto = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+    return $proto === 'https';
+}
+
+function savapp_is_schema_mismatch_error(Throwable $e): bool {
+    if (!($e instanceof PDOException)) return false;
+    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+    $driverCode = (int)($e->errorInfo[1] ?? 0);
+    if (in_array($sqlState, ['42S02', '42S22', '42P01', '42703', '22007', '01000', '22001', '22032'], true)) {
+        return true;
+    }
+    return in_array($driverCode, [1265, 1292, 1364, 1366, 1406, 3140], true);
+}
+
 function savapp_upsert_ticket_pdo(PDO $pdo, string $engine, string $DB_PREFIX, array $t): void {
     if (empty($t['id']) || empty($t['code'])) return;
     $cols = [
@@ -204,6 +221,17 @@ try {
                 $authRequired = false;
                 $dbConnected = false;
                 $hasUsers = false;
+                $sessionUser = null;
+                if (is_array($session)) {
+                    $sessionUser = [
+                        'id' => (string)($session['id'] ?? $session['sub'] ?? ''),
+                        'sub' => (string)($session['sub'] ?? $session['id'] ?? ''),
+                        'email' => (string)($session['email'] ?? ''),
+                        'role' => (string)($session['role'] ?? 'technician'),
+                        'name' => (string)($session['name'] ?? $session['email'] ?? ''),
+                        'title' => (string)($session['title'] ?? ''),
+                    ];
+                }
                 if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
                     try {
                         $pdo = savapp_get_pdo($cfg);
@@ -212,6 +240,25 @@ try {
                         $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
                         $hasUsers = $cnt > 0;
                         $authRequired = $hasUsers;
+                        if ($sessionUser !== null && $sessionUser['id'] !== '') {
+                            $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                            $uStmt = $pdo->prepare("SELECT {$q('id_user')}, {$q('name')}, {$q('email')}, {$q('role')}, {$q('title')}, {$q('phone')}, {$q('has_passkey')}, {$q('has_totp_2fa')}, {$q('created_at')} FROM {$uTbl} WHERE {$q('id_user')} = ? LIMIT 1");
+                            $uStmt->execute([$sessionUser['id']]);
+                            $uRow = $uStmt->fetch();
+                            if ($uRow) {
+                                $sessionUser = [
+                                    'id' => (string)$uRow['id_user'],
+                                    'name' => (string)$uRow['name'],
+                                    'email' => (string)$uRow['email'],
+                                    'role' => (string)$uRow['role'],
+                                    'title' => (string)($uRow['title'] ?? ''),
+                                    'phone' => (string)($uRow['phone'] ?? ''),
+                                    'hasPasskey' => (bool)$uRow['has_passkey'],
+                                    'has2FA' => (bool)$uRow['has_totp_2fa'],
+                                    'createdAt' => (string)($uRow['created_at'] ?? ''),
+                                ];
+                            }
+                        }
                     } catch (Throwable $ignored) {
                     }
                 }
@@ -221,7 +268,7 @@ try {
                     'authRequired' => $authRequired,
                     'dbConnected' => $dbConnected,
                     'hasUsers' => $hasUsers,
-                    'user' => $session,
+                    'user' => $sessionUser,
                     'csrfToken' => savapp_issue_csrf_token($rootDir, $subj),
                 ]);
                 exit;
@@ -306,7 +353,7 @@ try {
                     ];
                     $token = savapp_issue_bearer_token($rootDir, $userObj);
                     $csrfToken = savapp_issue_csrf_token($rootDir, 'usr:' . $userObj['id']);
-                    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                    $isHttps = savapp_is_https_request();
                     setcookie('savapp_access', $token, [
                         'expires' => time() + savapp_get_access_ttl_seconds(),
                         'path' => '/',
@@ -327,7 +374,7 @@ try {
                 exit;
 
             case 'auth/logout':
-                $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                $isHttps = savapp_is_https_request();
                 setcookie('savapp_access', '', [
                     'expires' => time() - 3600,
                     'path' => '/',
@@ -788,8 +835,7 @@ try {
                     savapp_cache_clear($rootDir);
                     echo json_encode(['success' => true, 'syncedAt' => date('c')]);
                 } catch (Throwable $e) {
-                    $sqlState = $e instanceof PDOException ? (string)($e->errorInfo[0] ?? $e->getCode()) : '';
-                    if (in_array($sqlState, ['42S02', '42S22', '42P01', '42703'], true)) {
+                    if (savapp_is_schema_mismatch_error($e)) {
                         try {
                             savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
                             $runSyncTx();
@@ -1454,8 +1500,7 @@ try {
                 try {
                     savapp_upsert_ticket_pdo($pdo, $DB_ENGINE, $DB_PREFIX, $t);
                 } catch (Throwable $te) {
-                    $sqlState = $te instanceof PDOException ? (string)($te->errorInfo[0] ?? $te->getCode()) : '';
-                    if (in_array($sqlState, ['42S02', '42S22', '42P01', '42703'], true)) {
+                    if (savapp_is_schema_mismatch_error($te)) {
                         savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
                         savapp_upsert_ticket_pdo($pdo, $DB_ENGINE, $DB_PREFIX, $t);
                     } else {
