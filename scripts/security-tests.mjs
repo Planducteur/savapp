@@ -370,7 +370,7 @@ async function run() {
     assert.equal(bridgePhp.includes('getStandalonePDO'), false, 'Legacy standalone SQL probe must be removed');
 
     const apiPhp = fs.readFileSync(path.join(ROOT, 'api', 'index.php'), 'utf8');
-    assert.ok(apiPhp.includes("getenv('savapp_ENABLE_PHP_LOGIN') !== 'true'"), 'PHP login must be opt-in only');
+    assert.ok(apiPhp.includes("getenv('savapp_ENABLE_PHP_LOGIN') === 'false'"), 'PHP login must support explicit opt-out via savapp_ENABLE_PHP_LOGIN=false');
     assert.ok(apiPhp.includes('ACCOUNT_LOCKED'), 'PHP login must enforce account lockout');
     assert.ok(apiPhp.includes('MFA_REQUIRED'), 'PHP login must block password-only bypass when 2FA is active');
   });

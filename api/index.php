@@ -169,7 +169,7 @@ try {
                 exit;
 
             case 'auth/login':
-                if (getenv('savapp_ENABLE_PHP_LOGIN') !== 'true') {
+                if (getenv('savapp_ENABLE_PHP_LOGIN') === 'false') {
                     http_response_code(403);
                     echo json_encode([
                         'success' => false,
