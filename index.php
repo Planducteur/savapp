@@ -67,16 +67,18 @@ if ($allowAutoBootstrap && file_exists($coreArchive) && !file_exists($installLoc
     }
 }
 
-if (!file_exists($configFile) && !file_exists($installLock) && file_exists($rootDir . '/install/index.php')) {
+$distHtml = $rootDir . '/dist/index.html';
+$rootHtml = $rootDir . '/index.html';
+if (!file_exists($configFile) && !file_exists($installLock) && !file_exists($distHtml) && file_exists($rootDir . '/install/index.php')) {
     header('Location: ./install/index.php', true, 302);
     exit;
 }
 
-$distHtml = $rootDir . '/dist/index.html';
-$rootHtml = $rootDir . '/index.html';
 if (file_exists($distHtml)) {
     header('Content-Type: text/html; charset=UTF-8');
-    readfile($distHtml);
+    $html = (string)file_get_contents($distHtml);
+    $html = str_replace(['="/assets/', '="./assets/'], '="./dist/assets/', $html);
+    echo $html;
     exit;
 }
 if (file_exists($rootHtml)) {

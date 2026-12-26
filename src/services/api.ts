@@ -5271,34 +5271,51 @@ ${taxSummaryXml}
     code?: string;
     message?: string;
     checkedAt?: string;
+    runtime?: string;
     checks?: {
-      node: { ok: boolean; version?: string };
+      node: { ok: boolean; version?: string; runtime?: string };
       sqlDrivers: { ok: boolean; postgresql: boolean; mysql: boolean };
       crypto: { ok: boolean };
       storage: { ok: boolean; cacheWritable: boolean; logsWritable: boolean };
       transport: { ok: boolean; https: boolean; localhost: boolean };
     };
   } | null> {
-    try {
-      const resp = await fetch('/api/v1/system/prerequisites', {
-        method: 'GET',
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const data = await httpClient.safeParseJson(resp);
-      if (!resp.ok) {
-        return {
-          success: false,
-          serverReachable: true,
+    const urls = ['./api/v1/system/prerequisites', './api/index.php?route=system/prerequisites'];
+    let lastErrorStatus: { status?: number; code?: string; message?: string; reachable: boolean } = { reachable: false };
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        const data = await httpClient.safeParseJson(resp);
+        if (resp.ok && data?.success) {
+          return { ...data, serverReachable: true, status: resp.status };
+        }
+        lastErrorStatus = {
+          reachable: true,
           status: resp.status,
           code: data?.code,
           message: data?.message,
         };
+        if (data && typeof data === 'object' && resp.status !== 404) {
+          break;
+        }
+      } catch {
+        // try next endpoint
       }
-      return data?.success ? { ...data, serverReachable: true, status: resp.status } : null;
-    } catch {
-      return { success: false, serverReachable: false };
     }
+    if (lastErrorStatus.reachable) {
+      return {
+        success: false,
+        serverReachable: true,
+        status: lastErrorStatus.status,
+        code: lastErrorStatus.code,
+        message: lastErrorStatus.message,
+      };
+    }
+    return { success: false, serverReachable: false };
   }
 
   // --- Audit Logs ---
@@ -8967,13 +8984,17 @@ SET FOREIGN_KEY_CHECKS = 1;
     let shouldTryDirectBrowser = false;
 
     try {
-      const res = await fetch(`/api/v1/companies/search?q=${encodeURIComponent(effective)}`, { signal });
-      const data = await res.json().catch(() => ({ success: false, results: [] }));
+      const res = await httpClient.request(`/api/v1/companies/search?q=${encodeURIComponent(effective)}`, {
+        method: 'GET',
+        skipAuth: true,
+        signal,
+      });
+      const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         return cacheAndReturn(Array.isArray(data.results) ? data.results : []);
       }
       serverMessage = data?.message || '';
-      shouldTryDirectBrowser = res.status === 429 || res.status >= 500;
+      shouldTryDirectBrowser = !data?.success || res.status === 404 || res.status === 429 || res.status >= 500;
     } catch (err: any) {
       if (err?.name === 'AbortError') throw err;
       shouldTryDirectBrowser = true;

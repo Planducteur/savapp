@@ -140,7 +140,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       const checks: SystemCheckItem[] = [
         {
           id: 'api_server',
-          label: 'Serveur API & Runtime Node.js',
+          label: 'Serveur API & Runtime PHP',
           required: 'Serveur joignable',
           current: isNoDbLocked
             ? 'Actif (BDD déconnectée — fail-closed)'
@@ -191,24 +191,31 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       transport.https || (typeof window !== 'undefined' && window.location.protocol === 'https:')
     );
 
+    const isPhpRuntime = (node as any).runtime === 'php' || serverRes.runtime === 'php';
     setSystemChecks([
       {
         id: 'node',
-        label: 'Serveur API & Runtime Node.js',
-        required: 'Node.js >= v18',
+        label: isPhpRuntime ? 'Serveur API & Runtime PHP' : 'Serveur API & Runtime Node.js',
+        required: isPhpRuntime ? 'PHP >= 8.0' : 'Node.js >= v18',
         current: node.ok
           ? node.version
             ? `${node.version} (Actif)`
+            : isPhpRuntime
+            ? 'PHP >= 8.0 (Actif)'
             : 'Node.js >= v18 (Actif)'
           : node.version
           ? `${node.version} (Obsolète)`
+          : isPhpRuntime
+          ? 'PHP < 8.0 (Obsolète)'
           : 'Node.js < v18 (Obsolète)',
         status: node.ok ? 'ok' : 'error',
       },
       {
         id: 'sql_drivers',
-        label: 'Pilotes SQL (Supabase / PostgreSQL & MySQL)',
-        required: 'pg & mysql2 chargés',
+        label: isPhpRuntime
+          ? 'Pilotes SQL (PDO MySQL / MariaDB)'
+          : 'Pilotes SQL (Supabase / PostgreSQL & MySQL)',
+        required: isPhpRuntime ? 'Extension pdo_mysql chargée' : 'pg & mysql2 chargés',
         current: sqlDrivers.ok
           ? `${sqlLabelParts.join(' & ')} prêts`
           : sqlLabelParts.length > 0

@@ -19,6 +19,35 @@ class HttpClientService {
   private csrfToken: string | null = null;
   private csrfPromise: Promise<string | null> | null = null;
   private refreshPromise: Promise<{ token: string | null; user?: any } | null> | null = null;
+  private usePhpFallback = false;
+
+  private toPhpApiUrl(url: string): string | null {
+    if (!url.startsWith('/api/v1/')) return null;
+    const rest = url.slice('/api/v1/'.length);
+    const qIdx = rest.indexOf('?');
+    const route = qIdx >= 0 ? rest.slice(0, qIdx) : rest;
+    const qs = qIdx >= 0 ? rest.slice(qIdx + 1) : '';
+    return `./api/index.php?route=${encodeURIComponent(route)}${qs ? '&' + qs : ''}`;
+  }
+
+  private isHtmlOr404(res: Response): boolean {
+    if (res.status === 404) return true;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return ct.includes('text/html');
+  }
+
+  private async fetchWithPhpFallback(url: string, init: RequestInit): Promise<Response> {
+    const phpUrl = this.toPhpApiUrl(url);
+    if (this.usePhpFallback && phpUrl) {
+      return fetch(phpUrl, init);
+    }
+    const res = await fetch(url, init);
+    if (phpUrl && this.isHtmlOr404(res)) {
+      this.usePhpFallback = true;
+      return fetch(phpUrl, init);
+    }
+    return res;
+  }
 
   constructor() {
     this.wipeBrowserTokenStorage();
@@ -135,7 +164,7 @@ class HttpClientService {
           if (token) headers['Authorization'] = `Bearer ${token}`;
         }
 
-        const res = await fetch('/api/v1/auth/csrf', {
+        const res = await this.fetchWithPhpFallback('/api/v1/auth/csrf', {
           method: 'GET',
           credentials: 'include',
           headers,
@@ -205,7 +234,7 @@ class HttpClientService {
       headers.set('X-savapp-CONFIG', JSON.stringify(options.dbConfigHeader));
     }
 
-    const res = await fetch(url, {
+    const res = await this.fetchWithPhpFallback(url, {
       credentials: options.credentials || 'include',
       ...options,
       method,
@@ -221,7 +250,7 @@ class HttpClientService {
           const freshCsrf = await this.ensureCsrfToken(true, skipAuth);
           if (freshCsrf) {
             headers.set('X-CSRF-Token', freshCsrf);
-            return fetch(url, {
+            return this.fetchWithPhpFallback(url, {
               credentials: options.credentials || 'include',
               ...options,
               method,

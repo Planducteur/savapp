@@ -28,13 +28,17 @@ DirectoryIndex index.php index.html
     RewriteRule ^(config|var|server|classes|src|node_modules|scripts|graphify-out)(/|$) - [F,L]
     RewriteRule ^install/(sql|install\.lock|savapp-manifest\.json) - [F,L]
 
+    # Servir les assets compilés React depuis /dist/assets/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^assets/(.*)$ dist/assets/$1 [L]
+
     # Route compilée des appels SPA /api/v1/* vers /api/index.php sur hébergement mutualisé
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^api/v1/(.*)$ api/index.php?route=$1 [QSA,L]
 
-    # Interdire l'accès/exécution direct de tout fichier PHP hors api/index.php
-    RewriteCond %{REQUEST_URI} !^/api/index\.php$ [NC]
+    # Interdire l'accès/exécution direct de tout fichier PHP hors points d'entrée autorisés
+    RewriteCond %{REQUEST_URI} !(^|/)(index\.php|api/index\.php|install/index\.php)$ [NC]
     RewriteRule \.(php|phtml|phar)$ - [F,L,NC]
 </IfModule>
 
