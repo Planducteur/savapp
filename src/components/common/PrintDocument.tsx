@@ -98,20 +98,58 @@ function isSameOriginUrl(href: string): boolean {
   }
 }
 
-async function collectDocumentStyles(): Promise<{
+function collectDocumentStyles(): {
   stylesHtml: string;
-  pendingExternalFallback: boolean;
-}> {
+  hasSameOriginLinks: boolean;
+} {
   const inlineBlocks: string[] = [];
-  const fallbackLinks: string[] = [];
-  const sameOriginToFetch: Array<{ href: string; mediaText: string }> = [];
+  const linkBlocks: string[] = [];
+  const seenHrefs = new Set<string>();
   const handledNodes = new Set<Element>();
-  let pendingExternalFallback = false;
+  let hasSameOriginLinks = false;
 
+  const pushLink = (href: string, mediaText: string) => {
+    if (!href) return;
+    let absHref = href;
+    try {
+      absHref = new URL(href, window.location.href).href;
+    } catch {
+      // Keep raw href
+    }
+    const key = `${absHref}|${mediaText}`;
+    if (seenHrefs.has(key)) return;
+    seenHrefs.add(key);
+    const mediaAttr =
+      mediaText && mediaText.toLowerCase() !== 'all'
+        ? ` media="${escapeTitle(mediaText)}"`
+        : '';
+    linkBlocks.push(`<link rel="stylesheet" href="${escapeTitle(absHref)}"${mediaAttr}>`);
+    if (isSameOriginUrl(absHref)) {
+      hasSameOriginLinks = true;
+    }
+  };
+
+  // Prefer native <link rel="stylesheet"> elements first so same-origin CSS obeys style-src 'self'
+  document.querySelectorAll('link[rel="stylesheet"]').forEach((el) => {
+    const link = el as HTMLLinkElement;
+    if (link.disabled) return;
+    handledNodes.add(link);
+    pushLink(link.href || link.getAttribute('href') || '', link.media?.trim() || '');
+  });
+
+  // Also capture any linked stylesheets attached dynamically via CSSOM not present as <link>
   Array.from(document.styleSheets).forEach((sheet) => {
     if (sheet.disabled) return;
     const owner = sheet.ownerNode as Element | null;
+    if (owner && handledNodes.has(owner)) return;
     const mediaText = sheet.media?.mediaText?.trim() || '';
+
+    if (sheet.href) {
+      if (owner) handledNodes.add(owner);
+      pushLink(sheet.href, mediaText);
+      return;
+    }
+
     try {
       const rules = sheet.cssRules;
       if (!rules) return;
@@ -127,63 +165,22 @@ async function collectDocumentStyles(): Promise<{
         if (owner) handledNodes.add(owner);
       }
     } catch {
-      if (sheet.href) {
-        if (owner) handledNodes.add(owner);
-        if (isSameOriginUrl(sheet.href)) {
-          sameOriginToFetch.push({ href: sheet.href, mediaText });
-        } else {
-          fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(sheet.href)}">`);
-        }
+      if (owner && owner.tagName.toLowerCase() === 'style') {
+        inlineBlocks.push(owner.outerHTML);
+        handledNodes.add(owner);
       }
     }
   });
 
-  // Fallback for any <style> or <link> not yet reflected in document.styleSheets
-  document.querySelectorAll('style, link[rel="stylesheet"]').forEach((el) => {
+  // Fallback for any remaining <style> tags not yet handled
+  document.querySelectorAll('style').forEach((el) => {
     if (handledNodes.has(el)) return;
-    if (el.tagName.toLowerCase() === 'link') {
-      const link = el as HTMLLinkElement;
-      if (link.href) {
-        if (isSameOriginUrl(link.href)) {
-          sameOriginToFetch.push({ href: link.href, mediaText: link.media?.trim() || '' });
-        } else {
-          fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(link.href)}">`);
-        }
-      }
-    } else {
-      inlineBlocks.push(el.outerHTML);
-    }
+    inlineBlocks.push(el.outerHTML);
   });
-
-  // Only performs async fetch in the rare case a same-origin stylesheet blocked cssRules
-  if (sameOriginToFetch.length > 0) {
-    await Promise.all(
-      sameOriginToFetch.map(async ({ href, mediaText }) => {
-        try {
-          const resp = await fetch(href, { credentials: 'same-origin' });
-          if (resp.ok) {
-            const cssText = await resp.text();
-            if (cssText.trim()) {
-              const wrapped =
-                mediaText && mediaText.toLowerCase() !== 'all'
-                  ? `@media ${mediaText} {\n${cssText}\n}`
-                  : cssText;
-              inlineBlocks.push(`<style>${escapeStyleText(wrapped)}</style>`);
-              return;
-            }
-          }
-        } catch {
-          // Fall back to <link> below
-        }
-        fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(href)}">`);
-        pendingExternalFallback = true;
-      })
-    );
-  }
 
   return {
-    stylesHtml: `${inlineBlocks.join('\n')}\n${fallbackLinks.join('\n')}`,
-    pendingExternalFallback,
+    stylesHtml: `${linkBlocks.join('\n')}\n${inlineBlocks.join('\n')}`,
+    hasSameOriginLinks,
   };
 }
 
@@ -245,7 +242,7 @@ export async function printDocument(options: PrintDocumentOptions): Promise<bool
 
   const pageSize: PrintPageSize = options.pageSize || 'A4';
   const clonedNode = cloneElementForPrint(targetElement);
-  const { stylesHtml, pendingExternalFallback } = await collectDocumentStyles();
+  const { stylesHtml, hasSameOriginLinks } = collectDocumentStyles();
   const pageCss = buildPageCss(pageSize, options.margin);
   const docTitle = escapeTitle(options.title || document.title || 'Document');
 
@@ -373,7 +370,7 @@ export async function printDocument(options: PrintDocumentOptions): Promise<bool
         }
       };
 
-      const pendingLinks = pendingExternalFallback
+      const pendingLinks = hasSameOriginLinks
         ? Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).filter((link) => {
             const linkEl = link as HTMLLinkElement;
             const href = linkEl.href || '';
@@ -396,7 +393,7 @@ export async function printDocument(options: PrintDocumentOptions): Promise<bool
           const tryOnce = () => {
             if (printed) return;
             printed = true;
-            triggerPrint();
+            requestAnimationFrame(() => triggerPrint());
           };
           const onDone = () => {
             pending -= 1;
@@ -410,7 +407,7 @@ export async function printDocument(options: PrintDocumentOptions): Promise<bool
             link.addEventListener('load', onDone, { once: true });
             link.addEventListener('error', onDone, { once: true });
           });
-          setTimeout(tryOnce, 1500);
+          setTimeout(tryOnce, 2500);
         }
       }
     } catch (err) {

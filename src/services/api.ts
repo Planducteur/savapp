@@ -2725,9 +2725,9 @@ class Store {
       issuedAt: new Date().toISOString(),
       status: 'pending_signature',
       validUntil: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10),
-      plannedParts: ticket.allocatedParts.map((p) => ({ ...p })),
+      plannedParts: (ticket.allocatedParts || []).map((p) => ({ ...p })),
       plannedLaborHT: Number(
-        ticket.laborItems.reduce((sum, l) => sum + (l.totalHT || 0), 0).toFixed(2)
+        (ticket.laborItems || []).reduce((sum, l) => sum + (l.totalHT || 0), 0).toFixed(2)
       ),
       plannedTotalHT: ticket.totalHT,
       plannedTotalTTC: ticket.totalTTC,

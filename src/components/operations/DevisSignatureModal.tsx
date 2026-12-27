@@ -24,16 +24,23 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
-  const [signerName] = useState(`${ticket.client.firstName} ${ticket.client.lastName}`);
+  const [signerName] = useState(
+    `${ticket.client?.firstName || ''} ${ticket.client?.lastName || ''}`.trim() || 'Client'
+  );
   const [sentToDisplay, setSentToDisplay] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
+  const isClosed = ticket.status === 'closed';
 
-  // Ensure devis exists
+  // Ensure devis exists on open tickets only; closed tickets stay viewable/printable without throwing
   useEffect(() => {
-    if (!ticket.devis) {
-      api.generateDevis(ticket.id);
+    if (!ticket.devis && !isClosed) {
+      try {
+        api.generateDevis(ticket.id);
+      } catch (err) {
+        console.warn('[DevisSignatureModal] Impossible de générer le devis :', err);
+      }
     }
-  }, [ticket.id, ticket.devis]);
+  }, [ticket.id, ticket.devis, isClosed]);
 
   const handleStartDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -86,6 +93,11 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
   };
 
   const handleValidateDevis = () => {
+    if (isClosed) {
+      setSignError("Ce ticket est clôturé : le devis reste consultable et imprimable sans signature.");
+      return;
+    }
+
     const canvas = canvasRef.current;
     let signatureSvg = ticket.devis?.clientSignatureSvg;
 
@@ -99,8 +111,12 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
     }
 
     setSignError(null);
-    const updated = api.signDevis(ticket.id, signatureSvg || '');
-    onDevisSigned(updated);
+    try {
+      const updated = api.signDevis(ticket.id, signatureSvg || '');
+      onDevisSigned(updated);
+    } catch (err: any) {
+      setSignError(err?.message || 'Impossible de valider la signature du devis.');
+    }
   };
 
   const shopInfo = api.getShopInfo();
@@ -249,27 +265,27 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                     <td className="px-3 py-2 text-right">{((ticket.intakeFee ?? 20) / 1.2).toFixed(2)} €</td>
                   </tr>
 
-                  {ticket.allocatedParts.map((part) => (
+                  {(ticket.allocatedParts || []).map((part) => (
                     <tr key={part.partId}>
                       <td className="px-3 py-2 font-sans font-medium text-slate-900">
                         {part.partName} <span className="text-[10px] text-slate-400 font-mono">({part.sku})</span>
                       </td>
                       <td className="px-3 py-2 text-right">{part.quantity}</td>
-                      <td className="px-3 py-2 text-right">{part.unitPriceHT.toFixed(2)} €</td>
+                      <td className="px-3 py-2 text-right">{Number(part.unitPriceHT || 0).toFixed(2)} €</td>
                       <td className="px-3 py-2 text-right">{part.tvaRate}%</td>
-                      <td className="px-3 py-2 text-right">{part.totalHT.toFixed(2)} €</td>
+                      <td className="px-3 py-2 text-right">{Number(part.totalHT || 0).toFixed(2)} €</td>
                     </tr>
                   ))}
 
-                  {ticket.laborItems.map((labor) => (
+                  {(ticket.laborItems || []).map((labor) => (
                     <tr key={labor.id}>
                       <td className="px-3 py-2 font-sans font-medium text-slate-900">
                         {labor.description}
                       </td>
                       <td className="px-3 py-2 text-right">1</td>
-                      <td className="px-3 py-2 text-right">{labor.rateHT.toFixed(2)} €</td>
+                      <td className="px-3 py-2 text-right">{Number(labor.rateHT || 0).toFixed(2)} €</td>
                       <td className="px-3 py-2 text-right">{labor.tvaRate}%</td>
-                      <td className="px-3 py-2 text-right">{labor.totalHT.toFixed(2)} €</td>
+                      <td className="px-3 py-2 text-right">{Number(labor.totalHT || 0).toFixed(2)} €</td>
                     </tr>
                   ))}
                 </tbody>
@@ -281,27 +297,27 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
               <div className="w-64 space-y-1.5 font-mono text-xs tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Sous-total HT :</span>
-                  <span>{ticket.totalHT.toFixed(2)} €</span>
+                  <span>{Number(ticket.totalHT || 0).toFixed(2)} €</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
                   <span>TVA (20.00%) :</span>
-                  <span>{ticket.totalTVA.toFixed(2)} €</span>
+                  <span>{Number(ticket.totalTVA || 0).toFixed(2)} €</span>
                 </div>
                 <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200">
                   <span>Montant Total TTC :</span>
-                  <span>{ticket.totalTTC.toFixed(2)} €</span>
+                  <span>{Number(ticket.totalTTC || 0).toFixed(2)} €</span>
                 </div>
 
-                {ticket.depositPaid > 0 && (
+                {Number(ticket.depositPaid || 0) > 0 && (
                   <div className="flex justify-between text-slate-900">
                     <span>Acompte réglé :</span>
-                    <span>-{ticket.depositPaid.toFixed(2)} €</span>
+                    <span>-{Number(ticket.depositPaid || 0).toFixed(2)} €</span>
                   </div>
                 )}
 
                 <div className="flex justify-between font-bold text-sm text-slate-900 pt-1.5 border-t border-slate-300">
                   <span>Net à payer TTC :</span>
-                  <span>{ticket.balanceDue.toFixed(2)} €</span>
+                  <span>{Number(ticket.balanceDue || 0).toFixed(2)} €</span>
                 </div>
               </div>
             </div>
@@ -352,51 +368,62 @@ export const DevisSignatureModal: React.FC<DevisSignatureModalProps> = ({
                 <>
                   {/* Interactive On-Screen Signature Canvas (hidden when printing) */}
                   <div className="space-y-2.5 print:hidden">
-                    {signError && (
-                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-medium">
-                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                        <span>{signError}</span>
+                    {isClosed ? (
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
+                        <span>
+                          Ce dossier a été clôturé sans signature préalable du devis. Vous pouvez tout de même consulter et imprimer ce devis A4 sans signature.
+                        </span>
                       </div>
+                    ) : (
+                      <>
+                        {signError && (
+                          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-medium">
+                            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>{signError}</span>
+                          </div>
+                        )}
+
+                        <div className="border-2 border-dashed border-slate-300 rounded-lg p-2 bg-slate-50 flex flex-col items-center">
+                          <canvas
+                            ref={canvasRef}
+                            width={500}
+                            height={120}
+                            onMouseDown={handleStartDrawing}
+                            onMouseMove={handleDraw}
+                            onMouseUp={handleStopDrawing}
+                            onMouseLeave={handleStopDrawing}
+                            onTouchStart={handleStartDrawing}
+                            onTouchMove={handleDraw}
+                            onTouchEnd={handleStopDrawing}
+                            className="bg-white rounded border border-slate-200 cursor-crosshair touch-none w-full max-w-lg h-28"
+                          />
+                          <div className="text-[11px] text-slate-400 mt-1">
+                            Signez ci-dessus avec la souris, le doigt ou un stylet
+                          </div>
+                        </div>
+
+                        <div className="flex justify-between items-center">
+                          <button
+                            type="button"
+                            onClick={handleClearSignature}
+                            className="flex items-center gap-1 px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 bg-slate-200 hover:bg-slate-300 rounded-md transition-colors"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Effacer</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={handleValidateDevis}
+                            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>Confirmer & Signer Électroniquement</span>
+                          </button>
+                        </div>
+                      </>
                     )}
-
-                    <div className="border-2 border-dashed border-slate-300 rounded-lg p-2 bg-slate-50 flex flex-col items-center">
-                      <canvas
-                        ref={canvasRef}
-                        width={500}
-                        height={120}
-                        onMouseDown={handleStartDrawing}
-                        onMouseMove={handleDraw}
-                        onMouseUp={handleStopDrawing}
-                        onMouseLeave={handleStopDrawing}
-                        onTouchStart={handleStartDrawing}
-                        onTouchMove={handleDraw}
-                        onTouchEnd={handleStopDrawing}
-                        className="bg-white rounded border border-slate-200 cursor-crosshair touch-none w-full max-w-lg h-28"
-                      />
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        Signez ci-dessus avec la souris, le doigt ou un stylet
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <button
-                        type="button"
-                        onClick={handleClearSignature}
-                        className="flex items-center gap-1 px-3 py-1.5 text-xs text-slate-600 hover:text-slate-900 bg-slate-200 hover:bg-slate-300 rounded-md transition-colors"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Effacer</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleValidateDevis}
-                        className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-colors"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>Confirmer & Signer Électroniquement</span>
-                      </button>
-                    </div>
 
                     <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
                       <div className="flex items-center gap-2.5 min-w-0">
