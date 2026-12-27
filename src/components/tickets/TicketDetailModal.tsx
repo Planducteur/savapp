@@ -32,7 +32,6 @@ import {
   ChevronDown,
   ChevronUp,
   RotateCcw,
-  TrendingUp,
 } from 'lucide-react';
 import { QrCodeSvg } from '@/src/components/common/QrCodeSvg';
 import { PatternPreviewSvg } from '@/src/components/common/PatternPreviewSvg';
@@ -410,8 +409,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     text: string;
   } | null>(null);
 
-  const varianceSummary = api.getTicketPartsVarianceAndMargin(ticket.id);
-
   const handleReturnPartToStock = (partId: string, partName: string, currentQty: number) => {
     if (isTicketClosed) return;
     setPartActionFeedback(null);
@@ -431,23 +428,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
       setPartActionFeedback({
         type: 'error',
         text: err.message || 'Impossible de retourner cette pièce en stock.',
-      });
-    }
-  };
-
-  const handleSnapshotDevis = () => {
-    setPartActionFeedback(null);
-    try {
-      const updated = api.snapshotTicketDevisParts(ticket.id);
-      setPartActionFeedback({
-        type: 'success',
-        text: 'Référence des pièces du devis enregistrée.',
-      });
-      onUpdate(updated);
-    } catch (err: any) {
-      setPartActionFeedback({
-        type: 'error',
-        text: err.message || 'Impossible de figer le devis.',
       });
     }
   };
@@ -951,213 +931,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
-              )}
-
-              {/* Suivi Pièces prévues (Devis) vs Réellement utilisées & Marge nette */}
-              {varianceSummary && (varianceSummary.rows.length > 0 || varianceSummary.returnedTotalTTC > 0 || ticket.devis) && (
-                <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-slate-700" />
-                      <h4 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider">
-                        Prévu devis vs réellement consommé &amp; marge
-                      </h4>
-                      {varianceSummary.isFullReturn && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/80">
-                          Retour / avoir complet
-                        </span>
-                      )}
-                      {!varianceSummary.isFullReturn && varianceSummary.returnedTotalTTC > 0 && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
-                          Avoir / remboursement partiel
-                        </span>
-                      )}
-                    </div>
-
-                    {ticket.devis && !varianceSummary.hasDevisSnapshot && !isTicketClosed && (
-                      <button
-                        type="button"
-                        onClick={handleSnapshotDevis}
-                        className="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-blue-50/70 hover:bg-blue-100/80 text-blue-800 border border-blue-200/70 cursor-pointer"
-                      >
-                        Figer la référence {ticket.devis.devisNumber}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Cost & Net Margin KPIs */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                      <div className="text-[10px] text-slate-500">Coût pièces HT</div>
-                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                        {varianceSummary.partsCostHT.toFixed(2)} €
-                      </div>
-                      {varianceSummary.hasDevisSnapshot && varianceSummary.partsDeltaHT !== 0 && (
-                        <div
-                          className={`text-[10px] font-mono ${
-                            varianceSummary.partsDeltaHT > 0 ? 'text-amber-700' : 'text-emerald-700'
-                          }`}
-                        >
-                          Écart devis : {varianceSummary.partsDeltaHT > 0 ? '+' : ''}
-                          {varianceSummary.partsDeltaHT.toFixed(2)} € HT
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                      <div className="text-[10px] text-slate-500">CA net HT</div>
-                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                        {varianceSummary.netRevenueHT.toFixed(2)} €
-                      </div>
-                      {varianceSummary.returnedTotalTTC > 0 && (
-                        <div className="text-[10px] font-mono text-rose-700">
-                          -{varianceSummary.returnedTotalTTC.toFixed(2)} € TTC avoir/remb.
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      className={`p-2.5 rounded-lg border ${
-                        varianceSummary.netMarginHT < 0
-                          ? 'bg-rose-50/60 border-rose-200/80'
-                          : 'bg-emerald-50/50 border-emerald-200/70'
-                      }`}
-                    >
-                      <div
-                        className={`text-[10px] ${
-                          varianceSummary.netMarginHT < 0 ? 'text-rose-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        Marge nette HT
-                      </div>
-                      <div
-                        className={`font-bold font-mono tabular-nums mt-0.5 ${
-                          varianceSummary.netMarginHT < 0 ? 'text-rose-900' : 'text-emerald-900'
-                        }`}
-                      >
-                        {varianceSummary.netMarginHT.toFixed(2)} €
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-500">
-                        {varianceSummary.netRevenueHT > 0
-                          ? `${varianceSummary.marginPercent.toFixed(1)} % du CA net`
-                          : 'Aucune recette nette'}
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
-                      <div className="text-[10px] text-slate-500">Écart pièces devis</div>
-                      <div className="font-bold font-mono tabular-nums text-slate-900 mt-0.5">
-                        {varianceSummary.hasDevisSnapshot
-                          ? `${varianceSummary.partsDeltaTTC > 0 ? '+' : ''}${varianceSummary.partsDeltaTTC.toFixed(2)} €`
-                          : '—'}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {varianceSummary.hasDevisSnapshot
-                          ? `Réf. ${varianceSummary.devisNumber || 'devis'}`
-                          : 'Sans devis figé'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Variance Table (shown when devis snapshot exists) */}
-                  {varianceSummary.hasDevisSnapshot && varianceSummary.rows.length > 0 && (
-                    <div className="border border-slate-200/80 rounded-lg overflow-hidden bg-white">
-                      <table className="w-full text-[11px] text-left">
-                        <thead className="bg-slate-50 text-slate-500 border-b border-slate-200/80">
-                          <tr>
-                            <th className="px-2.5 py-1.5">Pièce</th>
-                            <th className="px-2.5 py-1.5 text-center">Devis</th>
-                            <th className="px-2.5 py-1.5 text-center">Utilisé</th>
-                            <th className="px-2.5 py-1.5 text-center">Écart</th>
-                            <th className="px-2.5 py-1.5 text-right">Coût HT</th>
-                            <th className="px-2.5 py-1.5 text-right">Statut</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                          {varianceSummary.rows.map((row) => {
-                            const statusBadge =
-                              row.status === 'added'
-                                ? {
-                                    label: 'Ajoutée',
-                                    cls: 'bg-blue-50 text-blue-800 border-blue-200/70',
-                                  }
-                                : row.status === 'removed'
-                                ? {
-                                    label: 'Retournée',
-                                    cls: 'bg-amber-50 text-amber-800 border-amber-200/70',
-                                  }
-                                : row.status === 'changed'
-                                ? {
-                                    label: 'Modifiée',
-                                    cls: 'bg-violet-50 text-violet-800 border-violet-200/70',
-                                  }
-                                : {
-                                    label: 'Conforme',
-                                    cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/70',
-                                  };
-                            return (
-                              <tr key={row.partId}>
-                                <td className="px-2.5 py-1.5 font-sans text-slate-800">
-                                  <span className="font-medium">{row.partName}</span>
-                                  <span className="block text-[9px] font-mono text-slate-400">
-                                    {row.sku}
-                                  </span>
-                                </td>
-                                <td className="px-2.5 py-1.5 text-center text-slate-600">
-                                  {row.plannedQty}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-center font-semibold text-slate-900">
-                                  {row.actualQty}
-                                </td>
-                                <td
-                                  className={`px-2.5 py-1.5 text-center font-bold ${
-                                    row.deltaQty > 0
-                                      ? 'text-amber-700'
-                                      : row.deltaQty < 0
-                                      ? 'text-emerald-700'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {row.deltaQty > 0 ? `+${row.deltaQty}` : row.deltaQty}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-right text-slate-600">
-                                  {(row.actualQty * row.unitCostHT).toFixed(2)} €
-                                </td>
-                                <td className="px-2.5 py-1.5 text-right font-sans">
-                                  <span
-                                    className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold border ${statusBadge.cls}`}
-                                  >
-                                    {statusBadge.label}
-                                  </span>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  {varianceSummary.linkedCreditNotes.length > 0 && (
-                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="font-semibold text-slate-700">Avoir(s) / remboursement(s) :</span>
-                      {varianceSummary.linkedCreditNotes.map((cn) => (
-                        <span
-                          key={cn.id}
-                          className="px-2 py-0.5 rounded bg-white border border-rose-200/70 font-mono text-[10px] text-rose-800"
-                        >
-                          {cn.creditNumber} (-{cn.amountTTC.toFixed(2)} € TTC)
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {varianceSummary.isFullReturn && varianceSummary.partsCostHT > 0 && (
-                    <div className="text-[11px] text-rose-800 bg-rose-50/70 border border-rose-200/70 rounded-lg px-2.5 py-1.5">
-                      Avoir / retour complet détecté : le CA net est ramené à 0,00 €. Si la pièce a été récupérée en bon état, utilisez <strong>-1 stock</strong> (avant clôture) pour annuler aussi son coût.
-                    </div>
-                  )}
                 </div>
               )}
             </div>

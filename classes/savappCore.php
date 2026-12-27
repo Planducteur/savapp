@@ -104,7 +104,7 @@ function savapp_is_allowed_module_extension(string $relPath, ?bool $allowPhp = n
     $allowPhp = $allowPhp ?? (getenv('savapp_ALLOW_PHP_MODULES') === 'true');
     $ext = strtolower((string)pathinfo($relPath, PATHINFO_EXTENSION));
     if ($ext === '') return false;
-    $allowed = ['json', 'js', 'mjs', 'ts', 'css', 'html', 'md', 'txt', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'xml'];
+    $allowed = ['json', 'js', 'mjs', 'ts', 'tsx', 'css', 'html', 'md', 'txt', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'xml'];
     if ($allowPhp) {
         $allowed[] = 'php';
     }

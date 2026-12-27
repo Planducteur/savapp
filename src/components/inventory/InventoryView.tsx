@@ -45,6 +45,213 @@ interface InventoryViewProps {
   onStockUpdated: () => void;
 }
 
+const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+
+const parseMoneyInput = (raw: string): number | null => {
+  const normalized = raw.replace(/\s+/g, '').replace(',', '.');
+  if (normalized === '' || normalized === '.') return 0;
+  if (!/^\d*\.?\d*$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
+};
+
+interface InventoryPricingFieldsProps {
+  buyPriceHT: number;
+  sellPriceHT: number;
+  tvaRate: number;
+  detailedTvaLabels?: boolean;
+  onChange: (patch: { buyPriceHT?: number; sellPriceHT?: number; tvaRate?: number }) => void;
+}
+
+const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
+  buyPriceHT,
+  sellPriceHT,
+  tvaRate,
+  detailedTvaLabels = false,
+  onChange,
+}) => {
+  const safeTva = Number.isFinite(tvaRate) ? tvaRate : 20;
+  const factor = 1 + safeTva / 100;
+
+  const [buyMode, setBuyMode] = useState<'ht' | 'ttc'>('ht');
+  const [sellMode, setSellMode] = useState<'ht' | 'ttc'>('ht');
+
+  const [buyHtText, setBuyHtText] = useState(() => String(round2(buyPriceHT || 0)));
+  const [buyTtcText, setBuyTtcText] = useState(() => round2((buyPriceHT || 0) * factor).toFixed(2));
+  const [sellHtText, setSellHtText] = useState(() => String(round2(sellPriceHT || 0)));
+  const [sellTtcText, setSellTtcText] = useState(() => round2((sellPriceHT || 0) * factor).toFixed(2));
+
+  const handleBuyHtChange = (raw: string) => {
+    const val = parseMoneyInput(raw);
+    if (val === null) return;
+    setBuyMode('ht');
+    setBuyHtText(raw);
+    const ht = round2(val);
+    setBuyTtcText(raw.trim() === '' ? '' : round2(ht * factor).toFixed(2));
+    onChange({ buyPriceHT: ht });
+  };
+
+  const handleBuyTtcChange = (raw: string) => {
+    const val = parseMoneyInput(raw);
+    if (val === null) return;
+    setBuyMode('ttc');
+    setBuyTtcText(raw);
+    const ht = round2(val / factor);
+    setBuyHtText(raw.trim() === '' ? '' : ht.toFixed(2));
+    onChange({ buyPriceHT: ht });
+  };
+
+  const handleSellHtChange = (raw: string) => {
+    const val = parseMoneyInput(raw);
+    if (val === null) return;
+    setSellMode('ht');
+    setSellHtText(raw);
+    const ht = round2(val);
+    setSellTtcText(raw.trim() === '' ? '' : round2(ht * factor).toFixed(2));
+    onChange({ sellPriceHT: ht });
+  };
+
+  const handleSellTtcChange = (raw: string) => {
+    const val = parseMoneyInput(raw);
+    if (val === null) return;
+    setSellMode('ttc');
+    setSellTtcText(raw);
+    const ht = round2(val / factor);
+    setSellHtText(raw.trim() === '' ? '' : ht.toFixed(2));
+    onChange({ sellPriceHT: ht });
+  };
+
+  const handleTvaChange = (nextTva: number) => {
+    const nextFactor = 1 + nextTva / 100;
+    const patch: { buyPriceHT?: number; sellPriceHT?: number; tvaRate: number } = {
+      tvaRate: nextTva,
+    };
+
+    if (buyMode === 'ttc') {
+      const ttc = parseMoneyInput(buyTtcText) ?? 0;
+      const nextHt = round2(ttc / nextFactor);
+      setBuyHtText(buyTtcText.trim() === '' ? '' : nextHt.toFixed(2));
+      patch.buyPriceHT = nextHt;
+    } else {
+      const ht = parseMoneyInput(buyHtText) ?? 0;
+      setBuyTtcText(buyHtText.trim() === '' ? '' : round2(ht * nextFactor).toFixed(2));
+    }
+
+    if (sellMode === 'ttc') {
+      const ttc = parseMoneyInput(sellTtcText) ?? 0;
+      const nextHt = round2(ttc / nextFactor);
+      setSellHtText(sellTtcText.trim() === '' ? '' : nextHt.toFixed(2));
+      patch.sellPriceHT = nextHt;
+    } else {
+      const ht = parseMoneyInput(sellHtText) ?? 0;
+      setSellTtcText(sellHtText.trim() === '' ? '' : round2(ht * nextFactor).toFixed(2));
+    }
+
+    onChange(patch);
+  };
+
+  return (
+    <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-slate-700">
+          Tarification HT / TTC (calcul automatique)
+        </span>
+        <div className="flex items-center gap-2">
+          <label className="text-slate-600 text-[11px]">Taux TVA</label>
+          <select
+            value={safeTva}
+            onChange={(e) => handleTvaChange(Number(e.target.value))}
+            className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono text-xs"
+          >
+            <option value={20}>{detailedTvaLabels ? '20% (Normal)' : '20%'}</option>
+            <option value={10}>{detailedTvaLabels ? '10% (Intermédiaire)' : '10%'}</option>
+            <option value={5.5}>{detailedTvaLabels ? '5.5% (Réduit)' : '5.5%'}</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-slate-600">Prix Achat HT (€)</label>
+            {buyMode === 'ttc' && (
+              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+            )}
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={buyHtText}
+            onChange={(e) => handleBuyHtChange(e.target.value)}
+            placeholder="0.00"
+            className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
+              buyMode === 'ttc' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+            }`}
+          />
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-slate-600">Prix Achat TTC (€)</label>
+            {buyMode === 'ht' && (
+              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+            )}
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={buyTtcText}
+            onChange={(e) => handleBuyTtcChange(e.target.value)}
+            placeholder="0.00"
+            className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
+              buyMode === 'ht' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+            }`}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-slate-600">Prix Vente HT (€)</label>
+            {sellMode === 'ttc' && (
+              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+            )}
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={sellHtText}
+            onChange={(e) => handleSellHtChange(e.target.value)}
+            placeholder="0.00"
+            className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
+              sellMode === 'ttc' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+            }`}
+          />
+        </div>
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-slate-600">Prix Vente TTC (€)</label>
+            {sellMode === 'ht' && (
+              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+            )}
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={sellTtcText}
+            onChange={(e) => handleSellTtcChange(e.target.value)}
+            placeholder="0.00"
+            className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
+              sellMode === 'ht' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+            }`}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) => {
   const inventory = api.getInventory();
   const [activeStockType, setActiveStockType] = useState<StockType>('atelier');
@@ -1159,42 +1366,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-600 mb-1">Prix Achat HT (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={newItem.buyPriceHT}
-                    onChange={(e) => setNewItem({ ...newItem, buyPriceHT: Number(e.target.value) })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">Prix Vente HT (€)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={newItem.sellPriceHT}
-                    onChange={(e) => setNewItem({ ...newItem, sellPriceHT: Number(e.target.value) })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">Taux TVA</label>
-                  <select
-                    value={newItem.tvaRate}
-                    onChange={(e) => setNewItem({ ...newItem, tvaRate: Number(e.target.value) as 20 | 10 | 5.5 })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                  >
-                    <option value={20}>20% (Normal)</option>
-                    <option value={10}>10% (Intermédiaire)</option>
-                    <option value={5.5}>5.5% (Réduit)</option>
-                  </select>
-                </div>
-              </div>
+              <InventoryPricingFields
+                key={`add-${showAddModal ? 'open' : 'closed'}`}
+                buyPriceHT={newItem.buyPriceHT}
+                sellPriceHT={newItem.sellPriceHT}
+                tvaRate={newItem.tvaRate}
+                detailedTvaLabels
+                onChange={(patch) =>
+                  setNewItem((prev) => ({
+                    ...prev,
+                    ...(patch.buyPriceHT !== undefined ? { buyPriceHT: patch.buyPriceHT } : {}),
+                    ...(patch.sellPriceHT !== undefined ? { sellPriceHT: patch.sellPriceHT } : {}),
+                    ...(patch.tvaRate !== undefined ? { tvaRate: patch.tvaRate as 20 | 10 | 5.5 } : {}),
+                  }))
+                }
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
@@ -1536,40 +1722,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-slate-600 mb-1">Prix Achat HT</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editingItem.buyPriceHT}
-                    onChange={(e) => setEditingItem({ ...editingItem, buyPriceHT: Number(e.target.value) })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">Prix Vente HT</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editingItem.sellPriceHT}
-                    onChange={(e) => setEditingItem({ ...editingItem, sellPriceHT: Number(e.target.value) })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">Taux TVA</label>
-                  <select
-                    value={editingItem.tvaRate}
-                    onChange={(e) => setEditingItem({ ...editingItem, tvaRate: Number(e.target.value) })}
-                    className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
-                  >
-                    <option value={20}>20%</option>
-                    <option value={10}>10%</option>
-                    <option value={5.5}>5.5%</option>
-                  </select>
-                </div>
-              </div>
+              <InventoryPricingFields
+                key={`edit-${editingItem.id}`}
+                buyPriceHT={editingItem.buyPriceHT}
+                sellPriceHT={editingItem.sellPriceHT}
+                tvaRate={editingItem.tvaRate}
+                onChange={(patch) =>
+                  setEditingItem((prev) => (prev ? { ...prev, ...patch } : prev))
+                }
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>

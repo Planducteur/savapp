@@ -1956,17 +1956,17 @@ export async function syncFullStateToDb(
       await syncPayloadTable('catalog_services', 'id_service', state.catalogServices);
       await syncPayloadTable('modules', 'id_module', state.modules);
     }
-    // NF525 compliance: issued invoices must never be deleted during sync.
+    // NF525 & integrity protection: documents/logs without delete UI must never be deleted during sync.
     await syncPayloadTable('invoices', 'id_invoice', state.invoices, { name: 'invoice_number', getter: (i) => i.invoiceNumber || i.id }, false);
-    await syncPayloadTable('devis', 'id_devis', state.devisList, { name: 'devis_number', getter: (d) => d.devisNumber || d.id });
-    await syncPayloadTable('credit_notes', 'id_credit', state.creditNotes, { name: 'credit_number', getter: (c) => c.creditNumber || c.id });
-    await syncPayloadTable('vouchers', 'id_voucher', state.vouchers, { name: 'code', getter: (v) => v.code || v.id });
+    await syncPayloadTable('devis', 'id_devis', state.devisList, { name: 'devis_number', getter: (d) => d.devisNumber || d.id }, false);
+    await syncPayloadTable('credit_notes', 'id_credit', state.creditNotes, { name: 'credit_number', getter: (c) => c.creditNumber || c.id }, false);
+    await syncPayloadTable('vouchers', 'id_voucher', state.vouchers, { name: 'code', getter: (v) => v.code || v.id }, false);
     await syncPayloadTable('agenda_events', 'id_event', state.agendaEvents);
     await syncPayloadTable('interventions', 'id_intervention', state.interventions, {
       name: 'intervention_number',
       getter: (i) => i.interventionNumber || i.id,
-    });
-    await syncPayloadTable('warranties', 'id_warranty', state.warranties);
+    }, false);
+    await syncPayloadTable('warranties', 'id_warranty', state.warranties, undefined, false);
     await syncPayloadTable('police_register', 'id_entry', state.policeRegister, {
       name: 'entry_number',
       getter: (e) => Number(e.entryNumber || 0),
@@ -1974,7 +1974,7 @@ export async function syncFullStateToDb(
     if (isAdmin || actor?.role === 'receptionist') {
       await syncPayloadTable('expenses', 'id_expense', state.expenses);
     }
-    await syncPayloadTable('stock_movements', 'id_movement', state.stockMovements);
+    await syncPayloadTable('stock_movements', 'id_movement', state.stockMovements, undefined, false);
 
     if (Array.isArray(state.posSalesHistory)) {
       for (const s of state.posSalesHistory) {

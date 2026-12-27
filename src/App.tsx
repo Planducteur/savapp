@@ -48,20 +48,35 @@ const lazyNamed = <M extends Record<string, any>, K extends keyof M>(
 
 const moduleViewLoaders = import.meta.glob<Record<string, any>>('/modules/**/views/*.tsx');
 
+const resolveModuleViewLoader = (moduleFilePath: string) => {
+  const exact = moduleViewLoaders[moduleFilePath];
+  if (exact) return exact;
+  const normalized = moduleFilePath.replace(/\\/g, '/').toLowerCase();
+  const viewFileName = normalized.split('/').pop() || '';
+  const suffix = `/views/${viewFileName}`;
+  const entry = Object.entries(moduleViewLoaders).find(([key]) => {
+    const k = key.replace(/\\/g, '/').toLowerCase();
+    return k === normalized || k.endsWith(suffix) || (viewFileName && k.endsWith(`/${viewFileName}`));
+  });
+  return entry ? entry[1] : undefined;
+};
+
 const lazyModuleView = <P extends Record<string, any> = any>(
   moduleFilePath: string,
   exportName: string,
   fallbackTitle: string
 ): React.LazyExoticComponent<React.ComponentType<P>> =>
   React.lazy(async () => {
-    const loader = moduleViewLoaders[moduleFilePath];
+    const loader = resolveModuleViewLoader(moduleFilePath);
     if (!loader) {
       return {
         default: (() => (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2">
+          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center max-w-lg mx-auto my-8 space-y-2">
             <h2 className="text-base font-bold text-slate-900">{fallbackTitle}</h2>
             <p className="text-xs text-slate-500">
-              Ce module n&apos;est pas installé sur le disque. Vous pouvez le télécharger depuis l&apos;onglet Modules.
+              La vue de ce module n&apos;est pas incluse dans le build compilé (<span className="font-mono">dist/</span>).
+              Vérifiez que le dossier <span className="font-mono">{moduleFilePath.split('/views/')[0]}</span> est présent
+              sur le disque puis relancez un build (<span className="font-mono">npm run build</span>) ou réimportez le package compilé.
             </p>
           </div>
         )) as React.ComponentType<P>,

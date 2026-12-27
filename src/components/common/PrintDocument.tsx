@@ -51,6 +51,18 @@ function cloneElementForPrint(source: HTMLElement): HTMLElement {
     }
   });
 
+  // Resolve relative <img> src values to absolute URLs so they always load in the isolated iframe
+  const sourceImgs = Array.from(source.querySelectorAll('img'));
+  const clonedImgs = Array.from(clone.querySelectorAll('img'));
+  sourceImgs.forEach((srcImg, idx) => {
+    const targetImg = clonedImgs[idx];
+    if (!targetImg) return;
+    const resolved = srcImg.currentSrc || srcImg.src;
+    if (resolved) {
+      targetImg.setAttribute('src', resolved);
+    }
+  });
+
   // Remove interactive / non-print elements inside the cloned document
   clone.querySelectorAll('.print\\:hidden').forEach((el) => el.remove());
 
@@ -76,19 +88,103 @@ function cloneElementForPrint(source: HTMLElement): HTMLElement {
   return clone;
 }
 
-function collectDocumentStyles(): string {
-  let stylesHtml = '';
+const escapeStyleText = (css: string) => css.replace(/<\/style/gi, '<\\/style');
+
+function isSameOriginUrl(href: string): boolean {
+  try {
+    return new URL(href, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+async function collectDocumentStyles(): Promise<{
+  stylesHtml: string;
+  pendingExternalFallback: boolean;
+}> {
+  const inlineBlocks: string[] = [];
+  const fallbackLinks: string[] = [];
+  const sameOriginToFetch: Array<{ href: string; mediaText: string }> = [];
+  const handledNodes = new Set<Element>();
+  let pendingExternalFallback = false;
+
+  Array.from(document.styleSheets).forEach((sheet) => {
+    if (sheet.disabled) return;
+    const owner = sheet.ownerNode as Element | null;
+    const mediaText = sheet.media?.mediaText?.trim() || '';
+    try {
+      const rules = sheet.cssRules;
+      if (!rules) return;
+      const cssText = Array.from(rules)
+        .map((rule) => rule.cssText)
+        .join('\n');
+      if (cssText.trim()) {
+        const wrapped =
+          mediaText && mediaText.toLowerCase() !== 'all'
+            ? `@media ${mediaText} {\n${cssText}\n}`
+            : cssText;
+        inlineBlocks.push(`<style>${escapeStyleText(wrapped)}</style>`);
+        if (owner) handledNodes.add(owner);
+      }
+    } catch {
+      if (sheet.href) {
+        if (owner) handledNodes.add(owner);
+        if (isSameOriginUrl(sheet.href)) {
+          sameOriginToFetch.push({ href: sheet.href, mediaText });
+        } else {
+          fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(sheet.href)}">`);
+        }
+      }
+    }
+  });
+
+  // Fallback for any <style> or <link> not yet reflected in document.styleSheets
   document.querySelectorAll('style, link[rel="stylesheet"]').forEach((el) => {
+    if (handledNodes.has(el)) return;
     if (el.tagName.toLowerCase() === 'link') {
       const link = el as HTMLLinkElement;
       if (link.href) {
-        stylesHtml += `<link rel="stylesheet" href="${escapeTitle(link.href)}">`;
+        if (isSameOriginUrl(link.href)) {
+          sameOriginToFetch.push({ href: link.href, mediaText: link.media?.trim() || '' });
+        } else {
+          fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(link.href)}">`);
+        }
       }
     } else {
-      stylesHtml += el.outerHTML;
+      inlineBlocks.push(el.outerHTML);
     }
   });
-  return stylesHtml;
+
+  // Only performs async fetch in the rare case a same-origin stylesheet blocked cssRules
+  if (sameOriginToFetch.length > 0) {
+    await Promise.all(
+      sameOriginToFetch.map(async ({ href, mediaText }) => {
+        try {
+          const resp = await fetch(href, { credentials: 'same-origin' });
+          if (resp.ok) {
+            const cssText = await resp.text();
+            if (cssText.trim()) {
+              const wrapped =
+                mediaText && mediaText.toLowerCase() !== 'all'
+                  ? `@media ${mediaText} {\n${cssText}\n}`
+                  : cssText;
+              inlineBlocks.push(`<style>${escapeStyleText(wrapped)}</style>`);
+              return;
+            }
+          }
+        } catch {
+          // Fall back to <link> below
+        }
+        fallbackLinks.push(`<link rel="stylesheet" href="${escapeTitle(href)}">`);
+        pendingExternalFallback = true;
+      })
+    );
+  }
+
+  return {
+    stylesHtml: `${inlineBlocks.join('\n')}\n${fallbackLinks.join('\n')}`,
+    pendingExternalFallback,
+  };
 }
 
 function buildPageCss(pageSize: PrintPageSize, margin?: string): string {
@@ -120,7 +216,7 @@ function buildPageCss(pageSize: PrintPageSize, margin?: string): string {
   return `
     @page {
       size: ${sizeValue};
-      margin: ${margin || '12mm 15mm'};
+      margin: ${margin || '10mm 12mm'};
     }
     body {
       margin: 0;
@@ -138,27 +234,27 @@ function buildPageCss(pageSize: PrintPageSize, margin?: string): string {
  * Prints a DOM element in an isolated hidden iframe and triggers the browser's
  * native Print Dialog so the user can choose their printer or PDF output.
  */
-export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
+export async function printDocument(options: PrintDocumentOptions): Promise<boolean> {
+  const targetElement =
+    options.element || (options.targetId ? document.getElementById(options.targetId) : null);
+
+  if (!targetElement) {
+    window.print();
+    return true;
+  }
+
+  const pageSize: PrintPageSize = options.pageSize || 'A4';
+  const clonedNode = cloneElementForPrint(targetElement);
+  const { stylesHtml, pendingExternalFallback } = await collectDocumentStyles();
+  const pageCss = buildPageCss(pageSize, options.margin);
+  const docTitle = escapeTitle(options.title || document.title || 'Document');
+
+  // Check whether all existing images are already loaded so we can preserve user-gesture when possible
+  const allOriginalImagesLoaded = Array.from(targetElement.querySelectorAll('img')).every(
+    (img) => img.complete
+  );
+
   return new Promise((resolve) => {
-    const targetElement =
-      options.element || (options.targetId ? document.getElementById(options.targetId) : null);
-
-    if (!targetElement) {
-      window.print();
-      resolve(true);
-      return;
-    }
-
-    const pageSize: PrintPageSize = options.pageSize || 'A4';
-    const clonedNode = cloneElementForPrint(targetElement);
-    const stylesHtml = collectDocumentStyles();
-    const pageCss = buildPageCss(pageSize, options.margin);
-    const docTitle = escapeTitle(options.title || document.title || 'Document');
-
-    // Check whether all existing images are already loaded so we can preserve user-gesture when possible
-    const allOriginalImagesLoaded = Array.from(targetElement.querySelectorAll('img')).every(
-      (img) => img.complete
-    );
 
     try {
       const iframe = document.createElement('iframe');
@@ -235,6 +331,10 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
               img {
                 max-width: 100%;
               }
+              tr, .break-inside-avoid {
+                break-inside: avoid;
+                page-break-inside: avoid;
+              }
               ${(options.extraCss || '').replace(/</g, '\\3C ')}
             </style>
           </head>
@@ -273,14 +373,22 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
         }
       };
 
-      if (allOriginalImagesLoaded) {
+      const pendingLinks = pendingExternalFallback
+        ? Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).filter((link) => {
+            const linkEl = link as HTMLLinkElement;
+            const href = linkEl.href || '';
+            return isSameOriginUrl(href) && !linkEl.sheet;
+          })
+        : [];
+      const pendingImgs = Array.from(doc.querySelectorAll('img')).filter((img) => !img.complete);
+
+      if (allOriginalImagesLoaded && pendingLinks.length === 0 && pendingImgs.length === 0) {
         // Trigger immediately on next frame to keep browser user-activation intact
         requestAnimationFrame(() => {
           triggerPrint();
         });
       } else {
-        const imgs = Array.from(doc.querySelectorAll('img'));
-        let pending = imgs.filter((img) => !img.complete).length;
+        let pending = pendingLinks.length + pendingImgs.length;
         if (pending === 0) {
           requestAnimationFrame(() => triggerPrint());
         } else {
@@ -290,16 +398,19 @@ export function printDocument(options: PrintDocumentOptions): Promise<boolean> {
             printed = true;
             triggerPrint();
           };
-          imgs.forEach((img) => {
-            if (img.complete) return;
-            const onDone = () => {
-              pending -= 1;
-              if (pending <= 0) tryOnce();
-            };
+          const onDone = () => {
+            pending -= 1;
+            if (pending <= 0) tryOnce();
+          };
+          pendingImgs.forEach((img) => {
             img.addEventListener('load', onDone, { once: true });
             img.addEventListener('error', onDone, { once: true });
           });
-          setTimeout(tryOnce, 700);
+          pendingLinks.forEach((link) => {
+            link.addEventListener('load', onDone, { once: true });
+            link.addEventListener('error', onDone, { once: true });
+          });
+          setTimeout(tryOnce, 1500);
         }
       }
     } catch (err) {

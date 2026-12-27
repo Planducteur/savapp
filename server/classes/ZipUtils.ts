@@ -30,6 +30,7 @@ const ALLOWED_MODULE_EXTENSIONS = new Set([
   '.js',
   '.mjs',
   '.ts',
+  '.tsx',
   '.css',
   '.html',
   '.md',

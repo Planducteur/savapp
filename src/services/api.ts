@@ -1402,6 +1402,9 @@ class Store {
       this.dispatchHook('actionTicketClosed', { ticketCode: existing.code });
     }
     const updatedTicket = this.tickets.find((t) => t.id === ticketId)!;
+    if (status === 'repaired' || status === 'ready' || status === 'closed') {
+      this.ensureWarrantyForTicket(updatedTicket);
+    }
     void this.upsertTicketRemote(updatedTicket);
     return updatedTicket;
   }
@@ -2995,6 +2998,7 @@ class Store {
     );
 
     const updatedTicket = this.tickets.find((t) => t.id === ticketId)!;
+    this.ensureWarrantyForTicket(updatedTicket);
     void this.upsertInvoiceRemote(invoice, updatedTicket);
     return { ticket: updatedTicket, invoice };
   }
@@ -4287,6 +4291,7 @@ ${taxSummaryXml}
     this.posSalesHistory = [sale, ...this.posSalesHistory.filter((s) => s.id !== sale.id)];
     this.save(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.ensureWarrantiesForPOSSale(sale);
 
     this.logAudit(
       'VENTE_CAISSE_POS',
@@ -6531,6 +6536,7 @@ ${taxSummaryXml}
         if (Array.isArray(d.modules) && d.modules.length > 0) this.modules = d.modules;
         this.ensureDefaultModules();
         this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
+        this.syncMissingWarranties();
         if (d.shopInfo) this.shopInfo = d.shopInfo;
         if (d.tiimeConfig) this.tiimeConfig = d.tiimeConfig;
         if (Array.isArray(d.zReportsHistory)) this.zReportsHistory = d.zReportsHistory;
@@ -8917,6 +8923,224 @@ SET FOREIGN_KEY_CHECKS = 1;
     this.warranties = [newWarranty, ...this.warranties];
     this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
     return newWarranty;
+  }
+
+  private addMonthsToIsoDate(baseIso: string | undefined, months: number): {
+    repairDate: string;
+    warrantyExpiryDate: string;
+  } {
+    const parsed = baseIso ? new Date(baseIso) : new Date();
+    const start = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    const repairDate = start.toISOString().slice(0, 10);
+    const expiry = new Date(start.getTime());
+    expiry.setMonth(expiry.getMonth() + Math.max(1, Math.round(months)));
+    return {
+      repairDate,
+      warrantyExpiryDate: expiry.toISOString().slice(0, 10),
+    };
+  }
+
+  private computeWarrantyStatus(
+    warrantyExpiryDate: string,
+    current?: WarrantyItem['status']
+  ): WarrantyItem['status'] {
+    if (current === 'claim_open') return 'claim_open';
+    const diffDays = Math.ceil(
+      (new Date(warrantyExpiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+    );
+    if (Number.isNaN(diffDays)) return 'active';
+    if (diffDays < 0) return 'expired';
+    if (diffDays <= 30) return 'expiring_soon';
+    return 'active';
+  }
+
+  private buildWarrantyForTicket(ticket: SAVTicket): WarrantyItem | null {
+    if (!ticket?.code) return null;
+    if (!['repaired', 'ready', 'closed'].includes(ticket.status)) return null;
+    if (this.warranties.some((w) => w.ticketCode === ticket.code)) return null;
+
+    let maxPartMonths = 0;
+    let hasExplicitZeroOnly = ticket.allocatedParts.length > 0 && ticket.laborItems.length === 0;
+    for (const part of ticket.allocatedParts) {
+      const inv = this.inventory.find((i) => i.id === part.partId);
+      const months = inv?.warrantyMonths;
+      if (months !== undefined) {
+        if (months > 0) {
+          hasExplicitZeroOnly = false;
+          if (months > maxPartMonths) maxPartMonths = months;
+        }
+      } else {
+        hasExplicitZeroOnly = false;
+      }
+    }
+    if (hasExplicitZeroOnly) return null;
+
+    const warrantyMonths = maxPartMonths > 0 ? maxPartMonths : 3;
+    const { repairDate, warrantyExpiryDate } = this.addMonthsToIsoDate(
+      ticket.updatedAt || ticket.createdAt,
+      warrantyMonths
+    );
+
+    const descParts = [
+      ...ticket.allocatedParts.map((p) => p.partName).filter(Boolean),
+      ...ticket.laborItems.map((l) => l.description).filter(Boolean),
+    ];
+    const repairDescription =
+      descParts.length > 0
+        ? descParts.join(', ')
+        : ticket.reportedProblem || 'Réparation atelier';
+
+    const clientName = ticket.client
+      ? (
+          ticket.client.company
+            ? `${ticket.client.company} (${ticket.client.firstName || ''} ${ticket.client.lastName || ''})`.trim()
+            : `${ticket.client.firstName || ''} ${ticket.client.lastName || ''}`.trim()
+        ) || 'Client Atelier'
+      : 'Client Atelier';
+
+    const deviceLabel =
+      `${ticket.device?.brand || ''} ${ticket.device?.model || ''}`.trim() ||
+      `Appareil ${ticket.code}`;
+
+    return {
+      id: `war_tkt_${ticket.code.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+      ticketCode: ticket.code,
+      clientId: ticket.clientId || ticket.client?.id || 'atelier',
+      clientName,
+      clientPhone: ticket.client?.phone || '',
+      device: deviceLabel,
+      serialOrImei: ticket.device?.serialNumber || undefined,
+      repairDescription,
+      repairDate,
+      warrantyMonths,
+      warrantyExpiryDate,
+      status: this.computeWarrantyStatus(warrantyExpiryDate),
+      claims: [],
+    };
+  }
+
+  private buildWarrantiesForPOSSale(sale: POSSale): WarrantyItem[] {
+    if (!sale?.saleNumber || !Array.isArray(sale.items)) return [];
+    const created: WarrantyItem[] = [];
+    const matchedClient = sale.clientId
+      ? this.clients.find((c) => c.id === sale.clientId)
+      : undefined;
+
+    for (const item of sale.items) {
+      if (item.kind === 'giftcard' || item.kind === 'custom') continue;
+
+      let warrantyMonths = 0;
+      let warrantyTerms = '';
+      if (item.kind === 'stock') {
+        const inv = this.inventory.find((i) => i.id === item.itemId);
+        if (inv) {
+          warrantyMonths =
+            inv.warrantyMonths !== undefined
+              ? inv.warrantyMonths
+              : inv.stockType === 'boutique'
+              ? 24
+              : 12;
+          warrantyTerms = inv.warrantyTerms || '';
+        } else {
+          warrantyMonths = 12;
+        }
+      } else if (item.kind === 'service') {
+        const srv = this.catalogServices.find((s) => s.id === item.itemId);
+        if (srv && srv.warrantyMonths !== undefined) {
+          warrantyMonths = srv.warrantyMonths;
+        } else {
+          warrantyMonths = 3;
+        }
+      }
+
+      if (warrantyMonths <= 0) continue;
+
+      const deviceLabel = item.quantity > 1 ? `${item.name} (x${item.quantity})` : item.name;
+      const alreadyExists =
+        this.warranties.some(
+          (w) => w.ticketCode === sale.saleNumber && w.device === deviceLabel
+        ) ||
+        created.some(
+          (w) => w.ticketCode === sale.saleNumber && w.device === deviceLabel
+        );
+      if (alreadyExists) continue;
+
+      const { repairDate, warrantyExpiryDate } = this.addMonthsToIsoDate(
+        sale.timestamp,
+        warrantyMonths
+      );
+      const safeKey = `${sale.saleNumber}_${item.itemId || deviceLabel}`.replace(
+        /[^a-zA-Z0-9_-]/g,
+        '_'
+      );
+
+      created.push({
+        id: `war_pos_${safeKey.slice(0, 54)}`,
+        ticketCode: sale.saleNumber,
+        clientId: sale.clientId || 'walkin',
+        clientName: sale.clientName || 'Client Comptoir',
+        clientPhone: matchedClient?.phone || '',
+        device: deviceLabel,
+        serialOrImei: item.sku || undefined,
+        repairDescription:
+          item.kind === 'service'
+            ? `Prestation vendue en caisse${warrantyTerms ? ` · ${warrantyTerms}` : ''}`
+            : `Vente caisse${warrantyTerms ? ` · ${warrantyTerms}` : ''}`,
+        repairDate,
+        warrantyMonths,
+        warrantyExpiryDate,
+        status: this.computeWarrantyStatus(warrantyExpiryDate),
+        claims: [],
+      });
+    }
+
+    return created;
+  }
+
+  private ensureWarrantyForTicket(ticket: SAVTicket): void {
+    const entry = this.buildWarrantyForTicket(ticket);
+    if (!entry) return;
+    if (this.warranties.some((w) => w.id === entry.id)) return;
+    this.warranties = [entry, ...this.warranties];
+    this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+  }
+
+  private ensureWarrantiesForPOSSale(sale: POSSale): void {
+    const entries = this.buildWarrantiesForPOSSale(sale).filter(
+      (entry) => !this.warranties.some((w) => w.id === entry.id)
+    );
+    if (entries.length === 0) return;
+    this.warranties = [...entries, ...this.warranties];
+    this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+  }
+
+  syncMissingWarranties(): number {
+    const added: WarrantyItem[] = [];
+    const seenIds = new Set(this.warranties.map((w) => w.id));
+
+    for (const ticket of this.tickets) {
+      const entry = this.buildWarrantyForTicket(ticket);
+      if (entry && !seenIds.has(entry.id)) {
+        seenIds.add(entry.id);
+        added.push(entry);
+      }
+    }
+
+    for (const sale of this.posSalesHistory) {
+      const entries = this.buildWarrantiesForPOSSale(sale);
+      for (const entry of entries) {
+        if (!seenIds.has(entry.id)) {
+          seenIds.add(entry.id);
+          added.push(entry);
+        }
+      }
+    }
+
+    if (added.length > 0) {
+      this.warranties = [...added, ...this.warranties];
+      this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+    }
+    return added.length;
   }
 
   addWarrantyClaim(

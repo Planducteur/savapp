@@ -250,6 +250,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   );
   const [cashGiven, setCashGiven] = useState<number>(0);
   const [receiptSale, setReceiptSale] = useState<POSSale | null>(null);
+  const [receiptPaperWidth, setReceiptPaperWidth] = useState<'80mm' | '58mm'>('80mm');
 
   const activePaymentMethod: ShopPaymentMethod | undefined =
     configuredPaymentMethods.find((m) => m.id === selectedPaymentMethodId) || defaultPm;
@@ -2543,137 +2544,188 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
       {/* 2. Receipt Modal (New Sale & Réimprimer) */}
       {receiptSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div id="pos-print-receipt" className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm my-8 p-6 space-y-4 text-xs font-mono">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
-              <div className="flex items-center gap-2 text-slate-700 font-bold">
-                <CheckCircle2 className="w-5 h-5" />
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md my-8 overflow-hidden flex flex-col">
+            {/* Header with format selector (matching intake receipts) */}
+            <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 print:hidden">
+              <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+                <CheckCircle2 className="w-4 h-4 text-slate-700" />
                 <span className="font-sans">Ticket de Caisse</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setReceiptSale(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center bg-slate-200/70 p-0.5 rounded-lg text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setReceiptPaperWidth('80mm')}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      receiptPaperWidth === '80mm'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    80 mm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptPaperWidth('58mm')}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      receiptPaperWidth === '58mm'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    58 mm
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReceiptSale(null)}
+                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-3">
-              <div className="font-bold text-sm uppercase">{shopInfo.name || 'sav.app BOUTIQUE'}</div>
-              {(receiptSale.printCount || 0) >= 1 ? (
-                <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
-                  <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>
-                  <div className="text-[9px] font-semibold">
-                    Copie n° {receiptSale.printCount} · Impression n° {(receiptSale.printCount || 0) + 1}
-                  </div>
-                  {receiptSale.lastPrintedAt && (
-                    <div className="text-[9px] text-slate-700">
-                      Préc. : {new Date(receiptSale.lastPrintedAt).toLocaleString('fr-FR')}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="text-[9px] font-semibold tracking-[0.18em] text-slate-400">
-                  ORIGINAL
-                </div>
-              )}
-              <div className="text-[11px] text-slate-500">Ticket N° : {receiptSale.saleNumber}</div>
-              <div className="text-[10px] text-slate-400">
-                {new Date(receiptSale.timestamp).toLocaleString('fr-FR')} · {receiptSale.cashierName}
-              </div>
-              {receiptSale.clientName && (
-                <div className="text-[11px] text-slate-600">Client : {receiptSale.clientName}</div>
-              )}
-            </div>
-
-            <div className="space-y-1.5 border-b border-dashed border-slate-300 pb-3">
-              {receiptSale.items.map((line, idx) => (
-                <div key={idx} className="space-y-0.5">
-                  <div className="flex justify-between">
-                    <span className="truncate max-w-[190px]">
-                      {line.quantity}x {line.name}
-                    </span>
-                    <span>{line.totalTTC.toFixed(2)} €</span>
-                  </div>
-                  {line.generatedVoucherCode && (
-                    <div className="text-[10px] text-pink-700 font-bold">
-                      Code Carte Cadeau : {line.generatedVoucherCode}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-slate-600">
-                <span>Total HT :</span>
-                <span>{receiptSale.totalHT.toFixed(2)} €</span>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>TVA :</span>
-                <span>{receiptSale.totalTVA.toFixed(2)} €</span>
-              </div>
-              {receiptSale.discountAmount ? (
-                <div className="flex justify-between text-slate-900">
-                  <span>Remise ({receiptSale.discountPercent}%) :</span>
-                  <span>-{receiptSale.discountAmount.toFixed(2)} €</span>
-                </div>
-              ) : null}
-              {receiptSale.creditNoteDiscount ? (
-                <div className="flex justify-between text-slate-900">
-                  <span>Avoir ({receiptSale.creditNoteCode}) :</span>
-                  <span>-{receiptSale.creditNoteDiscount.toFixed(2)} €</span>
-                </div>
-              ) : null}
-              {receiptSale.voucherDiscount ? (
-                <div className="flex justify-between text-slate-900">
-                  <span>Bon d'achat ({receiptSale.voucherCode}) :</span>
-                  <span>-{receiptSale.voucherDiscount.toFixed(2)} €</span>
-                </div>
-              ) : null}
-              <div className="flex justify-between font-bold text-slate-900 text-sm pt-1 border-t border-slate-200">
-                <span>Total TTC :</span>
-                <span>{receiptSale.totalTTC.toFixed(2)} €</span>
-              </div>
-              <div className="flex justify-between text-[11px] text-slate-500 pt-1">
-                <span>Règlement :</span>
-                <span>{receiptSale.paymentMethodLabel || receiptSale.paymentMethod.toUpperCase()}</span>
-              </div>
-              {receiptSale.changeGiven ? (
-                <div className="flex justify-between text-slate-900 font-semibold">
-                  <span>Monnaie rendue :</span>
-                  <span>{receiptSale.changeGiven.toFixed(2)} €</span>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="pt-2 flex gap-2 font-sans print:hidden">
-              <PrintDocumentButton
-                targetId="pos-print-receipt"
-                documentTitle={`Ticket_Caisse_${receiptSale.saleNumber}${
-                  (receiptSale.printCount || 0) >= 1
-                    ? `_DUPLICATA_${(receiptSale.printCount || 0) + 1}`
-                    : ''
+            {/* Preview Stage */}
+            <div className="p-6 bg-slate-100 flex flex-col items-center max-h-[65vh] overflow-y-auto">
+              <div
+                id="pos-print-receipt"
+                className={`printable-receipt bg-white text-slate-900 font-mono shadow-md border border-slate-300 rounded-xs space-y-3 transition-all ${
+                  receiptPaperWidth === '80mm'
+                    ? 'w-[320px] p-5 text-xs'
+                    : 'w-[250px] p-4 text-[11px]'
                 }`}
-                pageSize="80mm"
-                label={(receiptSale.printCount || 0) >= 1 ? 'Réimprimer (DUPLICATA)' : 'Imprimer'}
-                onAfterPrint={() => {
-                  const updated = api.recordPosSalePrint(receiptSale.id);
-                  if (updated) {
-                    setReceiptSale(updated);
-                    triggerRefresh();
-                  }
-                }}
-                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 text-slate-800 rounded-lg font-medium flex items-center justify-center gap-1.5 text-xs cursor-pointer"
-                iconClassName="w-3.5 h-3.5"
-              />
-              <button
-                type="button"
-                onClick={() => setReceiptSale(null)}
-                className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold text-xs"
               >
-                Fermer
-              </button>
+                <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-3">
+                  <div className={`font-bold uppercase ${receiptPaperWidth === '80mm' ? 'text-sm' : 'text-xs'}`}>
+                    {shopInfo.name || 'sav.app BOUTIQUE'}
+                  </div>
+                  {(receiptSale.printCount || 0) >= 1 ? (
+                    <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
+                      <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>
+                      <div className="text-[9px] font-semibold">
+                        Copie n° {receiptSale.printCount} · Impression n° {(receiptSale.printCount || 0) + 1}
+                      </div>
+                      {receiptSale.lastPrintedAt && (
+                        <div className="text-[9px] text-slate-700">
+                          Préc. : {new Date(receiptSale.lastPrintedAt).toLocaleString('fr-FR')}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-[9px] font-semibold tracking-[0.18em] text-slate-400">
+                      ORIGINAL
+                    </div>
+                  )}
+                  <div className="text-[11px] text-slate-500">Ticket N° : {receiptSale.saleNumber}</div>
+                  <div className="text-[10px] text-slate-400">
+                    {new Date(receiptSale.timestamp).toLocaleString('fr-FR')} · {receiptSale.cashierName}
+                  </div>
+                  {receiptSale.clientName && (
+                    <div className="text-[11px] text-slate-600">Client : {receiptSale.clientName}</div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 border-b border-dashed border-slate-300 pb-3">
+                  {receiptSale.items.map((line, idx) => (
+                    <div key={idx} className="space-y-0.5">
+                      <div className="flex justify-between gap-2 items-start">
+                        <span className="flex-1 min-w-0 break-words">
+                          {line.quantity}x {line.name}
+                        </span>
+                        <span className="shrink-0 tabular-nums">{line.totalTTC.toFixed(2)} €</span>
+                      </div>
+                      {line.generatedVoucherCode && (
+                        <div className="text-[10px] text-pink-700 font-bold">
+                          Code Carte Cadeau : {line.generatedVoucherCode}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Total HT :</span>
+                    <span className="tabular-nums">{receiptSale.totalHT.toFixed(2)} €</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>TVA :</span>
+                    <span className="tabular-nums">{receiptSale.totalTVA.toFixed(2)} €</span>
+                  </div>
+                  {receiptSale.discountAmount ? (
+                    <div className="flex justify-between text-slate-900">
+                      <span>Remise ({receiptSale.discountPercent}%) :</span>
+                      <span className="tabular-nums">-{receiptSale.discountAmount.toFixed(2)} €</span>
+                    </div>
+                  ) : null}
+                  {receiptSale.creditNoteDiscount ? (
+                    <div className="flex justify-between text-slate-900">
+                      <span>Avoir ({receiptSale.creditNoteCode}) :</span>
+                      <span className="tabular-nums">-{receiptSale.creditNoteDiscount.toFixed(2)} €</span>
+                    </div>
+                  ) : null}
+                  {receiptSale.voucherDiscount ? (
+                    <div className="flex justify-between text-slate-900">
+                      <span>Bon d'achat ({receiptSale.voucherCode}) :</span>
+                      <span className="tabular-nums">-{receiptSale.voucherDiscount.toFixed(2)} €</span>
+                    </div>
+                  ) : null}
+                  <div
+                    className={`flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-200 ${
+                      receiptPaperWidth === '80mm' ? 'text-sm' : 'text-xs'
+                    }`}
+                  >
+                    <span>Total TTC :</span>
+                    <span className="tabular-nums">{receiptSale.totalTTC.toFixed(2)} €</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-[11px] text-slate-500 pt-1">
+                    <span>Règlement :</span>
+                    <span className="text-right">{receiptSale.paymentMethodLabel || receiptSale.paymentMethod.toUpperCase()}</span>
+                  </div>
+                  {receiptSale.changeGiven ? (
+                    <div className="flex justify-between text-slate-900 font-semibold">
+                      <span>Monnaie rendue :</span>
+                      <span className="tabular-nums">{receiptSale.changeGiven.toFixed(2)} €</span>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer actions */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-white space-y-2 print:hidden">
+              <div className="text-[11px] text-slate-500 text-center">
+                Format ticket client : <span className="font-mono font-semibold text-slate-700">{receiptPaperWidth}</span>
+              </div>
+              <div className="flex gap-2 font-sans">
+                <PrintDocumentButton
+                  targetId="pos-print-receipt"
+                  documentTitle={`Ticket_Caisse_${receiptSale.saleNumber}_${receiptPaperWidth}${
+                    (receiptSale.printCount || 0) >= 1
+                      ? `_DUPLICATA_${(receiptSale.printCount || 0) + 1}`
+                      : ''
+                  }`}
+                  pageSize={receiptPaperWidth}
+                  label={(receiptSale.printCount || 0) >= 1 ? 'Réimprimer (DUPLICATA)' : 'Imprimer'}
+                  onAfterPrint={() => {
+                    const updated = api.recordPosSalePrint(receiptSale.id);
+                    if (updated) {
+                      setReceiptSale(updated);
+                      triggerRefresh();
+                    }
+                  }}
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-75 text-slate-800 rounded-lg font-medium flex items-center justify-center gap-1.5 text-xs cursor-pointer"
+                  iconClassName="w-3.5 h-3.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => setReceiptSale(null)}
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold text-xs cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
             </div>
           </div>
         </div>

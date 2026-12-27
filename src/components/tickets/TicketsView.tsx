@@ -19,7 +19,7 @@ import {
   Plus,
   Printer,
   FileText,
-  ShieldCheck,
+  Receipt,
   Filter,
   LayoutList,
   Columns3,
@@ -531,13 +531,13 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         </td>
 
                         {/* Quick Actions */}
-                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1">
+                        <td className="py-3.5 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-0.5">
                             <button
                               type="button"
                               title="Reçu client & Étiquettes produit"
                               onClick={() => onOpenReceipt(t)}
-                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer"
                             >
                               <Printer className="w-4 h-4" />
                             </button>
@@ -546,18 +546,22 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               type="button"
                               title="Devis & Signature"
                               onClick={() => onOpenDevis(t)}
-                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer"
                             >
                               <FileText className="w-4 h-4" />
                             </button>
 
                             <button
                               type="button"
-                              title="Facture Normalisée"
+                              title={t.invoiceNumber ? `Voir / Imprimer la Facture ${t.invoiceNumber}` : 'Créer / Voir la Facture'}
                               onClick={() => onOpenTiime(t)}
-                              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                              className={`p-2 rounded-lg transition-colors min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer ${
+                                t.invoiceNumber
+                                  ? 'text-slate-900 hover:bg-slate-100'
+                                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                              }`}
                             >
-                              <ShieldCheck className="w-4 h-4" />
+                              <Receipt className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -623,10 +627,12 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenTiime(t)}
-                        className="p-2 text-slate-700 hover:bg-slate-50 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
-                        title="Facture"
+                        className={`p-2 hover:bg-slate-100 rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center ${
+                          t.invoiceNumber ? 'text-slate-900' : 'text-slate-600'
+                        }`}
+                        title={t.invoiceNumber ? `Voir / Imprimer la Facture ${t.invoiceNumber}` : 'Créer / Voir la Facture'}
                       >
-                        <ShieldCheck className="w-4 h-4" />
+                        <Receipt className="w-4 h-4" />
                       </button>
                     </div>
                   </div>

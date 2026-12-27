@@ -89,6 +89,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
     }
   }, [activeSection]);
 
+  React.useEffect(() => {
+    if (activeTab === 'warranties' && api.syncMissingWarranties() > 0) {
+      onDataUpdated();
+    }
+  }, [activeTab, onDataUpdated]);
+
   const handleTabChange = (tab: 'invoices' | 'devis' | 'credit_notes' | 'agenda' | 'warranties' | 'police_register') => {
     setActiveTab(tab);
     if (onNavigateSection) {
@@ -1969,7 +1975,10 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
                     <div>
                       <h4 className="font-bold text-slate-900 text-sm">{w.device}</h4>
-                      <p className="text-xs text-slate-600 mt-0.5">Client : <strong>{w.clientName}</strong> ({w.clientPhone})</p>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Client : <strong>{w.clientName}</strong>
+                        {w.clientPhone ? ` (${w.clientPhone})` : ''}
+                      </p>
                       {w.serialOrImei && (
                         <p className="text-[11px] font-mono text-slate-400">S/N - IMEI : {w.serialOrImei}</p>
                       )}
@@ -1980,7 +1989,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <strong>Prestation couverte :</strong> {w.repairDescription}
                       </div>
                       <div className="flex justify-between text-[11px] text-slate-500">
-                        <span>Réparé le : {w.repairDate}</span>
+                        <span>Date : {w.repairDate}</span>
                         <span>Durée : <strong>{w.warrantyMonths} mois</strong></span>
                       </div>
                       <div className="text-[11px] text-slate-600 font-semibold">
