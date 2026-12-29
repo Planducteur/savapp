@@ -347,6 +347,8 @@ export interface InventoryItem {
   warrantyTerms?: string; // Conditions / mentions de garantie
   posUnavailable?: boolean; // Masqué / indisponible temporairement en caisse POS
   posSortOrder?: number; // Ordre personnalisé en caisse POS (glisser-déposer)
+  policeEntryId?: string; // Lien vers l'entrée du Livre de Police (rachat d'occasion)
+  policeEntryNumber?: number; // N° d'ordre du Livre de Police
 }
 
 export interface StockReplenishmentSuggestion {
@@ -1170,6 +1172,8 @@ export interface PoliceRegisterEntry {
   salePrice?: number;
   saleInvoiceNumber?: string;
   buyerIdentity?: string;
+  inventoryItemId?: string; // Article Boutique/POS créé depuis ce rachat
+  inventorySku?: string; // SKU de l'article mis en vente en caisse
   officerName: string;
   sellerSignatureSvg?: string;
   notes?: string;

@@ -58,6 +58,7 @@ import {
   Loader2,
   Mail,
   LayoutGrid,
+  ShoppingBag,
 } from 'lucide-react';
 
 interface OperationsHubViewProps {
@@ -122,6 +123,23 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
   const [showNewWarrantyClaimModal, setShowNewWarrantyClaimModal] = useState<WarrantyItem | null>(null);
   const [showPoliceRegisterPrintModal, setShowPoliceRegisterPrintModal] = useState(false);
   const [selectedPoliceCessionForPrint, setSelectedPoliceCessionForPrint] = useState<PoliceRegisterEntry | null>(null);
+  const [policeEntryToSell, setPoliceEntryToSell] = useState<PoliceRegisterEntry | null>(null);
+  const [policeSellForm, setPoliceSellForm] = useState<{
+    name: string;
+    sellPriceTTC: string;
+    tvaRate: number;
+    category: string;
+    warrantyMonths: number;
+    locationShelf: string;
+  }>({
+    name: '',
+    sellPriceTTC: '',
+    tvaRate: 20,
+    category: 'Occasion / Reconditionné',
+    warrantyMonths: 6,
+    locationShelf: '',
+  });
+  const [policeSellError, setPoliceSellError] = useState<string | null>(null);
   const [invoiceForCreditOrRefund, setInvoiceForCreditOrRefund] = useState<Invoice | null>(null);
   const [creditRefundForm, setCreditRefundForm] = useState<{
     mode: 'avoir' | 'refund';
@@ -2123,16 +2141,63 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4 font-sans">
                           {entry.status === 'in_stock' ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
-                              En Stock
-                            </span>
+                            <div className="flex flex-col items-start gap-1.5">
+                              {entry.inventoryItemId ? (
+                                <>
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
+                                    <ShoppingBag className="w-3 h-3" />
+                                    En vente Caisse
+                                  </span>
+                                  {entry.inventorySku && (
+                                    <div className="text-[10px] text-slate-500 font-mono">{entry.inventorySku}</div>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                                    En Stock
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const suggestedPrice =
+                                        entry.estimatedValue && entry.estimatedValue > 0
+                                          ? entry.estimatedValue
+                                          : Math.max(10, Math.round(entry.purchasePrice * 1.5));
+                                      setPoliceSellError(null);
+                                      setPoliceSellForm({
+                                        name: `${entry.brand} ${entry.model}`.trim(),
+                                        sellPriceTTC: String(suggestedPrice),
+                                        tvaRate: 20,
+                                        category: entry.category || 'Occasion / Reconditionné',
+                                        warrantyMonths: 6,
+                                        locationShelf: '',
+                                      });
+                                      setPoliceEntryToSell(entry);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
+                                  >
+                                    <ShoppingBag className="w-3 h-3" />
+                                    Mettre en vente
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           ) : (
-                            <div>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
-                                Vendu ({entry.salePrice} €)
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
+                                Vendu ({Number(entry.salePrice ?? 0).toFixed(2)} €)
                               </span>
                               {entry.saleDate && (
-                                <div className="text-[10px] text-slate-400">le {entry.saleDate}</div>
+                                <div className="text-[10px] text-slate-600">
+                                  le {new Date(entry.saleDate).toLocaleDateString('fr-FR')}
+                                </div>
+                              )}
+                              {entry.saleInvoiceNumber && (
+                                <div className="text-[10px] text-slate-500 font-mono">{entry.saleInvoiceNumber}</div>
+                              )}
+                              {entry.buyerIdentity && (
+                                <div className="text-[10px] text-slate-500">{entry.buyerIdentity}</div>
                               )}
                             </div>
                           )}
@@ -4965,7 +5030,23 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <div className="font-mono text-[9px] text-slate-500">{e.paymentReference}</div>
                       </td>
                       <td className="p-2 font-sans">
-                        {e.status === 'sold' ? `Vendu ${e.salePrice} € le ${e.saleDate}` : 'En Stock atelier'}
+                        {e.status === 'sold' ? (
+                          <div>
+                            <div className="font-bold">
+                              Vendu {Number(e.salePrice ?? 0).toFixed(2)} €
+                              {e.saleDate ? ` le ${new Date(e.saleDate).toLocaleDateString('fr-FR')}` : ''}
+                            </div>
+                            {(e.saleInvoiceNumber || e.buyerIdentity) && (
+                              <div className="text-[9px] text-slate-600">
+                                {[e.saleInvoiceNumber, e.buyerIdentity].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : e.inventoryItemId ? (
+                          `En vente Caisse${e.inventorySku ? ` (${e.inventorySku})` : ''}`
+                        ) : (
+                          'En Stock atelier'
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -5056,6 +5137,177 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL : METTRE EN VENTE EN CAISSE BOUTIQUE DEPUIS LE LIVRE DE POLICE */}
+      {/* ========================================================================= */}
+      {policeEntryToSell && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                  <ShoppingBag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Mettre en vente (Caisse Boutique)</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Livre de Police #{String(policeEntryToSell.entryNumber).padStart(4, '0')} • Racheté {policeEntryToSell.purchasePrice.toFixed(2)} €
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPoliceEntryToSell(null);
+                  setPoliceSellError(null);
+                }}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              className="mt-4 space-y-4 text-xs"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPoliceSellError(null);
+                const parsedPrice = Number(String(policeSellForm.sellPriceTTC).replace(',', '.'));
+                if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+                  setPoliceSellError('Veuillez saisir un prix de vente TTC valide supérieur à 0 €.');
+                  return;
+                }
+                try {
+                  api.convertPoliceEntryToBoutiqueItem(policeEntryToSell.id, {
+                    name: policeSellForm.name,
+                    sellPriceTTC: parsedPrice,
+                    tvaRate: policeSellForm.tvaRate,
+                    category: policeSellForm.category,
+                    warrantyMonths: policeSellForm.warrantyMonths,
+                    locationShelf: policeSellForm.locationShelf,
+                  });
+                  setPoliceEntryToSell(null);
+                  onDataUpdated();
+                } catch (err) {
+                  setPoliceSellError(
+                    err instanceof Error ? err.message : 'Impossible de transférer cet article vers la caisse.'
+                  );
+                }
+              }}
+            >
+              {policeSellError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {policeSellError}
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                Cet objet sera ajouté en stock Boutique (quantité <strong className="text-slate-900">1</strong>, SKU{' '}
+                <strong className="font-mono text-slate-900">
+                  OCC-{String(policeEntryToSell.entryNumber).padStart(4, '0')}
+                </strong>
+                ). Une fois encaissé en caisse, il passera automatiquement en{' '}
+                <strong className="text-slate-900">Vendu</strong> dans le Livre de Police.
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Nom du produit en caisse *</label>
+                <input
+                  type="text"
+                  required
+                  value={policeSellForm.name}
+                  onChange={(e) => setPoliceSellForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-slate-900 bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Prix de vente TTC (€) *</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={policeSellForm.sellPriceTTC}
+                    onChange={(e) => setPoliceSellForm((f) => ({ ...f, sellPriceTTC: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-900 text-slate-900 font-mono bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Taux TVA (%)</label>
+                  <select
+                    value={policeSellForm.tvaRate}
+                    onChange={(e) => setPoliceSellForm((f) => ({ ...f, tvaRate: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-slate-900 font-mono bg-white"
+                  >
+                    <option value={20}>20%</option>
+                    <option value={10}>10%</option>
+                    <option value={5.5}>5.5%</option>
+                    <option value={0}>0% (Marge)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Catégorie Boutique</label>
+                  <input
+                    type="text"
+                    value={policeSellForm.category}
+                    onChange={(e) => setPoliceSellForm((f) => ({ ...f, category: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-slate-900 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Garantie (mois)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={policeSellForm.warrantyMonths}
+                    onChange={(e) =>
+                      setPoliceSellForm((f) => ({ ...f, warrantyMonths: Math.max(0, Number(e.target.value) || 0) }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-slate-900 font-mono bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Emplacement / Vitrine (optionnel)</label>
+                <input
+                  type="text"
+                  placeholder="Ex: Vitrine A, Étagère 2"
+                  value={policeSellForm.locationShelf}
+                  onChange={(e) => setPoliceSellForm((f) => ({ ...f, locationShelf: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-slate-900 bg-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPoliceEntryToSell(null);
+                    setPoliceSellError(null);
+                  }}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  Envoyer vers la Caisse
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

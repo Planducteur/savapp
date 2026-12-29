@@ -4293,6 +4293,30 @@ ${taxSummaryXml}
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
     this.ensureWarrantiesForPOSSale(sale);
 
+    // Sync linked Livre de Police entries as Sold when sold in Boutique POS
+    for (const si of saleItems) {
+      if (si.kind !== 'stock') continue;
+      const invItem = this.inventory.find((i) => i.id === si.itemId);
+      const matchingPolice = this.policeRegister.find(
+        (entry) =>
+          entry.status === 'in_stock' &&
+          (entry.inventoryItemId === si.itemId ||
+            (invItem?.policeEntryId && entry.id === invItem.policeEntryId))
+      );
+      if (matchingPolice) {
+        const paidUnitTTC =
+          discountPercent > 0
+            ? Number((si.unitPriceTTC * discountFactor).toFixed(2))
+            : Number(si.unitPriceTTC.toFixed(2));
+        this.markPoliceRegisterSold(
+          matchingPolice.id,
+          paidUnitTTC,
+          sale.saleNumber,
+          sale.clientName || 'Client Comptoir'
+        );
+      }
+    }
+
     this.logAudit(
       'VENTE_CAISSE_POS',
       'pos',
@@ -9408,9 +9432,10 @@ SET FOREIGN_KEY_CHECKS = 1;
   }
 
   markPoliceRegisterSold(id: string, salePrice: number, saleInvoiceNumber: string, buyerIdentity: string) {
+    let soldEntry: PoliceRegisterEntry | undefined;
     this.policeRegister = this.policeRegister.map((entry) => {
       if (entry.id === id) {
-        return {
+        soldEntry = {
           ...entry,
           status: 'sold',
           saleDate: new Date().toISOString().slice(0, 10),
@@ -9418,10 +9443,104 @@ SET FOREIGN_KEY_CHECKS = 1;
           saleInvoiceNumber,
           buyerIdentity,
         };
+        return soldEntry;
       }
       return entry;
     });
     this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+    if (soldEntry) {
+      this.logAudit(
+        'SORTIE_LIVRE_POLICE_VENDU',
+        'rgpd',
+        soldEntry.id,
+        `Sortie Livre de Police N° ${soldEntry.entryNumber} : vendu ${salePrice.toFixed(2)} € (Ticket ${saleInvoiceNumber}) à ${buyerIdentity}`
+      );
+    }
+  }
+
+  convertPoliceEntryToBoutiqueItem(
+    entryId: string,
+    options: {
+      name?: string;
+      sellPriceTTC: number;
+      tvaRate?: number;
+      category?: string;
+      warrantyMonths?: number;
+      locationShelf?: string;
+    }
+  ): InventoryItem {
+    const entry = this.policeRegister.find((e) => e.id === entryId);
+    if (!entry) {
+      throw new Error('Entrée introuvable dans le Livre de Police.');
+    }
+    if (entry.status !== 'in_stock') {
+      throw new Error('Cet objet est déjà sorti du stock.');
+    }
+    if (entry.inventoryItemId) {
+      const existing = this.inventory.find((i) => i.id === entry.inventoryItemId);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const tvaRate = typeof options.tvaRate === 'number' && options.tvaRate >= 0 ? options.tvaRate : 20;
+    const sellPriceTTC = Number(options.sellPriceTTC);
+    if (!Number.isFinite(sellPriceTTC) || sellPriceTTC <= 0) {
+      throw new Error('Le prix de vente TTC doit être supérieur à 0 €.');
+    }
+    const sellPriceHT = Number((sellPriceTTC / (1 + tvaRate / 100)).toFixed(2));
+    const buyPriceHT = Number((entry.purchasePrice || 0).toFixed(2));
+
+    const baseSku = `OCC-${String(entry.entryNumber).padStart(4, '0')}`;
+    const skuExists = this.inventory.some((i) => i.sku.toLowerCase() === baseSku.toLowerCase());
+    const sku = skuExists ? `${baseSku}-${Math.random().toString(36).slice(2, 5).toUpperCase()}` : baseSku;
+
+    const itemName =
+      (options.name || '').trim() ||
+      `${entry.brand} ${entry.model}`.trim() ||
+      `Occasion #${String(entry.entryNumber).padStart(4, '0')}`;
+
+    const category = (options.category || '').trim() || entry.category || 'Occasion / Reconditionné';
+
+    const created = this.createInventoryItem({
+      name: itemName,
+      sku,
+      barcode: (entry.serialOrImei || '').trim() || sku,
+      category,
+      subCategory: entry.brand || undefined,
+      brand: entry.brand || undefined,
+      model: entry.model || undefined,
+      stockType: 'boutique',
+      quantity: 1,
+      minThreshold: 0,
+      buyPriceHT,
+      sellPriceHT,
+      tvaRate,
+      supplier: `Rachat Client (Livre de Police #${String(entry.entryNumber).padStart(4, '0')})`,
+      locationShelf: (options.locationShelf || '').trim() || undefined,
+      warrantyMonths: typeof options.warrantyMonths === 'number' ? options.warrantyMonths : 6,
+      policeEntryId: entry.id,
+      policeEntryNumber: entry.entryNumber,
+    });
+
+    this.policeRegister = this.policeRegister.map((e) =>
+      e.id === entry.id
+        ? {
+            ...e,
+            inventoryItemId: created.id,
+            inventorySku: created.sku,
+          }
+        : e
+    );
+    this.save(STORAGE_KEYS.POLICE_REGISTER, this.policeRegister);
+    this.logAudit(
+      'TRANSFERT_LIVRE_POLICE_BOUTIQUE',
+      'inventory',
+      created.id,
+      `Rachat #${String(entry.entryNumber).padStart(4, '0')} (${itemName}) mis en vente Boutique/POS (${created.sku}) à ${created.sellPriceTTC.toFixed(2)} € TTC`
+    );
+
+    return created;
   }
 
   deletePoliceRegisterEntry(id: string) {

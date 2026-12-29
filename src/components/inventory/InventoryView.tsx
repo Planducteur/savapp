@@ -176,7 +176,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Achat HT (€)</label>
             {buyMode === 'ttc' && (
-              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -186,7 +186,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
             onChange={(e) => handleBuyHtChange(e.target.value)}
             placeholder="0.00"
             className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
-              buyMode === 'ttc' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+              buyMode === 'ttc' ? 'border-slate-900 text-slate-900' : 'border-slate-300 text-slate-900'
             }`}
           />
         </div>
@@ -194,7 +194,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Achat TTC (€)</label>
             {buyMode === 'ht' && (
-              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -204,7 +204,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
             onChange={(e) => handleBuyTtcChange(e.target.value)}
             placeholder="0.00"
             className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
-              buyMode === 'ht' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+              buyMode === 'ht' ? 'border-slate-900 text-slate-900' : 'border-slate-300 text-slate-900'
             }`}
           />
         </div>
@@ -215,7 +215,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Vente HT (€)</label>
             {sellMode === 'ttc' && (
-              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -225,7 +225,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
             onChange={(e) => handleSellHtChange(e.target.value)}
             placeholder="0.00"
             className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
-              sellMode === 'ttc' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+              sellMode === 'ttc' ? 'border-slate-900 text-slate-900' : 'border-slate-300 text-slate-900'
             }`}
           />
         </div>
@@ -233,7 +233,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Vente TTC (€)</label>
             {sellMode === 'ht' && (
-              <span className="text-[10px] font-medium text-emerald-700">Auto</span>
+              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -243,7 +243,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
             onChange={(e) => handleSellTtcChange(e.target.value)}
             placeholder="0.00"
             className={`w-full p-2 rounded-md border bg-white font-mono tabular-nums ${
-              sellMode === 'ht' ? 'border-emerald-200 text-slate-700' : 'border-slate-300 text-slate-900'
+              sellMode === 'ht' ? 'border-slate-900 text-slate-900' : 'border-slate-300 text-slate-900'
             }`}
           />
         </div>
