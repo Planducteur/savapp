@@ -238,8 +238,8 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
   // Register Open / Close states
   const [openingFloatInput, setOpeningFloatInput] = useState<number>(previousClosingFloat);
   useEffect(() => {
-    setOpeningFloatInput(api.getPreviousClosingCashFloat());
-  }, [zReport.status, refreshTick]);
+    setOpeningFloatInput(previousClosingFloat);
+  }, [zReport.status, previousClosingFloat]);
 
   // Checkout Modal
   const defaultPm =

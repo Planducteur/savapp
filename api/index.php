@@ -2272,14 +2272,35 @@ try {
 
                         $cfgNow = $DB_ENGINE === 'postgresql' ? date('c') : date('Y-m-d H:i:s');
                         $cfgStmt = $pdo->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'configuration', ['name', 'value', 'date_upd'], 'name', ['value', 'date_upd']));
-                        if (is_array($body['shopInfo'] ?? null)) {
-                            $cfgStmt->execute(['SAV_SHOP_INFO_JSON', savapp_safe_json($body['shopInfo'], '{}'), $cfgNow]);
+                        if ($isAdmin) {
+                            if (is_array($body['shopInfo'] ?? null)) {
+                                $cfgStmt->execute(['SAV_SHOP_INFO_JSON', savapp_safe_json($body['shopInfo'], '{}'), $cfgNow]);
+                            }
+                            if (is_array($body['tiimeConfig'] ?? null)) {
+                                $cfgStmt->execute(['SAV_TIIME_CONFIG_JSON', savapp_safe_json($body['tiimeConfig'], '{}'), $cfgNow]);
+                            }
+                            if (is_array($body['catalogs'] ?? null)) {
+                                $cfgStmt->execute(['SAV_CATALOGS_JSON', savapp_safe_json($body['catalogs'], '{}'), $cfgNow]);
+                            }
+                            if (is_array($body['uninstalledModuleIds'] ?? null)) {
+                                $cfgStmt->execute(['SAV_UNINSTALLED_MODULES_JSON', savapp_safe_json($body['uninstalledModuleIds'], '[]'), $cfgNow]);
+                            }
+                            if (is_array($body['hookLogs'] ?? null)) {
+                                $cfgStmt->execute(['SAV_HOOK_LOGS_JSON', savapp_safe_json(array_slice($body['hookLogs'], 0, 200), '[]'), $cfgNow]);
+                            }
                         }
-                        if (is_array($body['tiimeConfig'] ?? null)) {
-                            $cfgStmt->execute(['SAV_TIIME_CONFIG_JSON', savapp_safe_json($body['tiimeConfig'], '{}'), $cfgNow]);
+                        if (is_array($body['zReport'] ?? null)) {
+                            $cfgStmt->execute(['SAV_Z_REPORT_JSON', savapp_safe_json($body['zReport'], '{}'), $cfgNow]);
                         }
-                        if (is_array($body['catalogs'] ?? null)) {
-                            $cfgStmt->execute(['SAV_CATALOGS_JSON', savapp_safe_json($body['catalogs'], '{}'), $cfgNow]);
+                        if (is_array($body['zReportsHistory'] ?? null)) {
+                            $cfgStmt->execute(['SAV_Z_REPORTS_HISTORY_JSON', savapp_safe_json($body['zReportsHistory'], '[]'), $cfgNow]);
+                        }
+                        if (is_array($body['heldCarts'] ?? null)) {
+                            $cfgStmt->execute(['SAV_POS_HELD_CARTS_JSON', savapp_safe_json($body['heldCarts'], '[]'), $cfgNow]);
+                        }
+                        if (isset($body['lastClosingFloat']) && is_numeric($body['lastClosingFloat'])) {
+                            $cleanFloat = max(0, round((float)$body['lastClosingFloat'], 2));
+                            $cfgStmt->execute(['SAV_POS_LAST_CLOSING_FLOAT', (string)$cleanFloat, $cfgNow]);
                         }
 
                         $pdo->commit();
@@ -2510,12 +2531,24 @@ try {
                 $shopInfo = null;
                 $tiimeConfig = null;
                 $catalogs = null;
-                if ($shouldLoad('shopInfo') || $shouldLoad('tiimeConfig') || $shouldLoad('catalogs')) {
-                    $cfgRows = $pdo->query("SELECT {$q('name')}, {$q('value')} FROM {$q($DB_PREFIX . 'configuration')} WHERE {$q('name')} IN ('SAV_SHOP_INFO_JSON', 'SAV_TIIME_CONFIG_JSON', 'SAV_CATALOGS_JSON')")->fetchAll();
+                $zReport = null;
+                $zReportsHistory = null;
+                $heldCarts = null;
+                $lastClosingFloat = null;
+                $uninstalledModuleIds = null;
+                $hookLogs = null;
+                if ($shouldLoad('shopInfo') || $shouldLoad('tiimeConfig') || $shouldLoad('catalogs') || $shouldLoad('zReport') || $shouldLoad('zReportsHistory') || $shouldLoad('heldCarts') || $shouldLoad('lastClosingFloat')) {
+                    $cfgRows = $pdo->query("SELECT {$q('name')}, {$q('value')} FROM {$q($DB_PREFIX . 'configuration')} WHERE {$q('name')} IN ('SAV_SHOP_INFO_JSON', 'SAV_TIIME_CONFIG_JSON', 'SAV_CATALOGS_JSON', 'SAV_Z_REPORT_JSON', 'SAV_Z_REPORTS_HISTORY_JSON', 'SAV_POS_HELD_CARTS_JSON', 'SAV_POS_LAST_CLOSING_FLOAT', 'SAV_UNINSTALLED_MODULES_JSON', 'SAV_HOOK_LOGS_JSON')")->fetchAll();
                     foreach ($cfgRows as $cr) {
                         if ($cr['name'] === 'SAV_SHOP_INFO_JSON') $shopInfo = json_decode((string)$cr['value'], true);
                         if ($cr['name'] === 'SAV_TIIME_CONFIG_JSON') $tiimeConfig = json_decode((string)$cr['value'], true);
                         if ($cr['name'] === 'SAV_CATALOGS_JSON') $catalogs = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_Z_REPORT_JSON') $zReport = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_Z_REPORTS_HISTORY_JSON') $zReportsHistory = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_POS_HELD_CARTS_JSON') $heldCarts = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_POS_LAST_CLOSING_FLOAT' && is_numeric($cr['value'])) $lastClosingFloat = (float)$cr['value'];
+                        if ($cr['name'] === 'SAV_UNINSTALLED_MODULES_JSON') $uninstalledModuleIds = json_decode((string)$cr['value'], true);
+                        if ($cr['name'] === 'SAV_HOOK_LOGS_JSON') $hookLogs = json_decode((string)$cr['value'], true);
                     }
                 }
 
@@ -2545,6 +2578,12 @@ try {
                         'shopInfo' => $shopInfo,
                         'tiimeConfig' => $tiimeConfig,
                         'catalogs' => $catalogs,
+                        'zReport' => $zReport,
+                        'zReportsHistory' => $zReportsHistory,
+                        'heldCarts' => $heldCarts,
+                        'lastClosingFloat' => $lastClosingFloat,
+                        'uninstalledModuleIds' => $uninstalledModuleIds,
+                        'hookLogs' => $hookLogs,
                     ]),
                 ]);
                 exit;
