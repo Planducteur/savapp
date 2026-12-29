@@ -4533,6 +4533,14 @@ try {
                         exit;
                     }
                     if ($fresh['ok']) {
+                        if (
+                            (!empty($payload['clientId']) && $fresh['data']['clientId'] !== $payload['clientId'])
+                            || $fresh['data']['code'] !== $payload['code']
+                        ) {
+                            http_response_code(403);
+                            echo json_encode(['success' => false, 'code' => 'CLIENT_ACCESS_DENIED', 'message' => 'Le lien de carte ne correspond plus à ce client.']);
+                            exit;
+                        }
                         $payload['code'] = $fresh['data']['code'];
                         $payload['holderName'] = $fresh['data']['holderName'];
                         $payload['shopName'] = $fresh['data']['shopName'];
@@ -5045,6 +5053,14 @@ try {
                             exit;
                         }
                         if ($fresh['ok']) {
+                            if (
+                                (!empty($payload['clientId']) && $fresh['data']['clientId'] !== $payload['clientId'])
+                                || $fresh['data']['code'] !== $payload['code']
+                            ) {
+                                http_response_code(403);
+                                echo json_encode(['success' => false, 'code' => 'CLIENT_ACCESS_DENIED', 'message' => 'Le lien de carte ne correspond plus à ce client.']);
+                                exit;
+                            }
                             $payload['code'] = $fresh['data']['code'];
                             $payload['holderName'] = $fresh['data']['holderName'];
                             $payload['shopName'] = $fresh['data']['shopName'];

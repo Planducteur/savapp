@@ -620,6 +620,17 @@ export function registerWalletRoutes(app: Express): void {
           clientId: payload.clientId,
           code: payload.code,
         });
+        if (
+          (payload.clientId && fresh.clientId !== payload.clientId) ||
+          fresh.code !== payload.code
+        ) {
+          res.status(403).json({
+            success: false,
+            code: 'CLIENT_ACCESS_DENIED',
+            message: 'Le lien de carte ne correspond plus à ce client.',
+          });
+          return;
+        }
         effective = {
           ...payload,
           clientId: fresh.clientId,
@@ -629,10 +640,13 @@ export function registerWalletRoutes(app: Express): void {
           points: fresh.points,
         };
       } catch (err: any) {
-        if (err instanceof WalletLookupError && err.status === 404) {
-          res.status(404).json({
+        if (err instanceof WalletLookupError && (err.status === 404 || err.status === 403)) {
+          res.status(err.status).json({
             success: false,
-            message: 'Carte de fidélité révoquée ou client introuvable.',
+            message:
+              err.status === 404
+                ? 'Carte de fidélité révoquée ou client introuvable.'
+                : err.message,
           });
           return;
         }
@@ -840,6 +854,17 @@ export function registerWalletRoutes(app: Express): void {
           clientId: rawPayload.clientId,
           code: rawPayload.code,
         });
+        if (
+          (rawPayload.clientId && fresh.clientId !== rawPayload.clientId) ||
+          fresh.code !== rawPayload.code
+        ) {
+          res.status(403).json({
+            success: false,
+            code: 'CLIENT_ACCESS_DENIED',
+            message: 'Le lien de carte ne correspond plus à ce client.',
+          });
+          return;
+        }
         payload = {
           ...rawPayload,
           clientId: fresh.clientId,
@@ -849,8 +874,14 @@ export function registerWalletRoutes(app: Express): void {
           points: fresh.points,
         };
       } catch (err: any) {
-        if (err instanceof WalletLookupError && err.status === 404) {
-          res.status(404).json({ success: false, message: 'Carte de fidélité révoquée ou client introuvable.' });
+        if (err instanceof WalletLookupError && (err.status === 404 || err.status === 403)) {
+          res.status(err.status).json({
+            success: false,
+            message:
+              err.status === 404
+                ? 'Carte de fidélité révoquée ou client introuvable.'
+                : err.message,
+          });
           return;
         }
       }
