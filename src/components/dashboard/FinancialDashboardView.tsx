@@ -58,6 +58,8 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   const interventions = api.getInterventions();
   const policeRegister = api.getPoliceRegister();
   const zReport = api.getZReport();
+  const posSalesHistory = api.getPosSalesHistory();
+  const creditNotes = api.getCreditNotes();
   const vouchers = api.getVouchers();
   const warranties = api.getWarranties();
 
@@ -112,19 +114,53 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   const savTicketCount = filteredTickets.length;
   const savAverageBasket = savTicketCount > 0 ? savTotalRevenueTTC / savTicketCount : 0;
 
+  // Filtered POS sales & credit notes
+  const filteredPosSales = posSalesHistory.filter((s) => isDateInPeriod(s.timestamp));
+  const filteredCreditNotes = creditNotes.filter((cn) => isDateInPeriod(cn.date));
+  const filteredDevisList = devisList.filter((d) => isDateInPeriod(d.date));
+
   // B. Caisse Boutique & Ventes Directes (Z-Report & Ventes POS)
-  const boutiqueSalesHT = zReport ? zReport.totalHT : 580.40;
-  const boutiqueSalesTTC = zReport ? zReport.totalTTC : 696.48;
-  const boutiqueSalesCount = zReport ? zReport.salesCount : 14;
+  const boutiqueSalesHT =
+    filteredPosSales.length > 0
+      ? filteredPosSales.reduce((sum, s) => sum + (s.totalHT || 0), 0)
+      : period === 'all' && zReport
+      ? zReport.totalHT || 0
+      : 0;
+  const boutiqueSalesTTC =
+    filteredPosSales.length > 0
+      ? filteredPosSales.reduce((sum, s) => sum + (s.totalTTC || 0), 0)
+      : period === 'all' && zReport
+      ? zReport.totalTTC || 0
+      : 0;
+  const boutiqueSalesCount =
+    filteredPosSales.length > 0
+      ? filteredPosSales.length
+      : period === 'all' && zReport
+      ? zReport.salesCount || 0
+      : 0;
   const boutiqueAverageBasket = boutiqueSalesCount > 0 ? boutiqueSalesTTC / boutiqueSalesCount : 0;
 
-  // C. Factures B2B & Prestations Directes
+  // C. Factures Émises (Particuliers B2C & Professionnels B2B)
+  const clientsList = api.getClients();
+  const clientById = new Map(clientsList.map((c) => [c.id, c]));
+  const isProInvoice = (inv: Invoice) => {
+    if (inv.buyerSiret || inv.buyerTvaIntracom || inv.chorusServiceCode) return true;
+    const cl = inv.clientId ? clientById.get(inv.clientId) : undefined;
+    return cl?.clientType === 'professionnel';
+  };
   const invoicesPaid = filteredInvoices.filter((i) => i.paymentStatus === 'paid');
-  const invoicesPending = filteredInvoices.filter((i) => i.paymentStatus === 'pending');
+  const invoicesPending = filteredInvoices.filter(
+    (i) => i.paymentStatus === 'pending' || i.paymentStatus === 'overdue'
+  );
+  const invoicesCancelled = filteredInvoices.filter((i) => i.paymentStatus === 'cancelled');
+  const invoicesB2BCount = filteredInvoices.filter(isProInvoice).length;
+  const invoicesB2CCount = filteredInvoices.length - invoicesB2BCount;
   const invoicesTotalHT = filteredInvoices.reduce((sum, i) => sum + i.totalHT, 0);
   const invoicesTotalTTC = filteredInvoices.reduce((sum, i) => sum + i.totalTTC, 0);
   const invoicesPaidTTC = invoicesPaid.reduce((sum, i) => sum + i.totalTTC, 0);
   const invoicesPendingTTC = invoicesPending.reduce((sum, i) => sum + i.totalTTC, 0);
+  const invoicesCancelledTTC = invoicesCancelled.reduce((sum, i) => sum + i.totalTTC, 0);
+  const invoicesCollectableTTC = invoicesPaidTTC + invoicesPendingTTC;
 
   // D. Interventions Extérieures (Sur Site)
   const interventionsRevenueHT = filteredInterventions.reduce(
@@ -151,10 +187,47 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   // ----------------------------------------------------
   // 3. ENCAISSEMENTS PAR MODE DE RÈGLEMENT (Rapprochement Bancaire)
   // ----------------------------------------------------
-  const paymentCardTotal = (boutiqueSalesTTC * 0.65) + (savTotalRevenueTTC * 0.70) + (invoicesPaidTTC * 0.50);
-  const paymentCashTotal = (boutiqueSalesTTC * 0.25) + (savTotalRevenueTTC * 0.15);
-  const paymentTransferTotal = (savTotalRevenueTTC * 0.15) + (invoicesPaidTTC * 0.50) + (interventionsRevenueTTC * 0.80);
-  const paymentChequeTotal = (boutiqueSalesTTC * 0.10) + (interventionsRevenueTTC * 0.20);
+  let paymentCardTotal = 0;
+  let paymentCashTotal = 0;
+  let paymentTransferTotal = 0;
+  let paymentChequeOnlyTotal = 0;
+  const creditNotesIssuedTotal = filteredCreditNotes.reduce((sum, cn) => sum + (cn.amountTTC || 0), 0);
+  const activeCreditNotesTotal = filteredCreditNotes
+    .filter((cn) => cn.status === 'active')
+    .reduce((sum, cn) => sum + (cn.remainingAmountTTC ?? cn.amountTTC ?? 0), 0);
+  let posCreditNotesUsedTotal = 0;
+
+  if (filteredPosSales.length > 0) {
+    for (const s of filteredPosSales) {
+      const amt = Number(s.totalTTC || 0);
+      const cnUsed = Number(s.creditNoteDiscount || 0);
+      const voucherUsed = Number(s.voucherDiscount || 0);
+      const net = Math.max(0, amt - cnUsed - voucherUsed);
+      posCreditNotesUsedTotal += cnUsed;
+      if (s.paymentMethod === 'card') paymentCardTotal += net;
+      else if (s.paymentMethod === 'cash') paymentCashTotal += net;
+      else if (s.paymentMethod === 'transfer') paymentTransferTotal += net;
+      else if (s.paymentMethod === 'cheque') paymentChequeOnlyTotal += net;
+      else if (s.paymentMethod === 'avoir') posCreditNotesUsedTotal += net;
+    }
+  } else if (period === 'all' && zReport?.breakdownByPayment) {
+    paymentCardTotal += Number(zReport.breakdownByPayment.card || 0);
+    paymentCashTotal += Number(zReport.breakdownByPayment.cash || 0);
+    paymentTransferTotal += Number(zReport.breakdownByPayment.transfer || 0);
+    paymentChequeOnlyTotal += Number(zReport.breakdownByPayment.cheque || 0);
+    posCreditNotesUsedTotal += Number(zReport.breakdownByPayment.avoir || 0);
+  }
+
+  for (const inv of invoicesPaid) {
+    const amt = Number(inv.totalTTC || 0);
+    if (inv.paymentMethod === 'card') paymentCardTotal += amt;
+    else if (inv.paymentMethod === 'cash') paymentCashTotal += amt;
+    else if (inv.paymentMethod === 'transfer') paymentTransferTotal += amt;
+    else if (inv.paymentMethod === 'cheque') paymentChequeOnlyTotal += amt;
+  }
+
+  const paymentAvoirsTotal = Number(Math.max(creditNotesIssuedTotal, posCreditNotesUsedTotal).toFixed(2));
+  const paymentChequeTotal = Number((paymentChequeOnlyTotal + paymentAvoirsTotal).toFixed(2));
 
   // ----------------------------------------------------
   // 4. AUTRES INDICATEURS IMPORTANTS (Stock, Devis, Garanties)
@@ -167,10 +240,24 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
   const stockTotalValueHT = stockAtelierValueHT + stockBoutiqueValueHT;
   const stockLowCount = inventory.filter((item) => item.quantity <= item.minThreshold).length;
 
-  // Performance devis
-  const devisApproved = devisList.filter((d) => d.status === 'approved').length;
-  const devisConversionRate = devisList.length > 0 ? Math.round((devisApproved / devisList.length) * 100) : 0;
-  const devisPendingTotal = devisList.filter((d) => d.status === 'pending_signature').reduce((sum, d) => sum + d.totalTTC, 0);
+  // Performance devis (combine devis autonomes + devis liés aux tickets SAV)
+  const ticketDevisEntries = tickets
+    .filter((t) => Boolean(t.devis) && isDateInPeriod(t.devis!.issuedAt || t.createdAt))
+    .map((t) => ({
+      status: t.devis!.status,
+      totalTTC: Number(t.totalTTC ?? t.devis!.plannedTotalTTC ?? 0),
+    }));
+  const allDevisEntries = [
+    ...filteredDevisList.map((d) => ({ status: d.status, totalTTC: Number(d.totalTTC || 0) })),
+    ...ticketDevisEntries,
+  ];
+  const devisApproved = allDevisEntries.filter((d) => d.status === 'approved').length;
+  const devisTotalCount = allDevisEntries.length;
+  const devisConversionRate =
+    devisTotalCount > 0 ? Math.round((devisApproved / devisTotalCount) * 100) : 0;
+  const devisPendingTotal = allDevisEntries
+    .filter((d) => d.status === 'pending_signature' || d.status === 'draft')
+    .reduce((sum, d) => sum + d.totalTTC, 0);
 
   // Suivi garanties & SAV
   const activeWarrantiesCount = warranties.filter((w) => new Date(w.warrantyExpiryDate).getTime() > Date.now()).length;
@@ -378,7 +465,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             </div>
           </motion.div>
 
-          {/* Pôle 3: Factures B2B */}
+          {/* Pôle 3: Factures Émises (Particuliers & Pro) */}
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -390,7 +477,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 <FileText className="w-3.5 h-3.5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-xs">Factures B2B / Pro</h3>
+                <h3 className="font-bold text-slate-900 text-xs">Factures (Part. &amp; Pro)</h3>
                 <span className="text-[10px] text-slate-400 font-mono">Compte 706100</span>
               </div>
             </div>
@@ -404,9 +491,17 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 <span className="font-sans text-[11px]">En attente :</span>
                 <span>{invoicesPendingTTC.toFixed(2)} €</span>
               </div>
+              {invoicesCancelledTTC > 0 && (
+                <div className="flex justify-between text-slate-500">
+                  <span className="font-sans text-[11px]">Avoirs / Annulées :</span>
+                  <span>{invoicesCancelledTTC.toFixed(2)} €</span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600">
                 <span className="font-sans text-[11px]">Émises :</span>
-                <span>{filteredInvoices.length} factures</span>
+                <span>
+                  {filteredInvoices.length} ({invoicesB2CCount} B2C / {invoicesB2BCount} B2B)
+                </span>
               </div>
             </div>
 
@@ -417,7 +512,11 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </span>
             </div>
             <div className="text-[10px] text-slate-400 text-right">
-              Taux recouvrement : {invoicesTotalTTC > 0 ? Math.round((invoicesPaidTTC / invoicesTotalTTC) * 100) : 100}%
+              {invoicesCollectableTTC > 0
+                ? `Taux recouvrement : ${Math.round((invoicesPaidTTC / invoicesCollectableTTC) * 100)}%`
+                : invoicesCancelledTTC > 0
+                ? 'Compensée par avoir'
+                : 'Aucune créance en cours'}
             </div>
           </motion.div>
 
@@ -627,7 +726,10 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               <div className="text-lg font-black text-slate-900 font-mono mt-1">
                 {paymentChequeTotal.toFixed(2)} €
               </div>
-              <span className="text-[10px] text-slate-400">Remises et déductions</span>
+              <span className="text-[10px] text-slate-400">
+                Chèques : {paymentChequeOnlyTotal.toFixed(2)} € · Avoirs : {paymentAvoirsTotal.toFixed(2)} €
+                {activeCreditNotesTotal > 0 ? ` (${activeCreditNotesTotal.toFixed(2)} € actif)` : ''}
+              </span>
             </div>
           </div>
         </div>
@@ -682,7 +784,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
           <div className="text-xs text-slate-600 space-y-1 border-t border-slate-100 pt-2 font-mono">
             <div className="flex justify-between">
               <span className="font-sans text-[11px]">Devis signés / validés :</span>
-              <span>{devisApproved} devis</span>
+              <span>{devisApproved} / {devisTotalCount} devis</span>
             </div>
             <div className="flex justify-between">
               <span className="font-sans text-[11px]">En cours de négociation :</span>

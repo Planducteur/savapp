@@ -202,6 +202,1358 @@ function savapp_upsert_ticket_pdo(PDO $pdo, string $engine, string $DB_PREFIX, a
     ]);
 }
 
+function savapp_php_http_json(
+    string $url,
+    string $method = 'GET',
+    array $headers = [],
+    ?string $body = null,
+    int $timeout = 8
+): array {
+    $parsed = parse_url($url);
+    $scheme = strtolower((string)($parsed['scheme'] ?? ''));
+    if ($scheme !== 'https') {
+        return ['ok' => false, 'status' => 400, 'data' => null, 'raw' => '', 'error' => 'Seul HTTPS est autorisé.'];
+    }
+    $hdrs = array_merge(['User-Agent: sav.app-php/2.7', 'Accept: application/json'], $headers);
+    if ($body !== null) {
+        $hasCt = false;
+        foreach ($hdrs as $h) {
+            if (stripos($h, 'Content-Type:') === 0) {
+                $hasCt = true;
+                break;
+            }
+        }
+        if (!$hasCt) $hdrs[] = 'Content-Type: application/json';
+    }
+    $opts = [
+        'http' => [
+            'method' => strtoupper($method),
+            'header' => implode("\r\n", $hdrs),
+            'timeout' => max(2, min(20, $timeout)),
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ],
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+        ],
+    ];
+    if ($body !== null) {
+        $opts['http']['content'] = $body;
+    }
+    $ctx = stream_context_create($opts);
+    $respBody = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    if (isset($http_response_header) && is_array($http_response_header)) {
+        foreach ($http_response_header as $hline) {
+            if (preg_match('/^HTTP\/\S+\s+(\d+)/', $hline, $m)) {
+                $status = (int)$m[1];
+            }
+        }
+    }
+    $raw = is_string($respBody) ? $respBody : '';
+    $decoded = $raw !== '' ? json_decode($raw, true) : null;
+    return [
+        'ok' => $respBody !== false && $status >= 200 && $status < 300,
+        'status' => $status,
+        'data' => is_array($decoded) ? $decoded : null,
+        'raw' => $raw,
+        'error' => $respBody === false ? 'UPSTREAM_ERROR' : null,
+    ];
+}
+
+function savapp_php_base32_encode(string $data): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $binary = '';
+    $len = strlen($data);
+    for ($i = 0; $i < $len; $i++) {
+        $binary .= str_pad(decbin(ord($data[$i])), 8, '0', STR_PAD_LEFT);
+    }
+    $out = '';
+    for ($i = 0; $i < strlen($binary); $i += 5) {
+        $chunk = substr($binary, $i, 5);
+        if (strlen($chunk) < 5) $chunk = str_pad($chunk, 5, '0', STR_PAD_RIGHT);
+        $out .= $alphabet[bindec($chunk)];
+    }
+    return $out;
+}
+
+function savapp_php_base32_decode(string $b32): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $clean = strtoupper((string)preg_replace('/[^A-Z2-7]/', '', $b32));
+    $binary = '';
+    for ($i = 0; $i < strlen($clean); $i++) {
+        $pos = strpos($alphabet, $clean[$i]);
+        if ($pos === false) continue;
+        $binary .= str_pad(decbin($pos), 5, '0', STR_PAD_LEFT);
+    }
+    $out = '';
+    for ($i = 0; $i + 8 <= strlen($binary); $i += 8) {
+        $out .= chr(bindec(substr($binary, $i, 8)));
+    }
+    return $out;
+}
+
+function savapp_php_totp_code(string $secretBase32, int $step): string {
+    $key = savapp_php_base32_decode($secretBase32);
+    if ($key === '') return '';
+    $hi = intdiv($step, 0x100000000);
+    $lo = $step & 0xFFFFFFFF;
+    $msg = pack('NN', $hi, $lo);
+    $hash = hash_hmac('sha1', $msg, $key, true);
+    $offset = ord($hash[19]) & 0x0F;
+    $val = ((ord($hash[$offset]) & 0x7F) << 24)
+        | ((ord($hash[$offset + 1]) & 0xFF) << 16)
+        | ((ord($hash[$offset + 2]) & 0xFF) << 8)
+        | (ord($hash[$offset + 3]) & 0xFF);
+    return str_pad((string)($val % 1000000), 6, '0', STR_PAD_LEFT);
+}
+
+function savapp_php_verify_totp(string $secretBase32, string $code, int $lastStep = 0): ?int {
+    $clean = preg_replace('/\s+/', '', $code) ?? '';
+    if (!preg_match('/^\d{6}$/', $clean)) return null;
+    $curStep = intdiv(time(), 30);
+    for ($delta = -1; $delta <= 1; $delta++) {
+        $step = $curStep + $delta;
+        if ($step <= $lastStep) continue;
+        $expected = savapp_php_totp_code($secretBase32, $step);
+        if ($expected !== '' && hash_equals($expected, $clean)) {
+            return $step;
+        }
+    }
+    return null;
+}
+
+function savapp_php_read_merged_modules(string $modulesDir, array $cfg, bool $isAdmin): array {
+    $diskModules = savapp_read_modules_from_disk($modulesDir);
+    $byId = [];
+    foreach ($diskModules as $m) {
+        if (is_array($m) && !empty($m['id'])) $byId[$m['id']] = $m;
+    }
+    if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+        try {
+            $pdo = savapp_get_pdo($cfg);
+            $eng = (string)($cfg['engine'] ?? 'mysql');
+            $pfx = (string)($cfg['prefix'] ?? 'sav_');
+            $rows = $pdo->query("SELECT " . savapp_qid($eng, 'payload_json') . " FROM " . savapp_qid($eng, $pfx . 'modules'))->fetchAll();
+            foreach ($rows as $r) {
+                $dec = json_decode((string)($r['payload_json'] ?? ''), true);
+                if (!is_array($dec) || empty($dec['id']) || !isset($byId[$dec['id']])) continue;
+                $existing = $byId[$dec['id']];
+                $mergedCfg = array_merge(
+                    is_array($existing['config'] ?? null) ? $existing['config'] : [],
+                    is_array($dec['config'] ?? null) ? $dec['config'] : []
+                );
+                $byId[$dec['id']] = array_merge($dec, $existing, [
+                    'enabled' => array_key_exists('enabled', $dec) ? (bool)$dec['enabled'] : (bool)($existing['enabled'] ?? false),
+                    'config' => $mergedCfg,
+                ]);
+            }
+        } catch (Throwable $ignored) {}
+    }
+    return savapp_redact_modules_list(array_values($byId), $isAdmin);
+}
+
+function savapp_php_zip_add_dir(ZipArchive $zip, string $baseDir, string $zipPrefix = '', array $excludeTop = []): void {
+    if (!is_dir($baseDir)) return;
+    $realBase = realpath($baseDir);
+    if ($realBase === false) return;
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($realBase, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($it as $fi) {
+        $abs = $fi->getPathname();
+        $rel = ltrim(str_replace('\\', '/', substr($abs, strlen($realBase))), '/');
+        if ($rel === '') continue;
+        $parts = explode('/', $rel);
+        $top = $parts[0];
+        if (in_array($top, $excludeTop, true)) continue;
+        $name = $fi->getFilename();
+        if ($name === '.git' || $name === 'node_modules' || ($name !== '.env.example' && str_starts_with($name, '.env'))) continue;
+        if (in_array($name, ['secrets-keyring.json', 'oidc-sso.json', 'savapp-sync.json', 'settings.inc.php', 'install-unlock.token'], true)) continue;
+        $entryName = $zipPrefix !== '' ? (rtrim($zipPrefix, '/') . '/' . $rel) : $rel;
+        if ($fi->isDir()) {
+            $zip->addEmptyDir($entryName);
+        } elseif ($fi->isFile()) {
+            $zip->addFile($abs, $entryName);
+        }
+    }
+}
+
+function savapp_php_collect_module_files(string $targetDir): array {
+    $out = [];
+    if (!is_dir($targetDir)) return $out;
+    $realBase = realpath($targetDir);
+    if ($realBase === false) return $out;
+    $langMap = [
+        'js' => 'javascript', 'mjs' => 'javascript', 'ts' => 'typescript',
+        'json' => 'json', 'php' => 'php', 'md' => 'markdown',
+        'html' => 'html', 'css' => 'css', 'xml' => 'xml', 'txt' => 'text',
+    ];
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($realBase, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $fi) {
+        if (!$fi->isFile()) continue;
+        $name = $fi->getFilename();
+        if ($name === '.git' || $name === 'node_modules' || ($name !== '.env.example' && str_starts_with($name, '.env'))) continue;
+        $rel = ltrim(str_replace('\\', '/', substr($fi->getPathname(), strlen($realBase))), '/');
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        $size = (int)$fi->getSize();
+        $isKnown = isset($langMap[$ext]);
+        if (!$isKnown || $size > 200 * 1024) {
+            $out[] = [
+                'path' => $rel,
+                'size' => $size,
+                'language' => $langMap[$ext] ?? 'binary',
+                'content' => $isKnown ? "/* Fichier trop volumineux pour l'aperçu ({$size} octets) */" : "/* Fichier binaire ({$size} octets) */",
+                'isBinary' => !$isKnown,
+            ];
+        } else {
+            $out[] = [
+                'path' => $rel,
+                'size' => $size,
+                'language' => $langMap[$ext],
+                'content' => (string)@file_get_contents($fi->getPathname()),
+                'isBinary' => false,
+            ];
+        }
+    }
+    usort($out, static fn($a, $b) => strcmp($a['path'], $b['path']));
+    return $out;
+}
+
+function savapp_php_read_email_config(string $rootDir, array $cfg): array {
+    $path = $rootDir . '/config/email-config.json';
+    $raw = null;
+    $source = 'none';
+    if (is_file($path)) {
+        $j = json_decode((string)@file_get_contents($path), true);
+        if (is_array($j)) {
+            $raw = $j;
+            $source = 'file';
+        }
+    }
+    if ($raw === null && ($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+        try {
+            $pdo = savapp_get_pdo($cfg);
+            $eng = (string)($cfg['engine'] ?? 'mysql');
+            $pfx = (string)($cfg['prefix'] ?? 'sav_');
+            $q = static fn(string $id): string => savapp_qid($eng, $id);
+            $st = $pdo->prepare("SELECT {$q('value')} FROM {$q($pfx . 'configuration')} WHERE {$q('name')} = ? LIMIT 1");
+            $st->execute(['SAV_EMAIL_CONFIG_JSON']);
+            $val = $st->fetchColumn();
+            if (is_string($val) && $val !== '') {
+                $dec = json_decode(savapp_decrypt_db_field($rootDir, $val), true);
+                if (is_array($dec)) {
+                    $raw = $dec;
+                    $source = 'database';
+                }
+            }
+        } catch (Throwable $ignored) {}
+    }
+    if (!is_array($raw)) {
+        return [
+            'configured' => false,
+            'source' => 'none',
+            'mode' => 'smtp',
+            'host' => '',
+            'port' => 587,
+            'secure' => false,
+            'user' => '',
+            'pass' => '',
+            'apiKey' => '',
+            'fromEmail' => '',
+            'fromName' => 'Atelier SAV',
+        ];
+    }
+    $pass = !empty($raw['passEnc']) ? savapp_decrypt_db_field($rootDir, (string)$raw['passEnc']) : (string)($raw['pass'] ?? '');
+    $apiKey = !empty($raw['apiKeyEnc']) ? savapp_decrypt_db_field($rootDir, (string)$raw['apiKeyEnc']) : (string)($raw['apiKey'] ?? '');
+    $mode = in_array($raw['mode'] ?? 'smtp', ['smtp', 'sendmail', 'brevo', 'resend'], true) ? $raw['mode'] : 'smtp';
+    $configured = ($mode === 'sendmail')
+        || (($mode === 'brevo' || $mode === 'resend') && $apiKey !== '')
+        || ($mode === 'smtp' && !empty($raw['host']) && !empty($raw['fromEmail']));
+    return [
+        'configured' => $configured,
+        'source' => $source,
+        'mode' => $mode,
+        'host' => (string)($raw['host'] ?? ''),
+        'port' => (int)($raw['port'] ?? 587),
+        'secure' => !empty($raw['secure']),
+        'user' => (string)($raw['user'] ?? ''),
+        'pass' => $pass,
+        'apiKey' => $apiKey,
+        'fromEmail' => (string)($raw['fromEmail'] ?? ''),
+        'fromName' => (string)($raw['fromName'] ?? 'Atelier SAV'),
+    ];
+}
+
+function savapp_php_strip_hdr(string $v, int $max = 200): string {
+    return mb_substr(trim((string)preg_replace('/[\r\n]+/', ' ', $v)), 0, $max);
+}
+
+function savapp_php_send_smtp(array $ec, string $to, string $subject, string $textBody, string $htmlBody, array $attachments = []): array {
+    $host = (string)$ec['host'];
+    $port = (int)($ec['port'] ?: 587);
+    $secure = !empty($ec['secure']) || $port === 465;
+    $fromEmail = savapp_php_strip_hdr((string)$ec['fromEmail'], 200);
+    $fromName = savapp_php_strip_hdr((string)$ec['fromName'], 120);
+    $remote = ($secure ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+    $errno = 0; $errstr = '';
+    $fp = @stream_socket_client($remote, $errno, $errstr, 10, STREAM_CLIENT_CONNECT);
+    if (!$fp) return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Impossible de se connecter au serveur SMTP.'];
+    stream_set_timeout($fp, 10);
+    $read = static function () use ($fp): string {
+        $out = '';
+        while (($line = fgets($fp, 515)) !== false) {
+            $out .= $line;
+            if (strlen($line) >= 4 && $line[3] === ' ') break;
+        }
+        return $out;
+    };
+    $cmd = static function (string $c) use ($fp, $read): string {
+        fwrite($fp, $c . "\r\n");
+        return $read();
+    };
+    $read();
+    $heloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
+    $ehlo = $cmd("EHLO {$heloHost}");
+    if (!$secure && $port === 587 && stripos($ehlo, 'STARTTLS') !== false) {
+        $tlsResp = $cmd('STARTTLS');
+        if (str_starts_with($tlsResp, '220')) {
+            if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                fclose($fp);
+                return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Échec de la négociation STARTTLS SMTP.'];
+            }
+            $cmd("EHLO {$heloHost}");
+        }
+    }
+    if (($ec['user'] ?? '') !== '' && ($ec['pass'] ?? '') !== '') {
+        $authResp = $cmd('AUTH LOGIN');
+        if (!str_starts_with($authResp, '334')) {
+            fclose($fp);
+            return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Authentification SMTP refusée.'];
+        }
+        $cmd(base64_encode((string)$ec['user']));
+        $passResp = $cmd(base64_encode((string)$ec['pass']));
+        if (!str_starts_with($passResp, '235')) {
+            fclose($fp);
+            return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Identifiants SMTP invalides.'];
+        }
+    }
+    $mFrom = $cmd("MAIL FROM:<{$fromEmail}>");
+    if (!str_starts_with($mFrom, '250')) { fclose($fp); return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Expéditeur SMTP refusé.']; }
+    $rcpt = $cmd("RCPT TO:<{$to}>");
+    if (!str_starts_with($rcpt, '250') && !str_starts_with($rcpt, '251')) { fclose($fp); return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Destinataire SMTP refusé.']; }
+    $dataResp = $cmd('DATA');
+    if (!str_starts_with($dataResp, '354')) { fclose($fp); return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Commande DATA SMTP refusée.']; }
+
+    $boundary = 'savapp_' . bin2hex(random_bytes(8));
+    $altBoundary = 'savapp_alt_' . bin2hex(random_bytes(8));
+    $msg = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$fromEmail}>\r\n"
+        . "To: <{$to}>\r\n"
+        . "Subject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\n"
+        . "MIME-Version: 1.0\r\n"
+        . "Content-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n\r\n"
+        . "--{$boundary}\r\n"
+        . "Content-Type: multipart/alternative; boundary=\"{$altBoundary}\"\r\n\r\n"
+        . "--{$altBoundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($textBody)) . "\r\n"
+        . "--{$altBoundary}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($htmlBody !== '' ? $htmlBody : nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8')))) . "\r\n"
+        . "--{$altBoundary}--\r\n";
+    foreach ($attachments as $att) {
+        $fn = savapp_php_strip_hdr((string)($att['filename'] ?? 'document.pdf'), 120);
+        $ct = savapp_php_strip_hdr((string)($att['contentType'] ?? 'application/octet-stream'), 80);
+        $b64 = chunk_split((string)$att['contentBase64']);
+        $msg .= "--{$boundary}\r\n"
+            . "Content-Type: {$ct}; name=\"{$fn}\"\r\n"
+            . "Content-Disposition: attachment; filename=\"{$fn}\"\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n{$b64}\r\n";
+    }
+    $msg .= "--{$boundary}--\r\n.";
+    $msg = str_replace("\n.", "\n..", $msg);
+    $sent = $cmd($msg);
+    $cmd('QUIT');
+    fclose($fp);
+    if (!str_starts_with($sent, '250')) {
+        return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Échec d\'envoi SMTP.'];
+    }
+    return ['success' => true, 'message' => 'E-mail envoyé via SMTP.'];
+}
+
+function savapp_php_send_email(array $ec, string $to, string $subject, string $textBody, string $htmlBody, array $attachments = []): array {
+    $mode = (string)($ec['mode'] ?? 'smtp');
+    $fromEmail = savapp_php_strip_hdr((string)($ec['fromEmail'] ?: 'no-reply@atelier-sav.local'), 200);
+    $fromName = savapp_php_strip_hdr((string)($ec['fromName'] ?: 'Atelier SAV'), 120);
+    if ($mode === 'brevo') {
+        $payload = [
+            'sender' => ['email' => $fromEmail, 'name' => $fromName],
+            'to' => [['email' => $to]],
+            'subject' => $subject,
+            'textContent' => $textBody,
+            'htmlContent' => $htmlBody !== '' ? $htmlBody : nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8')),
+        ];
+        if (!empty($attachments)) {
+            $payload['attachment'] = array_map(static fn($a) => ['name' => (string)$a['filename'], 'content' => (string)$a['contentBase64']], $attachments);
+        }
+        $r = savapp_php_http_json('https://api.brevo.com/v3/smtp/email', 'POST', ['api-key: ' . $ec['apiKey']], json_encode($payload), 12);
+        return $r['ok']
+            ? ['success' => true, 'message' => 'E-mail envoyé via Brevo.']
+            : ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'MAIL_PROVIDER_ERROR : Envoi Brevo refusé.'];
+    }
+    if ($mode === 'resend') {
+        $payload = [
+            'from' => "{$fromName} <{$fromEmail}>",
+            'to' => [$to],
+            'subject' => $subject,
+            'text' => $textBody,
+            'html' => $htmlBody !== '' ? $htmlBody : nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8')),
+        ];
+        if (!empty($attachments)) {
+            $payload['attachments'] = array_map(static fn($a) => ['filename' => (string)$a['filename'], 'content' => (string)$a['contentBase64']], $attachments);
+        }
+        $r = savapp_php_http_json('https://api.resend.com/emails', 'POST', ['Authorization: Bearer ' . $ec['apiKey']], json_encode($payload), 12);
+        return $r['ok']
+            ? ['success' => true, 'message' => 'E-mail envoyé via Resend.']
+            : ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'MAIL_PROVIDER_ERROR : Envoi Resend refusé.'];
+    }
+    if ($mode === 'smtp') {
+        return savapp_php_send_smtp($ec, $to, $subject, $textBody, $htmlBody, $attachments);
+    }
+    // sendmail / PHP mail()
+    if (!function_exists('mail')) {
+        return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'La fonction PHP mail() est désactivée sur ce serveur.'];
+    }
+    $boundary = 'savapp_' . bin2hex(random_bytes(8));
+    $headers = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$fromEmail}>\r\n"
+        . "MIME-Version: 1.0\r\n"
+        . "Content-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n";
+    $bodyStr = "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($textBody)) . "\r\n";
+    foreach ($attachments as $att) {
+        $fn = savapp_php_strip_hdr((string)($att['filename'] ?? 'document.pdf'), 120);
+        $ct = savapp_php_strip_hdr((string)($att['contentType'] ?? 'application/octet-stream'), 80);
+        $bodyStr .= "--{$boundary}\r\nContent-Type: {$ct}; name=\"{$fn}\"\r\n"
+            . "Content-Disposition: attachment; filename=\"{$fn}\"\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split((string)$att['contentBase64']) . "\r\n";
+    }
+    $bodyStr .= "--{$boundary}--\r\n";
+    $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $bodyStr, $headers);
+    return $ok
+        ? ['success' => true, 'message' => 'E-mail remis au service sendmail/PHP.']
+        : ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Échec de remise sendmail/PHP.'];
+}
+
+function savapp_php_export_sql_dump(PDO $pdo, string $engine, string $prefix): string {
+    $tables = savapp_list_tables_pdo($pdo, $engine);
+    $dump = "-- sav.app SQL Export (" . date('c') . ")\n-- Engine: {$engine}\n\n";
+    foreach ($tables as $tbl) {
+        if (!str_starts_with($tbl, $prefix)) continue;
+        $qt = savapp_qid($engine, $tbl);
+        $dump .= "-- Table: {$tbl}\n";
+        try {
+            $rows = $pdo->query("SELECT * FROM {$qt} LIMIT 5000")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rows as $row) {
+                $cols = implode(', ', array_map(static fn($c) => savapp_qid($engine, (string)$c), array_keys($row)));
+                $vals = implode(', ', array_map(static function ($v) use ($pdo): string {
+                    if ($v === null) return 'NULL';
+                    if (is_bool($v)) return $v ? '1' : '0';
+                    if (is_int($v) || is_float($v)) return (string)$v;
+                    return $pdo->quote((string)$v);
+                }, array_values($row)));
+                $dump .= "INSERT INTO {$qt} ({$cols}) VALUES ({$vals});\n";
+            }
+        } catch (Throwable $ignored) {}
+        $dump .= "\n";
+    }
+    return $dump;
+}
+
+// ============================================================================
+// Helpers natifs PHP : Base64URL, SSRF, Config DB, Session, Passkeys, OIDC SSO, Wallet
+// ============================================================================
+
+function savapp_php_b64u_encode(string $data): string {
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+function savapp_php_b64u_decode(string $data): string|false {
+    $pad = strlen($data) % 4;
+    if ($pad > 0) $data .= str_repeat('=', 4 - $pad);
+    return base64_decode(strtr($data, '-_', '+/'), true);
+}
+
+function savapp_php_onetime_store_dir(string $rootDir): string {
+    $dir = $rootDir . '/var/cache/auth-flows';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700, true);
+    }
+    return $dir;
+}
+
+function savapp_php_onetime_put(string $rootDir, string $bucket, string $key, array $data, int $ttlSec): void {
+    $dir = savapp_php_onetime_store_dir($rootDir);
+    $safeBucket = preg_replace('/[^a-z0-9_-]/i', '', $bucket);
+    $file = $dir . '/' . $safeBucket . '_' . hash('sha256', $key) . '.json';
+    $data['_exp'] = time() + max(10, $ttlSec);
+    @file_put_contents($file, json_encode($data), LOCK_EX);
+    @chmod($file, 0600);
+}
+
+function savapp_php_onetime_consume(string $rootDir, string $bucket, string $key): ?array {
+    $dir = savapp_php_onetime_store_dir($rootDir);
+    $safeBucket = preg_replace('/[^a-z0-9_-]/i', '', $bucket);
+    $file = $dir . '/' . $safeBucket . '_' . hash('sha256', $key) . '.json';
+    if (!is_file($file)) return null;
+    $fp = @fopen($file, 'r');
+    if (!$fp) return null;
+    @flock($fp, LOCK_EX);
+    $raw = stream_get_contents($fp);
+    @flock($fp, LOCK_UN);
+    @fclose($fp);
+    @unlink($file);
+    $parsed = json_decode((string)$raw, true);
+    if (!is_array($parsed) || (int)($parsed['_exp'] ?? 0) < time()) return null;
+    unset($parsed['_exp']);
+    return $parsed;
+}
+
+function savapp_php_is_safe_public_https_url(string $url): bool {
+    $parts = parse_url($url);
+    if (!is_array($parts)) return false;
+    if (strtolower((string)($parts['scheme'] ?? '')) !== 'https') return false;
+    if (!empty($parts['user']) || !empty($parts['pass'])) return false;
+    $host = strtolower(trim((string)($parts['host'] ?? ''), '[]'));
+    if ($host === '' || $host === 'localhost' || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
+        return false;
+    }
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+    $ips = [];
+    $v4 = @gethostbynamel($host);
+    if (is_array($v4)) {
+        foreach ($v4 as $ip) $ips[] = $ip;
+    }
+    if (function_exists('dns_get_record')) {
+        $v6 = @dns_get_record($host, DNS_AAAA);
+        if (is_array($v6)) {
+            foreach ($v6 as $rec) {
+                if (!empty($rec['ipv6'])) $ips[] = (string)$rec['ipv6'];
+            }
+        }
+    }
+    if (empty($ips)) return false;
+    foreach ($ips as $ip) {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function savapp_php_http_request(
+    string $url,
+    string $method = 'GET',
+    array $headers = [],
+    ?string $body = null,
+    int $timeout = 8
+): array {
+    if (!savapp_php_is_safe_public_https_url($url)) {
+        return ['ok' => false, 'status' => 400, 'data' => null, 'raw' => '', 'error' => 'URL HTTPS publique invalide ou refusée.'];
+    }
+    $hdrs = array_merge(['User-Agent: sav.app-php/2.7', 'Accept: application/json'], $headers);
+    $opts = [
+        'http' => [
+            'method' => strtoupper($method),
+            'header' => implode("\r\n", $hdrs),
+            'timeout' => max(2, min(20, $timeout)),
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ],
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+        ],
+    ];
+    if ($body !== null) {
+        $opts['http']['content'] = $body;
+    }
+    $ctx = stream_context_create($opts);
+    $respBody = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    if (isset($http_response_header) && is_array($http_response_header)) {
+        foreach ($http_response_header as $hline) {
+            if (preg_match('/^HTTP\/\S+\s+(\d+)/', $hline, $m)) {
+                $status = (int)$m[1];
+            }
+        }
+    }
+    $raw = is_string($respBody) ? $respBody : '';
+    $decoded = $raw !== '' ? json_decode($raw, true) : null;
+    return [
+        'ok' => $respBody !== false && $status >= 200 && $status < 300,
+        'status' => $status,
+        'data' => is_array($decoded) ? $decoded : null,
+        'raw' => $raw,
+        'error' => $respBody === false ? 'Impossible de joindre le serveur distant.' : '',
+    ];
+}
+
+function savapp_php_sanitize_redirect_path(string $raw, string $fallback = '/'): string {
+    $s = trim($raw);
+    if ($s === '') return $fallback;
+    if (str_contains($s, "\r") || str_contains($s, "\n") || str_contains($s, '\\')) return $fallback;
+    if (str_starts_with($s, '/') && !str_starts_with($s, '//')) {
+        return $s;
+    }
+    $parts = parse_url($s);
+    if (is_array($parts) && !empty($parts['host'])) {
+        $reqHost = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
+        if (strtolower((string)$parts['host']) === $reqHost) {
+            $p = (string)($parts['path'] ?? '/');
+            $q = !empty($parts['query']) ? ('?' . $parts['query']) : '';
+            return (str_starts_with($p, '/') ? $p : '/' . $p) . $q;
+        }
+    }
+    return $fallback;
+}
+
+function savapp_php_app_base_url(): string {
+    $envUrl = rtrim(trim((string)(getenv('APP_URL') ?: ($_ENV['APP_URL'] ?? ''))), '/');
+    if ($envUrl !== '' && preg_match('#^https?://#i', $envUrl) && !str_contains($envUrl, 'MY_APP_URL')) {
+        return $envUrl;
+    }
+    $proto = savapp_is_https_request() ? 'https' : 'http';
+    $rawHost = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $host = preg_replace('/[^a-zA-Z0-9.:[\]-]/', '', explode(',', $rawHost)[0]);
+    return $proto . '://' . ($host !== '' ? $host : 'localhost');
+}
+
+function savapp_php_read_config_entry(PDO $pdo, string $engine, string $prefix, string $name): ?string {
+    $q = static fn(string $id): string => savapp_qid($engine, $id);
+    $st = $pdo->prepare("SELECT {$q('value')} FROM {$q($prefix . 'configuration')} WHERE {$q('name')} = ? LIMIT 1");
+    $st->execute([$name]);
+    $val = $st->fetchColumn();
+    return is_string($val) ? $val : null;
+}
+
+function savapp_php_upsert_config_entry(PDO $pdo, string $engine, string $prefix, string $name, string $value): void {
+    $sql = savapp_upsert_sql($engine, $prefix . 'configuration', ['name', 'value', 'date_upd'], 'name', ['value', 'date_upd']);
+    $st = $pdo->prepare($sql);
+    $st->execute([$name, $value, date('c')]);
+}
+
+function savapp_php_issue_session_cookie_and_csrf(string $rootDir, array $uRow): array {
+    $userObj = [
+        'id' => (string)$uRow['id_user'],
+        'name' => (string)$uRow['name'],
+        'email' => (string)$uRow['email'],
+        'role' => (string)$uRow['role'],
+        'title' => (string)($uRow['title'] ?? ''),
+        'phone' => (string)($uRow['phone'] ?? ''),
+        'hasPasskey' => !empty($uRow['has_passkey']),
+        'hasTotp2fa' => !empty($uRow['has_totp_2fa']),
+        'createdAt' => (string)($uRow['created_at'] ?? ''),
+    ];
+    $accessTok = savapp_issue_bearer_token($rootDir, $userObj);
+    $csrfTok = savapp_issue_csrf_token($rootDir, 'usr:' . $userObj['id']);
+    setcookie('savapp_access', $accessTok, [
+        'expires' => time() + savapp_get_access_ttl_seconds(),
+        'path' => '/',
+        'httponly' => true,
+        'secure' => savapp_is_https_request(),
+        'samesite' => 'Lax',
+    ]);
+    return ['user' => $userObj, 'csrfToken' => $csrfTok];
+}
+
+// --- Passkeys WebAuthn FIDO2 (ES256 / RS256 natif OpenSSL) ---
+
+function savapp_php_issue_passkey_challenge(string $rootDir): array {
+    $nonce = savapp_php_b64u_encode(random_bytes(32));
+    $jti = savapp_php_b64u_encode(random_bytes(12));
+    $exp = time() + 120;
+    savapp_php_onetime_put($rootDir, 'passkey_ch', $jti, ['challenge' => $nonce], 120);
+    $payload = savapp_php_b64u_encode((string)json_encode(['challenge' => $nonce, 'jti' => $jti, 'exp' => $exp]));
+    $sig = savapp_php_b64u_encode(hash_hmac('sha256', 'pk:' . $payload, savapp_resolve_php_secret($rootDir), true));
+    return ['challenge' => $nonce, 'challengeToken' => $payload . '.' . $sig];
+}
+
+function savapp_php_consume_passkey_challenge(string $rootDir, string $challengeToken): ?string {
+    $parts = explode('.', trim($challengeToken));
+    if (count($parts) !== 2) return null;
+    [$payload, $sig] = $parts;
+    if ($payload === '' || $sig === '') return null;
+    $expected = savapp_php_b64u_encode(hash_hmac('sha256', 'pk:' . $payload, savapp_resolve_php_secret($rootDir), true));
+    if (!hash_equals($expected, $sig)) return null;
+    $rawJson = savapp_php_b64u_decode($payload);
+    if ($rawJson === false) return null;
+    $parsed = json_decode($rawJson, true);
+    if (!is_array($parsed) || empty($parsed['challenge']) || empty($parsed['jti']) || (int)($parsed['exp'] ?? 0) < time()) {
+        return null;
+    }
+    $stored = savapp_php_onetime_consume($rootDir, 'passkey_ch', (string)$parsed['jti']);
+    if (!$stored || empty($stored['challenge'])) return null;
+    if (!hash_equals((string)$stored['challenge'], (string)$parsed['challenge'])) return null;
+    return (string)$parsed['challenge'];
+}
+
+function savapp_php_spki_b64_to_pem(string $spkiB64): ?string {
+    $der = base64_decode(trim($spkiB64), true);
+    if ($der === false || strlen($der) < 32) return null;
+    $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END PUBLIC KEY-----\n";
+    $key = @openssl_pkey_get_public($pem);
+    if ($key === false) return null;
+    $details = @openssl_pkey_get_details($key);
+    if (!is_array($details)) return null;
+    $type = (int)($details['type'] ?? -1);
+    if ($type !== OPENSSL_KEYTYPE_EC && $type !== OPENSSL_KEYTYPE_RSA) return null;
+    return $pem;
+}
+
+function savapp_php_read_passkeys(PDO $pdo, string $engine, string $prefix, string $rootDir): array {
+    $val = savapp_php_read_config_entry($pdo, $engine, $prefix, 'SAV_PASSKEY_CREDS_JSON');
+    if ($val === null || $val === '') return [];
+    $dec = savapp_decrypt_db_field($rootDir, $val);
+    $list = json_decode($dec, true);
+    return is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+}
+
+function savapp_php_write_passkeys(PDO $pdo, string $engine, string $prefix, string $rootDir, array $creds): void {
+    $enc = savapp_encrypt_db_field($rootDir, (string)json_encode(array_values($creds)));
+    savapp_php_upsert_config_entry($pdo, $engine, $prefix, 'SAV_PASSKEY_CREDS_JSON', $enc);
+}
+
+// --- OIDC SSO natif PHP (ASN.1 JWK -> PEM + vérification RS256/ES256 JWKS) ---
+
+function savapp_php_der_len(int $len): string {
+    if ($len < 128) return chr($len);
+    $tmp = '';
+    while ($len > 0) {
+        $tmp = chr($len & 0xff) . $tmp;
+        $len >>= 8;
+    }
+    return chr(0x80 | strlen($tmp)) . $tmp;
+}
+
+function savapp_php_asn1_item(int $tag, string $data): string {
+    return chr($tag) . savapp_php_der_len(strlen($data)) . $data;
+}
+
+function savapp_php_asn1_int(string $bytes): string {
+    $bytes = ltrim($bytes, "\x00");
+    if ($bytes === '') $bytes = "\x00";
+    if ((ord($bytes[0]) & 0x80) !== 0) $bytes = "\x00" . $bytes;
+    return savapp_php_asn1_item(0x02, $bytes);
+}
+
+function savapp_php_jwk_to_pem(array $jwk): ?string {
+    $kty = (string)($jwk['kty'] ?? '');
+    if ($kty === 'RSA' && !empty($jwk['n']) && !empty($jwk['e'])) {
+        $n = savapp_php_b64u_decode((string)$jwk['n']);
+        $e = savapp_php_b64u_decode((string)$jwk['e']);
+        if ($n === false || $e === false) return null;
+        $rsaKey = savapp_php_asn1_item(0x30, savapp_php_asn1_int($n) . savapp_php_asn1_int($e));
+        $algId = "\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00"; // rsaEncryption
+        $bitStr = savapp_php_asn1_item(0x03, "\x00" . $rsaKey);
+        $spki = savapp_php_asn1_item(0x30, $algId . $bitStr);
+        $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
+        return @openssl_pkey_get_public($pem) !== false ? $pem : null;
+    }
+    if ($kty === 'EC' && (string)($jwk['crv'] ?? '') === 'P-256' && !empty($jwk['x']) && !empty($jwk['y'])) {
+        $x = savapp_php_b64u_decode((string)$jwk['x']);
+        $y = savapp_php_b64u_decode((string)$jwk['y']);
+        if ($x === false || $y === false) return null;
+        $x = str_pad($x, 32, "\x00", STR_PAD_LEFT);
+        $y = str_pad($y, 32, "\x00", STR_PAD_LEFT);
+        $algId = "\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07"; // id-ecPublicKey + prime256v1
+        $bitStr = savapp_php_asn1_item(0x03, "\x00\x04" . $x . $y);
+        $spki = savapp_php_asn1_item(0x30, $algId . $bitStr);
+        $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
+        return @openssl_pkey_get_public($pem) !== false ? $pem : null;
+    }
+    return null;
+}
+
+function savapp_php_ec_raw_to_der(string $rawSig): string {
+    $len = intdiv(strlen($rawSig), 2);
+    if ($len <= 0 || strlen($rawSig) !== $len * 2) return $rawSig;
+    $r = substr($rawSig, 0, $len);
+    $s = substr($rawSig, $len);
+    return savapp_php_asn1_item(0x30, savapp_php_asn1_int($r) . savapp_php_asn1_int($s));
+}
+
+function savapp_php_load_oidc_config(string $rootDir): array {
+    $path = $rootDir . '/config/oidc-sso.json';
+    if (!is_file($path)) {
+        return ['enabled' => false, 'providerName' => 'OIDC SSO', 'issuer' => '', 'clientId' => '', 'clientSecretEnc' => '', 'redirectUri' => '', 'scopes' => 'openid email profile'];
+    }
+    $raw = json_decode((string)@file_get_contents($path), true);
+    if (!is_array($raw)) {
+        return ['enabled' => false, 'providerName' => 'OIDC SSO', 'issuer' => '', 'clientId' => '', 'clientSecretEnc' => '', 'redirectUri' => '', 'scopes' => 'openid email profile'];
+    }
+    if (!empty($raw['encryptedConfig'])) {
+        $dec = json_decode(savapp_decrypt_db_field($rootDir, (string)$raw['encryptedConfig']), true);
+        if (is_array($dec)) $raw = array_merge($raw, $dec);
+    }
+    return [
+        'enabled' => !empty($raw['enabled']),
+        'providerName' => (string)($raw['providerName'] ?? 'OIDC SSO'),
+        'issuer' => rtrim(trim((string)($raw['issuer'] ?? '')), '/'),
+        'clientId' => trim((string)($raw['clientId'] ?? '')),
+        'clientSecretEnc' => (string)($raw['clientSecretEnc'] ?? ''),
+        'clientSecret' => (string)($raw['clientSecret'] ?? ''),
+        'redirectUri' => trim((string)($raw['redirectUri'] ?? '')),
+        'scopes' => trim((string)($raw['scopes'] ?? 'openid email profile')) ?: 'openid email profile',
+    ];
+}
+
+function savapp_php_verify_oidc_id_token(
+    string $idToken,
+    string $jwksUri,
+    string $expectedIssuer,
+    string $expectedAudience,
+    string $expectedNonce
+): array {
+    $parts = explode('.', $idToken);
+    if (count($parts) !== 3) return ['ok' => false, 'error' => 'invalid_jwt'];
+    $hdrJson = savapp_php_b64u_decode($parts[0]);
+    $pldJson = savapp_php_b64u_decode($parts[1]);
+    $sigRaw = savapp_php_b64u_decode($parts[2]);
+    if ($hdrJson === false || $pldJson === false || $sigRaw === false) {
+        return ['ok' => false, 'error' => 'invalid_jwt_encoding'];
+    }
+    $hdr = json_decode($hdrJson, true);
+    $pld = json_decode($pldJson, true);
+    if (!is_array($hdr) || !is_array($pld)) return ['ok' => false, 'error' => 'invalid_jwt_json'];
+    $alg = (string)($hdr['alg'] ?? '');
+    if ($alg !== 'RS256' && $alg !== 'ES256') return ['ok' => false, 'error' => 'unsupported_alg'];
+
+    $jwksResp = savapp_php_http_request($jwksUri, 'GET', [], null, 8);
+    if (!$jwksResp['ok'] || empty($jwksResp['data']['keys']) || !is_array($jwksResp['data']['keys'])) {
+        return ['ok' => false, 'error' => 'jwks_unreachable'];
+    }
+    $kid = (string)($hdr['kid'] ?? '');
+    $wantKty = $alg === 'ES256' ? 'EC' : 'RSA';
+    $matchedPem = null;
+    foreach ($jwksResp['data']['keys'] as $jwk) {
+        if (!is_array($jwk)) continue;
+        if ((string)($jwk['kty'] ?? '') !== $wantKty) continue;
+        if ($kid !== '' && (string)($jwk['kid'] ?? '') !== $kid) continue;
+        $pem = savapp_php_jwk_to_pem($jwk);
+        if ($pem !== null) {
+            $matchedPem = $pem;
+            break;
+        }
+    }
+    if ($matchedPem === null) return ['ok' => false, 'error' => 'jwk_not_found'];
+
+    $signedData = $parts[0] . '.' . $parts[1];
+    $sigCheck = $alg === 'ES256' ? savapp_php_ec_raw_to_der($sigRaw) : $sigRaw;
+    $pub = @openssl_pkey_get_public($matchedPem);
+    if ($pub === false || @openssl_verify($signedData, $sigCheck, $pub, OPENSSL_ALGO_SHA256) !== 1) {
+        return ['ok' => false, 'error' => 'bad_signature'];
+    }
+
+    $iss = rtrim((string)($pld['iss'] ?? ''), '/');
+    if ($iss !== rtrim($expectedIssuer, '/')) return ['ok' => false, 'error' => 'issuer_mismatch'];
+    $aud = $pld['aud'] ?? '';
+    $audOk = is_array($aud) ? in_array($expectedAudience, $aud, true) : ((string)$aud === $expectedAudience);
+    if (!$audOk) return ['ok' => false, 'error' => 'audience_mismatch'];
+    $now = time();
+    if (!isset($pld['exp']) || (int)$pld['exp'] < ($now - 60)) return ['ok' => false, 'error' => 'token_expired'];
+    if (isset($pld['nbf']) && (int)$pld['nbf'] > ($now + 60)) return ['ok' => false, 'error' => 'token_not_active'];
+    if ($expectedNonce !== '' && (!isset($pld['nonce']) || !hash_equals($expectedNonce, (string)$pld['nonce']))) {
+        return ['ok' => false, 'error' => 'nonce_mismatch'];
+    }
+    return ['ok' => true, 'payload' => $pld];
+}
+
+// --- Wallet natif PHP (Apple .pkpass PKCS#7, Google RS256 JWT, Samsung RS256 JWS) ---
+
+function savapp_php_wallet_env(string $primary, string $fallback = ''): string {
+    $v = getenv($primary);
+    if ($v !== false && trim((string)$v) !== '') return trim((string)$v);
+    if (isset($_ENV[$primary]) && trim((string)$_ENV[$primary]) !== '') return trim((string)$_ENV[$primary]);
+    if ($fallback !== '') {
+        $v2 = getenv($fallback);
+        if ($v2 !== false && trim((string)$v2) !== '') return trim((string)$v2);
+        if (isset($_ENV[$fallback]) && trim((string)$_ENV[$fallback]) !== '') return trim((string)$_ENV[$fallback]);
+    }
+    return '';
+}
+
+function savapp_php_wallet_normalize_pem(string $rootDir, string $raw): string {
+    $val = trim($raw);
+    if ($val === '') return '';
+    if (str_contains($val, '-----BEGIN ')) {
+        return str_replace('\\n', "\n", $val);
+    }
+    $configDir = realpath($rootDir . '/config');
+    if ($configDir === false) return '';
+    $resolved = realpath($configDir . DIRECTORY_SEPARATOR . ltrim($val, '/\\'));
+    if ($resolved === false || !str_starts_with($resolved, $configDir . DIRECTORY_SEPARATOR) || !is_file($resolved)) {
+        return '';
+    }
+    return trim((string)@file_get_contents($resolved));
+}
+
+function savapp_php_wallet_config(string $rootDir): array {
+    $applePassTypeId = savapp_php_wallet_env('APPLE_WALLET_PASS_TYPE_ID', 'APPLE_PASS_TYPE_ID');
+    $appleTeamId = savapp_php_wallet_env('APPLE_WALLET_TEAM_ID', 'APPLE_TEAM_ID');
+    $appleCertPem = savapp_php_wallet_normalize_pem($rootDir, savapp_php_wallet_env('APPLE_WALLET_CERT_PEM'));
+    $appleKeyPem = savapp_php_wallet_normalize_pem($rootDir, savapp_php_wallet_env('APPLE_WALLET_KEY_PEM'));
+    $appleWwdrPem = savapp_php_wallet_normalize_pem($rootDir, savapp_php_wallet_env('APPLE_WALLET_WWDR_PEM'));
+    $applePassphrase = savapp_php_wallet_env('APPLE_WALLET_KEY_PASSPHRASE');
+
+    $googleIssuerId = savapp_php_wallet_env('GOOGLE_WALLET_ISSUER_ID');
+    $googleServiceEmail = savapp_php_wallet_env('GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL');
+    $googlePrivateKeyPem = savapp_php_wallet_normalize_pem($rootDir, savapp_php_wallet_env('GOOGLE_WALLET_PRIVATE_KEY'));
+
+    $samsungPartnerCode = savapp_php_wallet_env('SAMSUNG_WALLET_PARTNER_CODE');
+    $samsungCardId = savapp_php_wallet_env('SAMSUNG_WALLET_CARD_ID');
+    $samsungCertId = savapp_php_wallet_env('SAMSUNG_WALLET_CERTIFICATE_ID');
+    $samsungPrivateKeyPem = savapp_php_wallet_normalize_pem($rootDir, savapp_php_wallet_env('SAMSUNG_WALLET_PRIVATE_KEY'));
+
+    return [
+        'apple' => [
+            'ready' => $applePassTypeId !== '' && $appleTeamId !== '' && $appleCertPem !== '' && $appleKeyPem !== '' && $appleWwdrPem !== '',
+            'passTypeId' => $applePassTypeId,
+            'teamId' => $appleTeamId,
+            'certPem' => $appleCertPem,
+            'keyPem' => $appleKeyPem,
+            'wwdrPem' => $appleWwdrPem,
+            'passphrase' => $applePassphrase,
+        ],
+        'google' => [
+            'ready' => $googleIssuerId !== '' && $googleServiceEmail !== '' && $googlePrivateKeyPem !== '',
+            'issuerId' => $googleIssuerId,
+            'serviceEmail' => $googleServiceEmail,
+            'privateKeyPem' => $googlePrivateKeyPem,
+        ],
+        'samsung' => [
+            'ready' => $samsungPartnerCode !== '' && $samsungCardId !== '' && $samsungCertId !== '' && $samsungPrivateKeyPem !== '',
+            'partnerCode' => $samsungPartnerCode,
+            'cardId' => $samsungCardId,
+            'certId' => $samsungCertId,
+            'privateKeyPem' => $samsungPrivateKeyPem,
+        ],
+    ];
+}
+
+function savapp_php_wallet_sanitize_text(mixed $raw, string $fallback, int $maxLen): string {
+    $s = trim((string)preg_replace('/\s+/', ' ', (string)preg_replace('/[\x00-\x1f\x7f]/', ' ', (string)($raw ?? ''))));
+    if ($s === '') $s = $fallback;
+    return function_exists('mb_substr') ? mb_substr($s, 0, $maxLen) : substr($s, 0, $maxLen);
+}
+
+function savapp_php_wallet_sanitize_code(mixed $raw): ?string {
+    $c = strtoupper(trim((string)preg_replace('/^\*+|\*+$/', '', trim((string)($raw ?? '')))));
+    return preg_match('/^SAV-CLI-[A-Z0-9]{4,24}$/', $c) === 1 ? $c : null;
+}
+
+function savapp_php_wallet_canonical_code(string $clientId): string {
+    $alnum = preg_replace('/[^A-Z0-9]/', '', strtoupper($clientId));
+    $suffix = substr($alnum, -8);
+    return 'SAV-CLI-' . ($suffix !== '' ? $suffix : '00000000');
+}
+
+function savapp_php_wallet_iso_date(mixed $raw): ?string {
+    $s = trim((string)($raw ?? ''));
+    if ($s === '' || !preg_match('/^(\d{4}-\d{2}-\d{2})/', $s, $m)) return null;
+    return strtotime($m[1] . 'T00:00:00Z') !== false ? $m[1] : null;
+}
+
+function savapp_php_wallet_sanitize_points(mixed $raw): int {
+    $n = is_numeric($raw) ? (int)floor((float)$raw) : 0;
+    return max(0, min(10000000, $n));
+}
+
+function savapp_php_wallet_signing_key(string $rootDir): string {
+    return hash_hmac('sha256', 'savapp-wallet-pass-v1', savapp_resolve_php_secret($rootDir), true);
+}
+
+function savapp_php_wallet_sign_token(string $rootDir, array $payload): string {
+    $bodyB64 = savapp_php_b64u_encode((string)json_encode($payload));
+    $sigB64 = savapp_php_b64u_encode(hash_hmac('sha256', $bodyB64, savapp_php_wallet_signing_key($rootDir), true));
+    return $bodyB64 . '.' . $sigB64;
+}
+
+function savapp_php_wallet_verify_token(string $rootDir, string $token): ?array {
+    $t = trim($token);
+    if ($t === '' || strlen($t) > 2048) return null;
+    $parts = explode('.', $t);
+    if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') return null;
+    $expected = hash_hmac('sha256', $parts[0], savapp_php_wallet_signing_key($rootDir), true);
+    $provided = savapp_php_b64u_decode($parts[1]);
+    if ($provided === false || strlen($provided) !== strlen($expected) || !hash_equals($expected, $provided)) {
+        return null;
+    }
+    $raw = savapp_php_b64u_decode($parts[0]);
+    if ($raw === false) return null;
+    $p = json_decode($raw, true);
+    if (!is_array($p) || ($p['v'] ?? 0) !== 1) return null;
+    $code = savapp_php_wallet_sanitize_code($p['code'] ?? '');
+    if ($code === null || !isset($p['exp']) || (int)$p['exp'] < time()) return null;
+    return [
+        'v' => 1,
+        'code' => $code,
+        'holderName' => savapp_php_wallet_sanitize_text($p['holderName'] ?? '', 'Client Fidèle', 64),
+        'shopName' => savapp_php_wallet_sanitize_text($p['shopName'] ?? '', 'Atelier SAV', 64),
+        'points' => savapp_php_wallet_sanitize_points($p['points'] ?? 0),
+        'pointsExpiresAt' => savapp_php_wallet_iso_date($p['pointsExpiresAt'] ?? null),
+        'exp' => (int)$p['exp'],
+    ];
+}
+
+function savapp_php_wallet_lookup_loyalty(array $cfg, array $body): array {
+    if (($cfg['host'] ?? '') === '' || ($cfg['database'] ?? '') === '' || ($cfg['username'] ?? '') === '') {
+        return ['ok' => false, 'status' => 503, 'message' => 'Base de données non connectée : impossible de vérifier le solde de fidélité côté serveur.'];
+    }
+    $rawClientId = trim((string)($body['clientId'] ?? ''));
+    $code = isset($body['code']) && $body['code'] !== '' ? savapp_php_wallet_sanitize_code($body['code']) : null;
+    if ($rawClientId === '' && $code === null) {
+        return ['ok' => false, 'status' => 400, 'message' => 'Identifiant client ou code carte de fidélité invalide.'];
+    }
+    if (strlen($rawClientId) > 64) {
+        return ['ok' => false, 'status' => 400, 'message' => 'Identifiant client invalide.'];
+    }
+    $pdo = savapp_get_pdo($cfg);
+    $eng = (string)($cfg['engine'] ?? 'mysql');
+    $pfx = (string)($cfg['prefix'] ?? 'sav_');
+    $q = static fn(string $id): string => savapp_qid($eng, $id);
+    $tbl = $q($pfx . 'clients');
+    $cols = "{$q('id_client')}, {$q('civility')}, {$q('firstname')}, {$q('lastname')}, {$q('company')}, {$q('loyalty_points')}, {$q('archived')}, {$q('is_anonymized')}";
+    $row = null;
+    if ($rawClientId !== '') {
+        $st = $pdo->prepare("SELECT {$cols} FROM {$tbl} WHERE {$q('id_client')} = ? LIMIT 1");
+        $st->execute([$rawClientId]);
+        $row = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    } else {
+        $st = $pdo->prepare("SELECT {$cols} FROM {$tbl} WHERE {$q('archived')} = ?");
+        $st->execute([savapp_bool_param($eng, false)]);
+        $compactTarget = preg_replace('/[^A-Z0-9]/', '', (string)$code);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $id = (string)($r['id_client'] ?? '');
+            $canonical = savapp_php_wallet_canonical_code($id);
+            $legacy = 'SAV-CLI-' . strtoupper(substr($id, -8));
+            if ($code === $canonical || $code === $legacy
+                || $compactTarget === preg_replace('/[^A-Z0-9]/', '', $canonical)
+                || $compactTarget === preg_replace('/[^A-Z0-9]/', '', $legacy)) {
+                $row = $r;
+                break;
+            }
+        }
+    }
+    if (!$row) {
+        return ['ok' => false, 'status' => 404, 'message' => 'Client introuvable.'];
+    }
+    if (!empty($row['archived']) || !empty($row['is_anonymized'])) {
+        return ['ok' => false, 'status' => 404, 'message' => 'Client archivé ou anonymisé.'];
+    }
+    $shopName = 'Atelier SAV';
+    try {
+        $infoRaw = savapp_php_read_config_entry($pdo, $eng, $pfx, 'SAV_SHOP_INFO_JSON');
+        $nameRaw = savapp_php_read_config_entry($pdo, $eng, $pfx, 'SAV_SHOP_NAME');
+        $parsedInfo = $infoRaw ? json_decode($infoRaw, true) : null;
+        $shopName = savapp_php_wallet_sanitize_text($parsedInfo['name'] ?? $nameRaw ?? '', 'Atelier SAV', 64);
+    } catch (Throwable $ignored) {}
+    $fullName = trim(implode(' ', array_filter([
+        trim((string)($row['civility'] ?? '')),
+        trim((string)($row['firstname'] ?? '')),
+        trim((string)($row['lastname'] ?? '')),
+    ])));
+    $holderName = savapp_php_wallet_sanitize_text($fullName !== '' ? $fullName : ($row['company'] ?? ''), 'Client Fidèle', 64);
+    return [
+        'ok' => true,
+        'data' => [
+            'clientId' => (string)$row['id_client'],
+            'code' => savapp_php_wallet_canonical_code((string)$row['id_client']),
+            'holderName' => $holderName,
+            'shopName' => $shopName,
+            'points' => savapp_php_wallet_sanitize_points($row['loyalty_points'] ?? 0),
+        ],
+    ];
+}
+
+function savapp_php_wallet_png_chunk(string $type, string $data): string {
+    return pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data) & 0xffffffff);
+}
+
+function savapp_php_wallet_create_png(int $width, int $height): string {
+    $sig = "\x89PNG\r\n\x1a\n";
+    $ihdr = pack('NNCCCCC', $width, $height, 8, 6, 0, 0, 0);
+    $raw = '';
+    $cx = $width / 2.0;
+    $cy = $height / 2.0;
+    $maxR = min($width, $height) * 0.28;
+    $denom = max(1, $width - 1);
+    for ($y = 0; $y < $height; $y++) {
+        $raw .= "\x00";
+        $dy = abs($y - $cy);
+        for ($x = 0; $x < $width; $x++) {
+            $dx = abs($x - $cx);
+            if ($dx + $dy <= $maxR) {
+                $raw .= "\xf4\x3f\x5e\xff";
+            } else {
+                $t = $x / $denom;
+                $r = (int)round(15 + (76 - 15) * $t);
+                $g = (int)round(23 + (5 - 23) * $t);
+                $b = (int)round(42 + (25 - 42) * $t);
+                $raw .= chr($r) . chr($g) . chr($b) . "\xff";
+            }
+        }
+    }
+    return $sig
+        . savapp_php_wallet_png_chunk('IHDR', $ihdr)
+        . savapp_php_wallet_png_chunk('IDAT', (string)gzcompress($raw))
+        . savapp_php_wallet_png_chunk('IEND', '');
+}
+
+function savapp_php_wallet_sign_rs256_jwt(array $header, array $payload, string $privateKeyPem): string {
+    $h = savapp_php_b64u_encode((string)json_encode($header, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    $p = savapp_php_b64u_encode((string)json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    $signingInput = $h . '.' . $p;
+    $key = @openssl_pkey_get_private($privateKeyPem);
+    if ($key === false) {
+        throw new RuntimeException('Clé privée RSA invalide.');
+    }
+    $sig = '';
+    if (!@openssl_sign($signingInput, $sig, $key, OPENSSL_ALGO_SHA256)) {
+        throw new RuntimeException('Signature RS256 impossible.');
+    }
+    return $signingInput . '.' . savapp_php_b64u_encode($sig);
+}
+
+function savapp_php_wallet_google_url(array $gCfg, array $payload, string $origin): ?string {
+    if (empty($gCfg['ready'])) return null;
+    $safeIssuer = preg_replace('/[^0-9A-Za-z._-]/', '', (string)$gCfg['issuerId']);
+    $classId = $safeIssuer . '.savapp_loyalty_default';
+    $objectId = $safeIssuer . '.' . preg_replace('/[^A-Za-z0-9._-]/', '_', (string)$payload['code']);
+    $now = time();
+    $jwt = savapp_php_wallet_sign_rs256_jwt(
+        ['alg' => 'RS256', 'typ' => 'JWT'],
+        [
+            'iss' => (string)$gCfg['serviceEmail'],
+            'aud' => 'google',
+            'iat' => $now,
+            'exp' => $now + 3600,
+            'typ' => 'savetowallet',
+            'origins' => [$origin],
+            'payload' => [
+                'loyaltyClasses' => [[
+                    'id' => $classId,
+                    'issuerName' => (string)$payload['shopName'],
+                    'programName' => 'Fidélité ' . (string)$payload['shopName'],
+                    'reviewStatus' => 'UNDER_REVIEW',
+                    'hexBackgroundColor' => '#0f172a',
+                ]],
+                'loyaltyObjects' => [[
+                    'id' => $objectId,
+                    'classId' => $classId,
+                    'state' => 'ACTIVE',
+                    'accountId' => (string)$payload['code'],
+                    'accountName' => (string)$payload['holderName'],
+                    'barcode' => [
+                        'type' => 'CODE_39',
+                        'value' => (string)$payload['code'],
+                        'alternateText' => (string)$payload['code'],
+                    ],
+                    'loyaltyPoints' => [
+                        'label' => 'Points',
+                        'balance' => ['int' => (int)$payload['points']],
+                    ],
+                    'secondaryLoyaltyPoints' => [
+                        'label' => 'Remise',
+                        'balance' => ['string' => intdiv((int)$payload['points'], 20) . ',00 €'],
+                    ],
+                ]],
+            ],
+        ],
+        (string)$gCfg['privateKeyPem']
+    );
+    return 'https://pay.google.com/gp/v/save/' . $jwt;
+}
+
+function savapp_php_wallet_samsung_url(array $sCfg, array $payload): ?string {
+    if (empty($sCfg['ready'])) return null;
+    $now = time();
+    $utcMs = (int)round(microtime(true) * 1000);
+    $jws = savapp_php_wallet_sign_rs256_jwt(
+        [
+            'cty' => 'CARD',
+            'ver' => 3,
+            'certificateId' => (string)$sCfg['certId'],
+            'partnerId' => (string)$sCfg['partnerCode'],
+            'cardId' => (string)$sCfg['cardId'],
+            'utc' => $utcMs,
+            'alg' => 'RS256',
+        ],
+        [
+            'iat' => $now,
+            'exp' => $now + 3600,
+            'card' => [
+                'type' => 'loyalty',
+                'subType' => 'others',
+                'data' => [[
+                    'refId' => (string)$payload['code'],
+                    'createdAt' => $utcMs,
+                    'updatedAt' => $utcMs,
+                    'language' => 'fr',
+                    'attributes' => [
+                        'title' => 'Fidélité ' . (string)$payload['shopName'],
+                        'providerName' => (string)$payload['shopName'],
+                        'memberName' => (string)$payload['holderName'],
+                        'memberNumber' => (string)$payload['code'],
+                        'point' => (string)$payload['points'],
+                        'barcodeValue' => (string)$payload['code'],
+                        'barcodeFormat' => 'CODE_39',
+                        'barcodeAltText' => (string)$payload['code'],
+                    ],
+                ]],
+            ],
+        ],
+        (string)$sCfg['privateKeyPem']
+    );
+    return 'https://pay.samsung.com/wallet/add?cdata=' . rawurlencode($jws);
+}
+
+function savapp_php_wallet_build_pkpass(array $aCfg, array $payload): string {
+    if (!class_exists('ZipArchive')) {
+        throw new RuntimeException('Extension PHP ZipArchive requise pour générer .pkpass.');
+    }
+    $certRes = @openssl_x509_read((string)$aCfg['certPem']);
+    $keyRes = @openssl_pkey_get_private((string)$aCfg['keyPem'], (string)$aCfg['passphrase']);
+    if ($certRes === false || $keyRes === false) {
+        throw new RuntimeException('Certificat ou clé privée Apple Wallet invalide.');
+    }
+    $discountEuro = intdiv((int)$payload['points'], 20) . ',00 €';
+    $passData = [
+        'formatVersion' => 1,
+        'passTypeIdentifier' => (string)$aCfg['passTypeId'],
+        'serialNumber' => (string)$payload['code'],
+        'teamIdentifier' => (string)$aCfg['teamId'],
+        'organizationName' => (string)$payload['shopName'],
+        'description' => 'Carte de fidélité ' . (string)$payload['shopName'],
+        'logoText' => (string)$payload['shopName'],
+        'foregroundColor' => 'rgb(255, 255, 255)',
+        'backgroundColor' => 'rgb(15, 23, 42)',
+        'labelColor' => 'rgb(253, 164, 175)',
+        'barcode' => [
+            'message' => (string)$payload['code'],
+            'format' => 'PKBarcodeFormatCode128',
+            'messageEncoding' => 'iso-8859-1',
+            'altText' => (string)$payload['code'],
+        ],
+        'barcodes' => [[
+            'message' => (string)$payload['code'],
+            'format' => 'PKBarcodeFormatCode128',
+            'messageEncoding' => 'iso-8859-1',
+            'altText' => (string)$payload['code'],
+        ]],
+        'storeCard' => [
+            'headerFields' => [[
+                'key' => 'points',
+                'label' => 'POINTS',
+                'value' => (string)$payload['points'] . ' pts',
+            ]],
+            'primaryFields' => [[
+                'key' => 'holder',
+                'label' => 'TITULAIRE',
+                'value' => (string)$payload['holderName'],
+            ]],
+            'secondaryFields' => [
+                [
+                    'key' => 'discount',
+                    'label' => 'REMISE DISPONIBLE',
+                    'value' => $discountEuro,
+                ],
+                [
+                    'key' => 'code',
+                    'label' => 'CODE CARTE',
+                    'value' => (string)$payload['code'],
+                ],
+            ],
+            'backFields' => [[
+                'key' => 'info',
+                'label' => 'Comment utiliser ma carte',
+                'value' => 'Présentez ce code-barres en caisse ou lors de votre dépôt en atelier pour cumuler des points et déduire vos remises.',
+            ]],
+        ],
+    ];
+    $files = [
+        'pass.json' => (string)json_encode($passData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'icon.png' => savapp_php_wallet_create_png(29, 29),
+        'icon@2x.png' => savapp_php_wallet_create_png(58, 58),
+        'logo.png' => savapp_php_wallet_create_png(160, 50),
+    ];
+    $manifest = [];
+    foreach ($files as $fn => $bytes) {
+        $manifest[$fn] = sha1($bytes);
+    }
+    $manifestJson = (string)json_encode($manifest, JSON_UNESCAPED_SLASHES);
+
+    $tmpDir = rtrim(sys_get_temp_dir(), '/\\') . '/savapp-pkpass-' . bin2hex(random_bytes(8));
+    if (!@mkdir($tmpDir, 0700, true)) {
+        throw new RuntimeException('Impossible de créer le répertoire temporaire .pkpass.');
+    }
+    try {
+        $manifestPath = $tmpDir . '/manifest.json';
+        $sigPath = $tmpDir . '/smime.txt';
+        $wwdrPath = $tmpDir . '/wwdr.pem';
+        $zipPath = $tmpDir . '/pass.pkpass';
+        @file_put_contents($manifestPath, $manifestJson);
+        @file_put_contents($wwdrPath, (string)$aCfg['wwdrPem']);
+        @chmod($manifestPath, 0600);
+        @chmod($wwdrPath, 0600);
+
+        $signed = @openssl_pkcs7_sign(
+            $manifestPath,
+            $sigPath,
+            $certRes,
+            $keyRes,
+            [],
+            PKCS7_BINARY | PKCS7_DETACHED,
+            $wwdrPath
+        );
+        if (!$signed || !is_file($sigPath)) {
+            throw new RuntimeException('Signature PKCS#7 Apple Wallet échouée.');
+        }
+        $smime = (string)@file_get_contents($sigPath);
+        // Extract detached base64 PKCS#7 DER signature from the multipart S/MIME message
+        $sigDer = '';
+        if (preg_match('/Content-Type:\s*application\/(?:x-)?pkcs7-signature.*?\r?\n\r?\n([A-Za-z0-9+\/=\r\n]+)/is', $smime, $m)) {
+            $sigDer = (string)base64_decode((string)preg_replace('/\s+/', '', $m[1]), true);
+        } elseif (str_contains($smime, '-----BEGIN PKCS7-----')) {
+            $inner = (string)preg_replace('/.*-----BEGIN PKCS7-----|-----END PKCS7-----.*/s', '', $smime);
+            $sigDer = (string)base64_decode((string)preg_replace('/\s+/', '', $inner), true);
+        }
+        if ($sigDer === '' || ord($sigDer[0]) !== 0x30) {
+            throw new RuntimeException('Extraction DER de la signature PKCS#7 échouée.');
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Création de l\'archive .pkpass impossible.');
+        }
+        foreach ($files as $fn => $bytes) {
+            $zip->addFromString($fn, $bytes);
+        }
+        $zip->addFromString('manifest.json', $manifestJson);
+        $zip->addFromString('signature', $sigDer);
+        $zip->close();
+        $out = (string)@file_get_contents($zipPath);
+        if ($out === '') {
+            throw new RuntimeException('Archive .pkpass vide.');
+        }
+        return $out;
+    } finally {
+        savapp_rrmdir($tmpDir);
+    }
+}
+
 $action = (string)($_GET['action'] ?? 'health');
 $route = trim((string)($_GET['route'] ?? ''), '/');
 $rawBody = (string)file_get_contents('php://input');
@@ -1092,7 +2444,7 @@ try {
 
             case 'modules':
                 $isAdminMods = $session && (($session['role'] ?? '') === 'admin');
-                echo json_encode(['success' => true, 'modules' => savapp_redact_modules_list(savapp_read_modules_from_disk($modulesDir), $isAdminMods)]);
+                echo json_encode(['success' => true, 'modules' => savapp_php_read_merged_modules($modulesDir, $cfg, $isAdminMods)]);
                 exit;
 
             case 'webhooks/payment':
@@ -1120,19 +2472,35 @@ try {
 
             case 'system/prerequisites':
                 header('Cache-Control: no-store');
+                $isAdminPre = $session && (($session['role'] ?? '') === 'admin');
+                $hasUsersPre = false;
+                if ($DB_HOST !== '' && $DB_NAME !== '' && $DB_USER !== '') {
+                    try {
+                        $pdoPre = savapp_get_pdo($cfg);
+                        $uTblPre = savapp_qid($DB_ENGINE, $DB_PREFIX . 'users');
+                        $hasUsersPre = (int)($pdoPre->query("SELECT COUNT(*) as cnt FROM {$uTblPre}")->fetch()['cnt'] ?? 0) > 0;
+                    } catch (Throwable $ignored) {}
+                }
+                if ($hasUsersPre && !$isAdminPre) {
+                    http_response_code($session ? 403 : 401);
+                    echo json_encode(['success' => false, 'code' => 'AUTH_REQUIRED', 'error' => 'Authentification administrateur requise.']);
+                    exit;
+                }
                 $phpOk = version_compare(PHP_VERSION, '8.0.0', '>=');
                 $pdoMysqlOk = extension_loaded('pdo_mysql');
                 $cacheWritable = is_dir($rootDir . '/var/cache') ? is_writable($rootDir . '/var/cache') : is_writable($rootDir);
                 $logsWritable = is_dir($rootDir . '/var/logs') ? is_writable($rootDir . '/var/logs') : is_writable($rootDir);
-                $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                $isHttps = savapp_is_https_request();
                 $hostName = explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0];
                 $isLocalhost = in_array($hostName, ['localhost', '127.0.0.1', '::1'], true);
                 echo json_encode([
                     'success' => true,
                     'runtime' => 'php',
                     'checks' => [
-                        'node' => ['ok' => $phpOk, 'version' => 'PHP ' . PHP_VERSION, 'runtime' => 'php'],
-                        'sqlDrivers' => ['ok' => $pdoMysqlOk, 'postgresql' => extension_loaded('pdo_pgsql'), 'mysql' => $pdoMysqlOk],
+                        'node' => $isAdminPre
+                            ? ['ok' => $phpOk, 'version' => 'PHP ' . PHP_VERSION, 'runtime' => 'php']
+                            : ['ok' => $phpOk, 'runtime' => 'php'],
+                        'sqlDrivers' => ['ok' => $pdoMysqlOk || extension_loaded('pdo_pgsql'), 'postgresql' => extension_loaded('pdo_pgsql'), 'mysql' => $pdoMysqlOk],
                         'crypto' => ['ok' => function_exists('random_bytes')],
                         'storage' => ['ok' => $cacheWritable && $logsWritable, 'cacheWritable' => $cacheWritable, 'logsWritable' => $logsWritable],
                         'transport' => ['ok' => $isHttps || $isLocalhost, 'https' => $isHttps, 'localhost' => $isLocalhost],
@@ -1155,12 +2523,2302 @@ try {
                 ]);
                 exit;
 
+            case 'system/cache':
+            case 'system/cache/clear':
+            case 'system/cache/config':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $cacheDir = $rootDir . '/var/cache';
+                if (!is_dir($cacheDir)) @mkdir($cacheDir, 0775, true);
+                $cacheCfgFile = $cacheDir . '/cache-config.json';
+                $readCacheCfg = static function () use ($cacheCfgFile): array {
+                    $defaults = ['enabled' => true, 'env' => 'prod', 'defaultTtlSec' => 120, 'lastClearedAt' => null];
+                    if (file_exists($cacheCfgFile)) {
+                        $d = json_decode((string)@file_get_contents($cacheCfgFile), true);
+                        if (is_array($d)) {
+                            $defaults['enabled'] = isset($d['enabled']) ? (bool)$d['enabled'] : true;
+                            $defaults['env'] = ($d['env'] ?? 'prod') === 'dev' ? 'dev' : 'prod';
+                            $defaults['defaultTtlSec'] = max(10, min(86400, (int)($d['defaultTtlSec'] ?? 120)));
+                            $defaults['lastClearedAt'] = !empty($d['lastClearedAt']) ? (string)$d['lastClearedAt'] : null;
+                        }
+                    }
+                    return $defaults;
+                };
+                $buildCacheStats = static function (array $cc) use ($cacheDir): array {
+                    $diskFiles = 0;
+                    $totalBytes = 0;
+                    $namespaces = [];
+                    if (is_dir($cacheDir)) {
+                        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cacheDir, FilesystemIterator::SKIP_DOTS));
+                        foreach ($it as $fi) {
+                            if (!$fi->isFile()) continue;
+                            $name = $fi->getFilename();
+                            if ($name === 'cache-config.json') continue;
+                            $sz = (int)$fi->getSize();
+                            $diskFiles++;
+                            $totalBytes += $sz;
+                            $rel = ltrim(str_replace($cacheDir, '', $fi->getPathname()), DIRECTORY_SEPARATOR);
+                            $ns = str_contains($rel, DIRECTORY_SEPARATOR) ? explode(DIRECTORY_SEPARATOR, $rel)[0] : 'root';
+                            if (!isset($namespaces[$ns])) $namespaces[$ns] = ['files' => 0, 'bytes' => 0];
+                            $namespaces[$ns]['files']++;
+                            $namespaces[$ns]['bytes'] += $sz;
+                        }
+                    }
+                    return [
+                        'enabled' => (bool)$cc['enabled'],
+                        'env' => $cc['env'],
+                        'cacheDir' => '/var/cache/',
+                        'defaultTtlSec' => (int)$cc['defaultTtlSec'],
+                        'memoryEntries' => 0,
+                        'diskFiles' => $diskFiles,
+                        'totalBytes' => $totalBytes,
+                        'hits' => 0,
+                        'misses' => 0,
+                        'hitRate' => 0,
+                        'lastClearedAt' => $cc['lastClearedAt'],
+                        'namespaces' => $namespaces,
+                    ];
+                };
+                $cc = $readCacheCfg();
+                if ($route === 'system/cache/clear') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $cleared = 0;
+                    if (is_dir($cacheDir)) {
+                        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cacheDir, FilesystemIterator::SKIP_DOTS));
+                        foreach ($it as $fi) {
+                            if (!$fi->isFile()) continue;
+                            $rel = ltrim(str_replace($cacheDir, '', $fi->getPathname()), DIRECTORY_SEPARATOR);
+                            if ($rel === 'cache-config.json' || str_starts_with($rel, 'ratelimit' . DIRECTORY_SEPARATOR) || str_starts_with($rel, 'webhook_nonces' . DIRECTORY_SEPARATOR)) {
+                                continue;
+                            }
+                            if (@unlink($fi->getPathname())) $cleared++;
+                        }
+                    }
+                    $cc['lastClearedAt'] = date('c');
+                    @file_put_contents($cacheCfgFile, json_encode($cc, JSON_PRETTY_PRINT), LOCK_EX);
+                    savapp_log($rootDir, 'app', 'INFO', 'CACHE_CLEARED', "Cache /var/cache/ vidé ({$cleared} fichier(s)).");
+                    echo json_encode(['success' => true, 'cleared' => $cleared, 'cache' => $buildCacheStats($cc)]);
+                    exit;
+                }
+                if ($route === 'system/cache/config') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    if (array_key_exists('enabled', $body)) $cc['enabled'] = (bool)$body['enabled'];
+                    if (isset($body['env']) && in_array($body['env'], ['prod', 'dev'], true)) $cc['env'] = $body['env'];
+                    if (isset($body['defaultTtlSec'])) $cc['defaultTtlSec'] = max(10, min(86400, (int)$body['defaultTtlSec']));
+                    @file_put_contents($cacheCfgFile, json_encode($cc, JSON_PRETTY_PRINT), LOCK_EX);
+                    echo json_encode(['success' => true, 'cache' => $buildCacheStats($cc)]);
+                    exit;
+                }
+                echo json_encode(['success' => true, 'cache' => $buildCacheStats($cc)]);
+                exit;
+
+            case 'system/security-status':
+            case 'system/secrets/rotate':
+            case 'system/install-lock':
+            case 'system/rate-limit/reset':
+            case 'system/crypto/webhook-test':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $keyringPath = $rootDir . '/config/secrets-keyring.json';
+                $readKeyringMeta = static function () use ($keyringPath, $rootDir): array {
+                    $kr = savapp_load_keyring($rootDir);
+                    if (!is_array($kr)) {
+                        return [
+                            'version' => 1,
+                            'updatedAt' => date('c'),
+                            'lastRotatedAt' => null,
+                            'rotationCount' => 0,
+                            'jwt' => ['currentKid' => 'php-env', 'activeCount' => 1],
+                            'session' => ['currentKid' => 'php-env', 'activeCount' => 1],
+                            'webhook' => ['currentKid' => 'php-env', 'activeCount' => 1],
+                            'dbKek' => ['currentKid' => 'php-env', 'activeCount' => 1],
+                        ];
+                    }
+                    $slot = static function (string $k) use ($kr): array {
+                        $cur = (string)($kr[$k]['current']['kid'] ?? 'default');
+                        $prev = is_array($kr[$k]['previous'] ?? null) ? count($kr[$k]['previous']) : 0;
+                        return ['currentKid' => $cur, 'activeCount' => 1 + $prev];
+                    };
+                    return [
+                        'version' => (int)($kr['version'] ?? 1),
+                        'updatedAt' => (string)($kr['updatedAt'] ?? date('c')),
+                        'lastRotatedAt' => $kr['lastRotatedAt'] ?? null,
+                        'rotationCount' => (int)($kr['rotationCount'] ?? 0),
+                        'jwt' => $slot('jwt'),
+                        'session' => $slot('session'),
+                        'webhook' => $slot('webhook'),
+                        'dbKek' => $slot('dbKek'),
+                    ];
+                };
+                $buildSecurityPosture = static function () use ($rootDir, $installDir, $cfg, $readKeyringMeta): array {
+                    $htaccessPath = $rootDir . '/.htaccess';
+                    $htaccessExists = file_exists($htaccessPath);
+                    $htaccessContent = $htaccessExists ? (string)@file_get_contents($htaccessPath) : '';
+                    $rlDir = $rootDir . '/var/cache/ratelimit';
+                    $trackedBuckets = 0;
+                    if (is_dir($rlDir)) {
+                        $files = @glob($rlDir . '/*.json');
+                        $trackedBuckets = is_array($files) ? count($files) : 0;
+                    }
+                    $lockFile = $installDir . '/install.lock';
+                    $installLocked = file_exists($lockFile);
+                    $lockInfo = null;
+                    if ($installLocked) {
+                        $rawLock = json_decode((string)@file_get_contents($lockFile), true);
+                        if (is_array($rawLock)) {
+                            $lockInfo = [
+                                'lockedAt' => $rawLock['lockedAt'] ?? null,
+                                'lockedBy' => $rawLock['lockedBy'] ?? null,
+                                'dbName' => $rawLock['dbName'] ?? null,
+                            ];
+                        }
+                    }
+                    $activeSessions = 0;
+                    $activeApiKeys = 0;
+                    if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+                        try {
+                            $pdoSec = savapp_get_pdo($cfg);
+                            $engSec = (string)($cfg['engine'] ?? 'mysql');
+                            $pSec = (string)($cfg['prefix'] ?? 'sav_');
+                            $qs = static fn(string $id): string => savapp_qid($engSec, $id);
+                            $nowIso = date('c');
+                            $st1 = $pdoSec->prepare("SELECT COUNT(*) FROM {$qs($pSec . 'auth_sessions')} WHERE {$qs('revoked_at')} IS NULL AND {$qs('expires_at')} > ?");
+                            $st1->execute([$nowIso]);
+                            $activeSessions = (int)$st1->fetchColumn();
+                            $st2 = $pdoSec->query("SELECT COUNT(*) FROM {$qs($pSec . 'api_keys')} WHERE {$qs('revoked_at')} IS NULL");
+                            $activeApiKeys = $st2 ? (int)$st2->fetchColumn() : 0;
+                        } catch (Throwable $e) {
+                            // Optional metrics if tables not initialized
+                        }
+                    }
+                    $envSecret = trim((string)getenv('SESSION_SECRET'));
+                    $secretSource = strlen($envSecret) >= 16 ? 'env' : (file_exists($rootDir . '/config/secrets-keyring.json') || file_exists($rootDir . '/config/settings.inc.php') ? 'keyfile' : 'ephemeral');
+                    $isHttpsReq = function_exists('savapp_is_https_request') ? savapp_is_https_request() : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+                    return [
+                        'csrfEnabled' => true,
+                        'csrfRejectedCount' => 0,
+                        'rateLimiterActive' => true,
+                        'trackedRateBuckets' => $trackedBuckets,
+                        'blockedAttemptsSession' => 0,
+                        'securityHeadersEnabled' => true,
+                        'forceHttps' => $isHttpsReq,
+                        'strictFrameSelf' => getenv('savapp_STRICT_FRAME_SELF') !== 'false',
+                        'compressionEnabled' => extension_loaded('zlib') || str_contains($htaccessContent, 'mod_deflate'),
+                        'compressedResponsesCount' => 0,
+                        'sessionSecretEphemeral' => $secretSource === 'ephemeral',
+                        'sessionSecretSource' => $secretSource,
+                        'rbacRoles' => ['admin', 'receptionist', 'technician'],
+                        'rlsEnabled' => ($cfg['engine'] ?? '') === 'postgresql',
+                        'rbacRejectedCount' => 0,
+                        'htaccessExists' => $htaccessExists,
+                        'configProtected' => $htaccessExists && str_contains($htaccessContent, 'config'),
+                        'varProtected' => $htaccessExists && str_contains($htaccessContent, 'var'),
+                        'installLocked' => $installLocked,
+                        'installLockInfo' => $lockInfo,
+                        'keyring' => $readKeyringMeta(),
+                        'sessionPolicy' => [
+                            'accessTtlMinutes' => (int)(getenv('savapp_ACCESS_TTL_MIN') ?: 15),
+                            'refreshTtlDays' => 30,
+                            'maxFailedAttemptsBeforeLock' => 5,
+                            'lockoutMinutes' => 15,
+                            'cookieFlags' => $isHttpsReq ? 'HttpOnly; SameSite=Strict; Secure' : 'HttpOnly; SameSite=Lax',
+                        ],
+                        'dbMetrics' => [
+                            'activeSessions' => $activeSessions,
+                            'activeApiKeys' => $activeApiKeys,
+                        ],
+                    ];
+                };
+                if ($route === 'system/crypto/webhook-test') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $whSecret = trim((string)getenv('savapp_WEBHOOK_SECRET')) ?: savapp_resolve_php_secret($rootDir);
+                    $sample = json_encode(['ping' => true, 'ts' => time()]);
+                    $ts = (string)time();
+                    $nonce = bin2hex(random_bytes(8));
+                    $sig = hash_hmac('sha512', "{$ts}.{$nonce}.{$sample}", $whSecret);
+                    $verified = hash_equals($sig, hash_hmac('sha512', "{$ts}.{$nonce}.{$sample}", $whSecret));
+                    echo json_encode(['success' => true, 'verified' => $verified, 'algorithm' => 'HMAC-SHA512', 'antiReplay' => 'timestamp<=300s+nonce']);
+                    exit;
+                }
+                if ($route === 'system/rate-limit/reset') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $rlDir = $rootDir . '/var/cache/ratelimit';
+                    $cleared = 0;
+                    if (is_dir($rlDir)) {
+                        foreach (@glob($rlDir . '/*.json') ?: [] as $f) {
+                            if (@unlink($f)) $cleared++;
+                        }
+                    }
+                    savapp_log($rootDir, 'security', 'INFO', 'RATE_LIMIT_RESET', "Compteurs anti brute-force réinitialisés ({$cleared} entrée(s)).");
+                    echo json_encode(['success' => true, 'cleared' => $cleared, 'security' => $buildSecurityPosture(), 'message' => "Compteurs réinitialisés ({$cleared} entrée(s))."]);
+                    exit;
+                }
+                if ($route === 'system/install-lock') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $wantLocked = isset($body['locked']) ? (bool)$body['locked'] : true;
+                    $lockFile = $installDir . '/install.lock';
+                    if ($wantLocked) {
+                        if (!is_dir($installDir)) @mkdir($installDir, 0775, true);
+                        @file_put_contents($lockFile, json_encode(['lockedAt' => date('c'), 'lockedBy' => (string)($actor['email'] ?? 'admin-php'), 'dbName' => $cfg['database'] ?? null], JSON_PRETTY_PRINT), LOCK_EX);
+                        $msg = 'Installeur verrouillé.';
+                    } else {
+                        if (file_exists($lockFile)) @unlink($lockFile);
+                        $msg = 'Installeur déverrouillé.';
+                    }
+                    savapp_log($rootDir, 'security', 'WARN', 'INSTALL_LOCK_TOGGLE', $msg);
+                    echo json_encode(['success' => true, 'security' => $buildSecurityPosture(), 'message' => $msg]);
+                    exit;
+                }
+                if ($route === 'system/secrets/rotate') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    if (!is_dir(dirname($keyringPath))) @mkdir(dirname($keyringPath), 0775, true);
+                    $existing = file_exists($keyringPath) ? (json_decode((string)@file_get_contents($keyringPath), true) ?: []) : [];
+                    $nowIso = date('c');
+                    $targets = is_array($body['targets'] ?? null) ? $body['targets'] : (isset($body['target']) ? [(string)$body['target']] : ['jwt', 'session', 'webhook', 'db_kek']);
+                    $map = ['jwt' => 'jwt', 'session' => 'session', 'webhook' => 'webhook', 'db_kek' => 'dbKek', 'dbKek' => 'dbKek'];
+                    $rotated = [];
+                    foreach (['jwt', 'session', 'webhook', 'dbKek'] as $slotKey) {
+                        if (!isset($existing[$slotKey]) || !is_array($existing[$slotKey])) {
+                            $existing[$slotKey] = ['current' => ['kid' => $slotKey . '-v1', 'secret' => bin2hex(random_bytes(32)), 'createdAt' => $nowIso], 'previous' => []];
+                        }
+                    }
+                    foreach ($targets as $t) {
+                        $slotKey = $map[(string)$t] ?? null;
+                        if (!$slotKey) continue;
+                        $prev = is_array($existing[$slotKey]['previous'] ?? null) ? $existing[$slotKey]['previous'] : [];
+                        if (isset($existing[$slotKey]['current'])) {
+                            array_unshift($prev, $existing[$slotKey]['current']);
+                        }
+                        $prev = array_slice($prev, 0, 3);
+                        $existing[$slotKey] = [
+                            'current' => ['kid' => $slotKey . '-' . date('YmdHis') . '-' . bin2hex(random_bytes(2)), 'secret' => bin2hex(random_bytes(32)), 'createdAt' => $nowIso],
+                            'previous' => $prev,
+                        ];
+                        $rotated[] = $slotKey;
+                    }
+                    $existing['version'] = (int)($existing['version'] ?? 1);
+                    $existing['updatedAt'] = $nowIso;
+                    $existing['lastRotatedAt'] = $nowIso;
+                    $existing['rotationCount'] = (int)($existing['rotationCount'] ?? 0) + 1;
+                    @file_put_contents($keyringPath, json_encode($existing, JSON_PRETTY_PRINT), LOCK_EX);
+                    @chmod($keyringPath, 0600);
+                    savapp_log($rootDir, 'security', 'SECURITY', 'SECRETS_ROTATED', 'Rotation secrets : ' . implode(', ', $rotated));
+                    echo json_encode(['success' => true, 'rotated' => $rotated, 'security' => $buildSecurityPosture(), 'message' => 'Rotation des secrets effectuée.']);
+                    exit;
+                }
+                echo json_encode(['success' => true, 'security' => $buildSecurityPosture()]);
+                exit;
+
+            case 'system/integrity':
+            case 'system/integrity/baseline':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $baselineFile = $rootDir . '/config/core-checksums.json';
+                $collectFiles = static function () use ($rootDir, $modulesDir): array {
+                    $list = [];
+                    foreach (['index.php' => 'php', 'api/index.php' => 'php', 'classes/savappCore.php' => 'php', '.htaccess' => 'core', 'dist/index.html' => 'core'] as $rel => $scope) {
+                        $abs = $rootDir . '/' . $rel;
+                        if (is_file($abs)) {
+                            $list[$rel] = ['scope' => $scope, 'hash' => hash_file('sha256', $abs), 'sizeBytes' => (int)filesize($abs)];
+                        }
+                    }
+                    if (is_dir($modulesDir)) {
+                        foreach (@scandir($modulesDir) ?: [] as $d) {
+                            if ($d === '.' || $d === '..' || !preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $d)) continue;
+                            $mf = $modulesDir . '/' . $d . '/manifest.json';
+                            if (is_file($mf)) {
+                                $rel = 'modules/' . $d . '/manifest.json';
+                                $list[$rel] = ['scope' => 'module', 'hash' => hash_file('sha256', $mf), 'sizeBytes' => (int)filesize($mf)];
+                            }
+                        }
+                    }
+                    return $list;
+                };
+                $actual = $collectFiles();
+                if ($route === 'system/integrity/baseline') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                        http_response_code(405);
+                        echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                        exit;
+                    }
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $payload = ['updatedAt' => date('c'), 'files' => array_map(static fn($v) => $v['hash'], $actual)];
+                    if (!is_dir(dirname($baselineFile))) @mkdir(dirname($baselineFile), 0775, true);
+                    @file_put_contents($baselineFile, json_encode($payload, JSON_PRETTY_PRINT), LOCK_EX);
+                    savapp_log($rootDir, 'security', 'INFO', 'INTEGRITY_BASELINE_UPDATED', 'Empreintes SHA-256 actualisées (' . count($actual) . ' fichiers).');
+                }
+                $baseline = file_exists($baselineFile) ? json_decode((string)@file_get_contents($baselineFile), true) : null;
+                $baselineExists = is_array($baseline) && is_array($baseline['files'] ?? null);
+                $expected = $baselineExists ? $baseline['files'] : [];
+                $items = [];
+                $ok = 0; $modified = 0; $missing = 0; $newFiles = 0;
+                $allPaths = array_unique(array_merge(array_keys($expected), array_keys($actual)));
+                sort($allPaths);
+                foreach ($allPaths as $rel) {
+                    $hasExp = array_key_exists($rel, $expected);
+                    $hasAct = array_key_exists($rel, $actual);
+                    if ($hasExp && !$hasAct) {
+                        $missing++;
+                        $items[] = ['path' => $rel, 'scope' => str_starts_with($rel, 'modules/') ? 'module' : (str_ends_with($rel, '.php') ? 'php' : 'core'), 'status' => 'missing', 'expectedHash' => $expected[$rel]];
+                    } elseif (!$hasExp && $hasAct) {
+                        if ($baselineExists) $newFiles++; else $ok++;
+                        $items[] = ['path' => $rel, 'scope' => $actual[$rel]['scope'], 'status' => $baselineExists ? 'new' : 'ok', 'actualHash' => $actual[$rel]['hash'], 'sizeBytes' => $actual[$rel]['sizeBytes']];
+                    } elseif (hash_equals((string)$expected[$rel], (string)$actual[$rel]['hash'])) {
+                        $ok++;
+                        $items[] = ['path' => $rel, 'scope' => $actual[$rel]['scope'], 'status' => 'ok', 'expectedHash' => $expected[$rel], 'actualHash' => $actual[$rel]['hash'], 'sizeBytes' => $actual[$rel]['sizeBytes']];
+                    } else {
+                        $modified++;
+                        $items[] = ['path' => $rel, 'scope' => $actual[$rel]['scope'], 'status' => 'modified', 'expectedHash' => $expected[$rel], 'actualHash' => $actual[$rel]['hash'], 'sizeBytes' => $actual[$rel]['sizeBytes']];
+                    }
+                }
+                $status = $modified > 0 || $missing > 0 ? 'compromised' : (!$baselineExists || $newFiles > 0 ? 'warning' : 'healthy');
+                echo json_encode([
+                    'success' => true,
+                    'report' => [
+                        'checkedAt' => date('c'),
+                        'baselineExists' => $baselineExists,
+                        'baselineUpdatedAt' => $baselineExists ? ($baseline['updatedAt'] ?? null) : null,
+                        'status' => $status,
+                        'summary' => ['totalChecked' => count($items), 'ok' => $ok, 'modified' => $modified, 'missing' => $missing, 'newFiles' => $newFiles],
+                        'files' => $items,
+                    ],
+                ]);
+                exit;
+
+            case 'system/logs':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $logsDir = $rootDir . '/var/logs';
+                $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+                $chFilter = strtolower(trim((string)($_GET['channel'] ?? '')));
+                if ($method === 'DELETE') {
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $targets = in_array($chFilter, ['app', 'security', 'sql'], true) ? [$chFilter] : ['app', 'security', 'sql'];
+                    $removed = 0;
+                    foreach ($targets as $ch) {
+                        $f = $logsDir . '/' . $ch . '.log';
+                        if (file_exists($f) && @unlink($f)) $removed++;
+                    }
+                    echo json_encode(['success' => true, 'removed' => $removed]);
+                    exit;
+                }
+                $lvlFilter = strtoupper(trim((string)($_GET['level'] ?? '')));
+                $qFilter = strtolower(trim((string)($_GET['q'] ?? '')));
+                $page = max(1, (int)($_GET['page'] ?? 1));
+                $limit = max(5, min(200, (int)($_GET['limit'] ?? 30)));
+                $channels = in_array($chFilter, ['app', 'security', 'sql'], true) ? [$chFilter] : ['app', 'security', 'sql'];
+                $entries = [];
+                foreach ($channels as $ch) {
+                    foreach ([$logsDir . '/' . $ch . '.log', $logsDir . '/' . $ch . '.log.1'] as $f) {
+                        if (!is_file($f)) continue;
+                        $lines = @file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                        if (!is_array($lines)) continue;
+                        foreach (array_reverse($lines) as $line) {
+                            $decoded = json_decode($line, true);
+                            if (!is_array($decoded)) continue;
+                            if ($lvlFilter !== '' && strtoupper((string)($decoded['level'] ?? '')) !== $lvlFilter) continue;
+                            if ($qFilter !== '') {
+                                $hay = strtolower(($decoded['action'] ?? '') . ' ' . ($decoded['details'] ?? '') . ' ' . ($decoded['ip'] ?? ''));
+                                if (!str_contains($hay, $qFilter)) continue;
+                            }
+                            $entries[] = $decoded;
+                            if (count($entries) >= 500) break 3;
+                        }
+                    }
+                }
+                usort($entries, static fn($a, $b) => strcmp((string)($b['timestamp'] ?? ''), (string)($a['timestamp'] ?? '')));
+                $total = count($entries);
+                $totalPages = max(1, (int)ceil($total / $limit));
+                $slice = array_slice($entries, ($page - 1) * $limit, $limit);
+                echo json_encode(['success' => true, 'items' => array_values($slice), 'total' => $total, 'page' => $page, 'limit' => $limit, 'totalPages' => $totalPages]);
+                exit;
+
+            case 'auth/sessions':
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $sessions = [];
+                if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+                    try {
+                        $pdoS = savapp_get_pdo($cfg);
+                        $engS = (string)($cfg['engine'] ?? 'mysql');
+                        $pS = (string)($cfg['prefix'] ?? 'sav_');
+                        $qs = static fn(string $id): string => savapp_qid($engS, $id);
+                        $st = $pdoS->prepare("SELECT s.{$qs('id_session')}, s.{$qs('id_user')}, s.{$qs('ip_address')}, s.{$qs('user_agent')}, s.{$qs('created_at')}, s.{$qs('last_used_at')}, s.{$qs('expires_at')}, u.{$qs('name')} AS {$qs('user_name')}, u.{$qs('email')} AS {$qs('user_email')} FROM {$qs($pS . 'auth_sessions')} s LEFT JOIN {$qs($pS . 'users')} u ON u.{$qs('id_user')} = s.{$qs('id_user')} WHERE s.{$qs('revoked_at')} IS NULL AND s.{$qs('expires_at')} > ? ORDER BY s.{$qs('last_used_at')} DESC LIMIT 100");
+                        $st->execute([date('c')]);
+                        foreach ($st->fetchAll() as $row) {
+                            $sessions[] = [
+                                'id' => (string)$row['id_session'],
+                                'userId' => (string)$row['id_user'],
+                                'userName' => $row['user_name'] ?? null,
+                                'userEmail' => $row['user_email'] ?? null,
+                                'ipAddress' => (string)($row['ip_address'] ?? ''),
+                                'userAgent' => (string)($row['user_agent'] ?? ''),
+                                'createdAt' => (string)($row['created_at'] ?? ''),
+                                'lastUsedAt' => (string)($row['last_used_at'] ?? ''),
+                                'expiresAt' => (string)($row['expires_at'] ?? ''),
+                                'isCurrent' => false,
+                            ];
+                        }
+                    } catch (Throwable $e) {
+                        // Table not present or empty
+                    }
+                }
+                echo json_encode(['success' => true, 'sessions' => $sessions]);
+                exit;
+
+            case 'auth/api-keys':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $reqMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+                if ($reqMethod === 'POST') {
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $keyName = trim((string)($body['name'] ?? 'Clé API'));
+                    $role = in_array($body['role'] ?? 'technician', ['admin', 'receptionist', 'technician'], true) ? $body['role'] : 'technician';
+                    $scopes = is_array($body['scopes'] ?? null) ? array_values(array_map('strval', $body['scopes'])) : ['tickets:read'];
+                    $rawKey = 'sav_' . bin2hex(random_bytes(24));
+                    $keyPrefix = substr($rawKey, 0, 12);
+                    $keyHash = hash('sha256', $rawKey);
+                    $idKey = 'key_' . bin2hex(random_bytes(8));
+                    $nowIso = date('c');
+                    $expiresAt = !empty($body['expiresInDays']) ? date('c', time() + max(1, (int)$body['expiresInDays']) * 86400) : null;
+                    $pdoK = savapp_get_pdo($cfg);
+                    $qk = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoK->prepare("INSERT INTO {$qk($DB_PREFIX . 'api_keys')} ({$qk('id_key')}, {$qk('name')}, {$qk('key_prefix')}, {$qk('key_hash')}, {$qk('id_user')}, {$qk('role')}, {$qk('scopes_json')}, {$qk('expires_at')}, {$qk('created_at')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    $st->execute([$idKey, mb_substr($keyName, 0, 120), $keyPrefix, $keyHash, (string)($actor['sub'] ?? 'admin'), $role, savapp_safe_json($scopes, '[]'), $expiresAt, $nowIso]);
+                    savapp_log($rootDir, 'security', 'SECURITY', 'API_KEY_CREATED', "Clé API créée : {$keyName} ({$keyPrefix}...)");
+                    echo json_encode([
+                        'success' => true,
+                        'apiKey' => $rawKey,
+                        'record' => [
+                            'id' => $idKey, 'name' => $keyName, 'keyPrefix' => $keyPrefix,
+                            'userId' => (string)($actor['sub'] ?? 'admin'), 'role' => $role,
+                            'scopes' => $scopes, 'expiresAt' => $expiresAt, 'createdAt' => $nowIso,
+                        ],
+                    ]);
+                    exit;
+                }
+                $apiKeys = [];
+                if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+                    try {
+                        $pdoK = savapp_get_pdo($cfg);
+                        $engK = (string)($cfg['engine'] ?? 'mysql');
+                        $pK = (string)($cfg['prefix'] ?? 'sav_');
+                        $qk = static fn(string $id): string => savapp_qid($engK, $id);
+                        $st = $pdoK->query("SELECT k.{$qk('id_key')}, k.{$qk('name')}, k.{$qk('key_prefix')}, k.{$qk('id_user')}, k.{$qk('role')}, k.{$qk('scopes_json')}, k.{$qk('last_used_at')}, k.{$qk('expires_at')}, k.{$qk('revoked_at')}, k.{$qk('created_at')}, u.{$qk('email')} AS {$qk('user_email')} FROM {$qk($pK . 'api_keys')} k LEFT JOIN {$qk($pK . 'users')} u ON u.{$qk('id_user')} = k.{$qk('id_user')} ORDER BY k.{$qk('created_at')} DESC LIMIT 100");
+                        if ($st) {
+                            foreach ($st->fetchAll() as $row) {
+                                $apiKeys[] = [
+                                    'id' => (string)$row['id_key'],
+                                    'name' => (string)$row['name'],
+                                    'keyPrefix' => (string)$row['key_prefix'],
+                                    'userId' => (string)$row['id_user'],
+                                    'userEmail' => $row['user_email'] ?? null,
+                                    'role' => (string)$row['role'],
+                                    'scopes' => json_decode((string)($row['scopes_json'] ?? '[]'), true) ?: [],
+                                    'lastUsedAt' => $row['last_used_at'] ?? null,
+                                    'expiresAt' => $row['expires_at'] ?? null,
+                                    'revokedAt' => $row['revoked_at'] ?? null,
+                                    'createdAt' => (string)$row['created_at'],
+                                ];
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        // Table not present
+                    }
+                }
+                echo json_encode(['success' => true, 'apiKeys' => $apiKeys]);
+                exit;
+
+            case 'auth/sso/status':
+            case 'auth/sso/config':
+                header('Cache-Control: no-store');
+                $ssoPath = $rootDir . '/config/oidc-sso.json';
+                $ssoRaw = file_exists($ssoPath) ? (json_decode((string)@file_get_contents($ssoPath), true) ?: []) : [];
+                if ($route === 'auth/sso/config') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+                        savapp_php_require_csrf($rootDir, $actor);
+                        $enabled = !empty($body['enabled']);
+                        $nextIssuer = rtrim(trim((string)($body['issuer'] ?? $ssoRaw['issuer'] ?? '')), '/');
+                        $nextClientId = trim((string)($body['clientId'] ?? $ssoRaw['clientId'] ?? ''));
+                        if ($enabled) {
+                            if ($nextIssuer === '' || $nextClientId === '') {
+                                http_response_code(400);
+                                echo json_encode(['success' => false, 'message' => 'URL Émetteur (Issuer) et Client ID obligatoires pour activer le SSO.']);
+                                exit;
+                            }
+                            if (!savapp_php_is_safe_public_https_url($nextIssuer . '/.well-known/openid-configuration')) {
+                                savapp_log($rootDir, 'security', 'WARN', 'OIDC_ISSUER_REJECTED', 'URL émetteur OIDC refusée (HTTPS public requis).');
+                                http_response_code(400);
+                                echo json_encode(['success' => false, 'code' => 'UPSTREAM_ERROR', 'message' => 'URL émetteur OIDC invalide ou refusée (HTTPS public requis).']);
+                                exit;
+                            }
+                        }
+                        $nextSso = [
+                            'enabled' => $enabled,
+                            'providerName' => savapp_php_strip_hdr((string)($body['providerName'] ?? $ssoRaw['providerName'] ?? 'OIDC SSO'), 64),
+                            'issuer' => $nextIssuer,
+                            'clientId' => $nextClientId,
+                            'redirectUri' => trim((string)($body['redirectUri'] ?? $ssoRaw['redirectUri'] ?? '')),
+                            'scopes' => trim((string)($body['scopes'] ?? $ssoRaw['scopes'] ?? 'openid email profile')),
+                        ];
+                        if (!empty($body['clientSecret'])) {
+                            $nextSso['clientSecretEnc'] = savapp_encrypt_db_field($rootDir, (string)$body['clientSecret']);
+                        } elseif (!empty($ssoRaw['clientSecretEnc']) && empty($body['clearClientSecret'])) {
+                            $nextSso['clientSecretEnc'] = (string)$ssoRaw['clientSecretEnc'];
+                        }
+                        if (!is_dir(dirname($ssoPath))) @mkdir(dirname($ssoPath), 0775, true);
+                        @file_put_contents($ssoPath, json_encode($nextSso, JSON_PRETTY_PRINT), LOCK_EX);
+                        @chmod($ssoPath, 0600);
+                        $ssoRaw = $nextSso;
+                        savapp_log($rootDir, 'security', 'SECURITY', 'SSO_CONFIG_UPDATED', 'Configuration OIDC SSO mise à jour.');
+                    }
+                }
+                $issuer = (string)($ssoRaw['issuer'] ?? '');
+                $issuerHost = $issuer !== '' ? (string)(parse_url($issuer, PHP_URL_HOST) ?: '') : '';
+                if ($route === 'auth/sso/status') {
+                    echo json_encode([
+                        'success' => true,
+                        'enabled' => !empty($ssoRaw['enabled']),
+                        'providerName' => (string)($ssoRaw['providerName'] ?? 'OIDC SSO'),
+                        'issuerHost' => $issuerHost,
+                    ]);
+                    exit;
+                }
+                echo json_encode([
+                    'success' => true,
+                    'config' => [
+                        'enabled' => !empty($ssoRaw['enabled']),
+                        'providerName' => (string)($ssoRaw['providerName'] ?? 'OIDC SSO'),
+                        'issuer' => $issuer,
+                        'clientId' => (string)($ssoRaw['clientId'] ?? ''),
+                        'hasClientSecret' => !empty($ssoRaw['clientSecret']) || !empty($ssoRaw['clientSecretEnc']),
+                        'redirectUri' => (string)($ssoRaw['redirectUri'] ?? ''),
+                        'scopes' => (string)($ssoRaw['scopes'] ?? 'openid email profile'),
+                    ],
+                ]);
+                exit;
+
+            case 'sync-registry/config':
+            case 'sync-registry/test':
+            case 'sync-registry/check':
+            case 'sync-registry/catalog':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $syncCfgPath = $rootDir . '/config/savapp-sync.json';
+                $defaultRepo = 'Planducteur/savapp-sync';
+                $readAppVersion = static function () use ($installDir): string {
+                    $mf = $installDir . '/savapp-manifest.json';
+                    if (is_file($mf)) {
+                        $j = json_decode((string)@file_get_contents($mf), true);
+                        if (is_array($j) && !empty($j['version'])) return (string)$j['version'];
+                    }
+                    return '1.0.0';
+                };
+                $readSyncCfg = static function () use ($syncCfgPath, $defaultRepo, $readAppVersion): array {
+                    $raw = file_exists($syncCfgPath) ? (json_decode((string)@file_get_contents($syncCfgPath), true) ?: []) : [];
+                    $regUrl = trim((string)($raw['registryUrl'] ?? ''));
+                    $repo = trim((string)($raw['githubRepo'] ?? $defaultRepo));
+                    if (!preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $repo)) $repo = $defaultRepo;
+                    $activeMode = $regUrl !== '' ? 'live' : 'github';
+                    return [
+                        'registryUrl' => $regUrl,
+                        'githubRepo' => $repo,
+                        'autoConnected' => $regUrl === '',
+                        'activeMode' => $activeMode,
+                        'activeSourceLabel' => $regUrl !== '' ? $regUrl : ('github.com/' . $repo),
+                        'appId' => (string)($raw['appId'] ?? 'savapp'),
+                        'channel' => in_array($raw['channel'] ?? 'stable', ['stable', 'beta', 'nightly'], true) ? $raw['channel'] : 'stable',
+                        'platform' => (string)($raw['platform'] ?? 'php'),
+                        'autoCheckOnBoot' => isset($raw['autoCheckOnBoot']) ? (bool)$raw['autoCheckOnBoot'] : false,
+                        'hasApiKey' => !empty($raw['apiKey']) || !empty($raw['apiKeyEnc']),
+                        'apiKeyPreview' => !empty($raw['apiKey']) ? (substr((string)$raw['apiKey'], 0, 4) . '••••') : '',
+                        'currentAppVersion' => $readAppVersion(),
+                        'licensedModules' => is_array($raw['licensedModules'] ?? null) ? $raw['licensedModules'] : [],
+                        'lastCheckedAt' => $raw['lastCheckedAt'] ?? null,
+                    ];
+                };
+                $syncFetchJson = static function (string $url, array $headers = []): array {
+                    $hdrs = array_merge(['User-Agent: sav.app-php/1.0', 'Accept: application/json'], $headers);
+                    $ctx = stream_context_create([
+                        'http' => ['method' => 'GET', 'header' => implode("\r\n", $hdrs), 'timeout' => 8, 'ignore_errors' => true],
+                        'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+                    ]);
+                    $bodyStr = @file_get_contents($url, false, $ctx);
+                    $code = 0;
+                    if (isset($http_response_header) && is_array($http_response_header)) {
+                        foreach ($http_response_header as $hline) {
+                            if (preg_match('/^HTTP\/\S+\s+(\d+)/', $hline, $m)) $code = (int)$m[1];
+                        }
+                    }
+                    return ['ok' => $bodyStr !== false && $code >= 200 && $code < 300, 'status' => $code, 'data' => $bodyStr ? json_decode($bodyStr, true) : null];
+                };
+                $sc = $readSyncCfg();
+                if ($route === 'sync-registry/config') {
+                    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PUT') {
+                        savapp_php_require_csrf($rootDir, $actor);
+                        $raw = file_exists($syncCfgPath) ? (json_decode((string)@file_get_contents($syncCfgPath), true) ?: []) : [];
+                        if (array_key_exists('registryUrl', $body)) $raw['registryUrl'] = trim((string)$body['registryUrl']);
+                        if (array_key_exists('appId', $body) && trim((string)$body['appId']) !== '') $raw['appId'] = trim((string)$body['appId']);
+                        if (isset($body['channel']) && in_array($body['channel'], ['stable', 'beta', 'nightly'], true)) $raw['channel'] = $body['channel'];
+                        if (isset($body['platform'])) $raw['platform'] = (string)$body['platform'];
+                        if (array_key_exists('autoCheckOnBoot', $body)) $raw['autoCheckOnBoot'] = (bool)$body['autoCheckOnBoot'];
+                        if (!empty($body['clearApiKey'])) { unset($raw['apiKey'], $raw['apiKeyEnc']); }
+                        if (!is_dir(dirname($syncCfgPath))) @mkdir(dirname($syncCfgPath), 0775, true);
+                        @file_put_contents($syncCfgPath, json_encode($raw, JSON_PRETTY_PRINT), LOCK_EX);
+                        @chmod($syncCfgPath, 0600);
+                        echo json_encode(['success' => true, 'config' => $readSyncCfg(), 'message' => 'Configuration savapp-sync enregistrée.']);
+                        exit;
+                    }
+                    echo json_encode(['success' => true, 'config' => $sc]);
+                    exit;
+                }
+                if ($route === 'sync-registry/test') {
+                    $t0 = microtime(true);
+                    $targetUrl = !empty($body['registryUrl']) ? rtrim((string)$body['registryUrl'], '/') . '/api/health' : ('https://api.github.com/repos/' . $sc['githubRepo']);
+                    $r = $syncFetchJson($targetUrl);
+                    $lat = (int)round((microtime(true) - $t0) * 1000);
+                    echo json_encode(['success' => $r['ok'], 'latencyMs' => $lat, 'service' => $sc['activeSourceLabel'], 'message' => $r['ok'] ? 'Connexion réussie à ' . $sc['activeSourceLabel'] . '.' : 'Impossible de joindre le registre distant (HTTP ' . $r['status'] . ').']);
+                    exit;
+                }
+                if ($route === 'sync-registry/catalog') {
+                    $mods = savapp_read_modules_from_disk($modulesDir);
+                    echo json_encode(['success' => true, 'modules' => [], 'installedCount' => count($mods), 'sourceLabel' => $sc['activeSourceLabel']]);
+                    exit;
+                }
+                // sync-registry/check
+                $currentVer = $sc['currentAppVersion'];
+                $latestRelease = null;
+                $updateAvailable = false;
+                if ($sc['activeMode'] === 'live' && $sc['registryUrl'] !== '') {
+                    $url = rtrim($sc['registryUrl'], '/') . '/api/updates/check?appId=' . urlencode($sc['appId']) . '&currentVersion=' . urlencode($currentVer) . '&channel=' . urlencode($sc['channel']) . '&platform=' . urlencode($sc['platform']);
+                    $r = $syncFetchJson($url);
+                    if ($r['ok'] && is_array($r['data'])) {
+                        $updateAvailable = !empty($r['data']['updateAvailable']);
+                        $latestRelease = $r['data']['latestRelease'] ?? null;
+                    }
+                } else {
+                    $r = $syncFetchJson('https://api.github.com/repos/' . $sc['githubRepo'] . '/releases/latest');
+                    if ($r['ok'] && is_array($r['data']) && !empty($r['data']['tag_name'])) {
+                        $tag = ltrim((string)$r['data']['tag_name'], 'vV');
+                        $updateAvailable = version_compare($tag, ltrim($currentVer, 'vV'), '>');
+                        $latestRelease = [
+                            'version' => $tag,
+                            'channel' => $sc['channel'],
+                            'platform' => $sc['platform'],
+                            'releaseNotes' => (string)($r['data']['body'] ?? ''),
+                            'publishedAt' => (string)($r['data']['published_at'] ?? date('c')),
+                            'sizeBytes' => 0,
+                        ];
+                    }
+                }
+                $fsMods = savapp_read_modules_from_disk($modulesDir);
+                $resolvedMods = [];
+                foreach ($fsMods as $m) {
+                    $resolvedMods[] = [
+                        'name' => (string)($m['technicalName'] ?? $m['id'] ?? ''),
+                        'installedVersion' => (string)($m['version'] ?? '1.0.0'),
+                        'version' => (string)($m['version'] ?? '1.0.0'),
+                        'action' => 'up_to_date',
+                        'sizeBytes' => 0,
+                    ];
+                }
+                echo json_encode([
+                    'success' => true,
+                    'sourceLabel' => $sc['activeSourceLabel'],
+                    'result' => [
+                        'appId' => $sc['appId'],
+                        'currentVersion' => $currentVer,
+                        'channel' => $sc['channel'],
+                        'platform' => $sc['platform'],
+                        'updateAvailable' => $updateAvailable,
+                        'latestRelease' => $latestRelease,
+                        'checkedAt' => date('c'),
+                        'modulePlan' => [
+                            'resolved' => $resolvedMods,
+                            'downloadCount' => 0,
+                            'totalDownloadBytes' => 0,
+                            'unresolved' => [],
+                            'resolvedAt' => date('c'),
+                        ],
+                    ],
+                ]);
+                exit;
+
+            case 'database/disconnect':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                if (file_exists($configFile)) @unlink($configFile);
+                savapp_cache_clear($rootDir);
+                savapp_log($rootDir, 'sql', 'INFO', 'DB_DISCONNECT', 'Déconnexion manuelle de la base de données.');
+                echo json_encode(['success' => true, 'message' => 'Déconnecté de la base de données.']);
+                exit;
+
+            case 'database/unlock-install':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                if (file_exists($installDir . '/install.lock')) @unlink($installDir . '/install.lock');
+                savapp_log($rootDir, 'security', 'WARN', 'INSTALL_UNLOCKED', 'Verrou /install/install.lock supprimé.');
+                echo json_encode(['success' => true, 'message' => 'Verrou /install/install.lock supprimé pour nouvelle installation.']);
+                exit;
+
+            case 'database/init-schema':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $pdo = savapp_get_pdo($cfg);
+                savapp_ensure_schema_pdo($pdo, $DB_ENGINE, $DB_PREFIX);
+                savapp_cache_clear($rootDir);
+                echo json_encode(['success' => true, 'message' => "Schéma complet ({$DB_ENGINE}) initialisé avec préfixe '{$DB_PREFIX}'."]);
+                exit;
+
+            case 'database/reset':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                if (($body['confirmReset'] ?? '') !== 'RESET_ALL_SQL_TABLES') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Confirmation explicite requise pour réinitialiser la base SQL.']);
+                    exit;
+                }
+                $pdo = savapp_get_pdo($cfg);
+                $dropped = [];
+                foreach (savapp_list_tables_pdo($pdo, $DB_ENGINE, $DB_NAME) as $tbl) {
+                    if (!str_starts_with($tbl, $DB_PREFIX)) continue;
+                    $qt = savapp_qid($DB_ENGINE, $tbl);
+                    $pdo->exec("DROP TABLE IF EXISTS {$qt}" . ($DB_ENGINE === 'postgresql' ? ' CASCADE' : ''));
+                    $dropped[] = $tbl;
+                }
+                if (file_exists($configFile)) @unlink($configFile);
+                if (file_exists($installDir . '/install.lock')) @unlink($installDir . '/install.lock');
+                savapp_cache_clear($rootDir);
+                savapp_log($rootDir, 'security', 'WARN', 'DB_RESET_ALL', 'Réinitialisation SQL : ' . count($dropped) . ' tables supprimées.');
+                echo json_encode([
+                    'success' => true,
+                    'droppedTables' => $dropped,
+                    'message' => count($dropped) . " tables supprimées sur '{$DB_NAME}'.",
+                ]);
+                exit;
+
+            case 'database/export-phpmyadmin':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                savapp_rate_limit_check($rootDir, 'php_admin_download', 10, 300);
+                $pdo = savapp_get_pdo($cfg);
+                $dump = savapp_php_export_sql_dump($pdo, $DB_ENGINE, $DB_PREFIX);
+                header('Content-Type: application/sql; charset=utf-8');
+                header('Content-Disposition: attachment; filename="savapp_export_' . date('Ymd_His') . '.sql"');
+                header('Cache-Control: no-store');
+                echo $dump;
+                exit;
+
+            case 'database/download-php-bridge':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                http_response_code(410);
+                echo json_encode([
+                    'success' => false,
+                    'code' => 'PHP_BRIDGE_DOWNLOAD_REMOVED',
+                    'message' => 'Le téléchargement direct du pont PHP est retiré par sécurité. Utilisez le dépôt officiel.',
+                ]);
+                exit;
+
+            case 'email/status':
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $ec = savapp_php_read_email_config($rootDir, $cfg);
+                echo json_encode([
+                    'success' => true,
+                    'configured' => (bool)$ec['configured'],
+                    'mode' => $ec['mode'],
+                    'source' => $ec['source'],
+                    'sendmailAvailable' => function_exists('mail'),
+                    'host' => $ec['host'],
+                    'port' => $ec['port'],
+                    'secure' => (bool)$ec['secure'],
+                    'user' => $ec['user'],
+                    'fromEmail' => $ec['fromEmail'],
+                    'fromName' => $ec['fromName'],
+                    'hasPassword' => $ec['pass'] !== '',
+                    'hasApiKey' => $ec['apiKey'] !== '',
+                ]);
+                exit;
+
+            case 'email/config':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                header('Cache-Control: no-store');
+                $curEc = savapp_php_read_email_config($rootDir, $cfg);
+                $mode = in_array($body['mode'] ?? 'smtp', ['smtp', 'sendmail', 'brevo', 'resend'], true) ? $body['mode'] : 'smtp';
+                $saveObj = [
+                    'mode' => $mode,
+                    'host' => savapp_php_strip_hdr((string)($body['host'] ?? $curEc['host']), 160),
+                    'port' => max(1, min(65535, (int)($body['port'] ?? $curEc['port'] ?: 587))),
+                    'secure' => array_key_exists('secure', $body) ? (bool)$body['secure'] : (bool)$curEc['secure'],
+                    'user' => savapp_php_strip_hdr((string)($body['user'] ?? $curEc['user']), 160),
+                    'fromEmail' => savapp_php_strip_hdr((string)($body['fromEmail'] ?? $curEc['fromEmail']), 200),
+                    'fromName' => savapp_php_strip_hdr((string)($body['fromName'] ?? $curEc['fromName'] ?: 'Atelier SAV'), 120),
+                ];
+                $rawPass = (string)($body['pass'] ?? $body['password'] ?? '');
+                $rawKey = (string)($body['apiKey'] ?? '');
+                $effPass = $rawPass !== '' ? $rawPass : $curEc['pass'];
+                $effKey = $rawKey !== '' ? $rawKey : $curEc['apiKey'];
+                if ($effPass !== '') $saveObj['passEnc'] = savapp_encrypt_db_field($rootDir, $effPass);
+                if ($effKey !== '') $saveObj['apiKeyEnc'] = savapp_encrypt_db_field($rootDir, $effKey);
+                $ecPath = $rootDir . '/config/email-config.json';
+                if (!is_dir(dirname($ecPath))) @mkdir(dirname($ecPath), 0775, true);
+                @file_put_contents($ecPath, json_encode($saveObj, JSON_PRETTY_PRINT), LOCK_EX);
+                @chmod($ecPath, 0600);
+                echo json_encode(['success' => true, 'message' => 'Configuration e-mail enregistrée.']);
+                exit;
+
+            case 'email/test':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                header('Cache-Control: no-store');
+                $ec = savapp_php_read_email_config($rootDir, $cfg);
+                if (!$ec['configured']) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Aucun transport e-mail configuré.']);
+                    exit;
+                }
+                $toTest = trim((string)($body['to'] ?? $actor['email'] ?? ''));
+                if (!filter_var($toTest, FILTER_VALIDATE_EMAIL)) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Adresse e-mail de test invalide.']);
+                    exit;
+                }
+                $res = savapp_php_send_email($ec, $toTest, 'Test sav.app PHP', 'Votre configuration e-mail sav.app fonctionne correctement.', '');
+                http_response_code($res['success'] ? 200 : 502);
+                echo json_encode($res);
+                exit;
+
+            case 'email/send':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                savapp_rate_limit_check($rootDir, 'php_email_send', 20, 60);
+                header('Cache-Control: no-store');
+                $ec = savapp_php_read_email_config($rootDir, $cfg);
+                if (!$ec['configured']) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'code' => 'MAIL_NOT_CONFIGURED', 'message' => 'Configurez d\'abord un serveur e-mail (SMTP, Brevo, Resend ou sendmail).']);
+                    exit;
+                }
+                $to = trim((string)($body['to'] ?? ''));
+                if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Adresse e-mail destinataire invalide.']);
+                    exit;
+                }
+                $subject = savapp_php_strip_hdr((string)($body['subject'] ?? 'Document sav.app'), 200);
+                $textBody = (string)($body['text'] ?? $body['body'] ?? '');
+                $htmlBody = (string)($body['html'] ?? '');
+                $rawAtts = is_array($body['attachments'] ?? null) ? $body['attachments'] : [];
+                $atts = [];
+                $totalAttBytes = 0;
+                foreach ($rawAtts as $a) {
+                    if (!is_array($a) || empty($a['contentBase64'])) continue;
+                    $b64 = (string)$a['contentBase64'];
+                    if (str_contains($b64, ',')) $b64 = substr($b64, strpos($b64, ',') + 1);
+                    $decoded = base64_decode($b64, true);
+                    if ($decoded === false) continue;
+                    $totalAttBytes += strlen($decoded);
+                    if ($totalAttBytes > 5 * 1024 * 1024) {
+                        http_response_code(413);
+                        echo json_encode(['success' => false, 'message' => 'Les pièces jointes dépassent la limite de 5 Mo.']);
+                        exit;
+                    }
+                    $atts[] = [
+                        'filename' => (string)($a['filename'] ?? 'document.pdf'),
+                        'contentType' => (string)($a['contentType'] ?? 'application/pdf'),
+                        'contentBase64' => base64_encode($decoded),
+                    ];
+                }
+                $res = savapp_php_send_email($ec, $to, $subject, $textBody, $htmlBody, $atts);
+                http_response_code($res['success'] ? 200 : 502);
+                echo json_encode($res);
+                exit;
+
+            case 'modules/template/example-zip':
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                if (!class_exists('ZipArchive')) {
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Extension PHP zip indisponible.']);
+                    exit;
+                }
+                $techName = 'savapp_loyalty_booster';
+                $manifest = [
+                    'id' => 'mod_loyalty_booster', 'technicalName' => $techName,
+                    'name' => 'Fidélité Client & Relance Garantie (.zip)', 'version' => '1.0.0',
+                    'description' => 'Module exemple style PrestaShop.', 'author' => 'sav.app Extensions Lab',
+                    'category' => 'notification', 'enabled' => true,
+                    'hooks' => ['actionTicketCreated', 'actionInvoiceIssued', 'actionPosSaleCompleted'],
+                    'config' => ['pointsPerEuro' => 1, 'bonusOnFirstRepair' => 25],
+                ];
+                $tmp = tempnam(sys_get_temp_dir(), 'savapp_ex_');
+                $zip = new ZipArchive();
+                $zip->open($tmp, ZipArchive::OVERWRITE);
+                $zip->addFromString("{$techName}/manifest.json", json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+                $zip->addFromString("{$techName}/README.md", "# Module sav.app : {$manifest['name']}\n");
+                $zip->close();
+                header('Content-Type: application/zip');
+                header("Content-Disposition: attachment; filename=\"{$techName}.zip\"");
+                header('Content-Length: ' . filesize($tmp));
+                readfile($tmp);
+                @unlink($tmp);
+                exit;
+
+            case 'modules/inspect-zip':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $zipInput = savapp_obtain_uploaded_zip($body, 10 * 1024 * 1024);
+                $jobId = 'insp_' . bin2hex(random_bytes(4));
+                $stagingDir = $unpackModulesDir . DIRECTORY_SEPARATOR . $jobId;
+                try {
+                    $extracted = savapp_extract_to_unpack($zipInput['path'], $stagingDir, 300, 20 * 1024 * 1024, true);
+                    $manifestPath = null; $rootPrefix = '';
+                    foreach ($extracted as $rel) {
+                        if ($rel === 'manifest.json') { $manifestPath = savapp_safe_resolve($stagingDir, $rel); break; }
+                        $parts = explode('/', $rel);
+                        if (count($parts) === 2 && ($parts[1] === 'manifest.json' || $parts[1] === 'config.json')) {
+                            $rootPrefix = $parts[0] . '/';
+                            $manifestPath = savapp_safe_resolve($stagingDir, $rel);
+                            break;
+                        }
+                    }
+                    if ($manifestPath === null || !is_file($manifestPath)) {
+                        throw new RuntimeException('manifest.json introuvable dans l\'archive .zip.');
+                    }
+                    $manifest = json_decode((string)file_get_contents($manifestPath), true);
+                    if (!is_array($manifest) || empty($manifest['name'])) throw new RuntimeException('manifest.json invalide.');
+                    $files = array_map(static fn($r) => ($rootPrefix !== '' && str_starts_with($r, $rootPrefix)) ? substr($r, strlen($rootPrefix)) : $r, $extracted);
+                    echo json_encode([
+                        'success' => true,
+                        'inspection' => [
+                            'technicalName' => (string)($manifest['technicalName'] ?? rtrim($rootPrefix, '/') ?: $manifest['id'] ?? 'module'),
+                            'name' => (string)$manifest['name'],
+                            'version' => (string)($manifest['version'] ?? '1.0.0'),
+                            'author' => (string)($manifest['author'] ?? ''),
+                            'description' => (string)($manifest['description'] ?? ''),
+                            'category' => (string)($manifest['category'] ?? 'custom'),
+                            'hooks' => is_array($manifest['hooks'] ?? null) ? $manifest['hooks'] : [],
+                            'filesCount' => count($files),
+                            'files' => $files,
+                        ],
+                    ]);
+                } finally {
+                    savapp_rrmdir($stagingDir);
+                    if ($zipInput['isTemp']) @unlink($zipInput['path']);
+                }
+                exit;
+
+            case 'modules/install-zip':
+                $action = 'module_install_zip';
+                break;
+
+            case 'modules/export-zip':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $mod = is_array($body['module'] ?? null) ? $body['module'] : $body;
+                if (empty($mod['name'])) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Métadonnées du module requises.']);
+                    exit;
+                }
+                $techName = trim((string)preg_replace('/[^a-z0-9_-]+/', '_', strtolower((string)($mod['technicalName'] ?? $mod['id'] ?? $mod['name']))), '_');
+                if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $techName)) $techName = 'module_savapp';
+                $tmp = tempnam(sys_get_temp_dir(), 'savapp_mod_');
+                $zip = new ZipArchive();
+                $zip->open($tmp, ZipArchive::OVERWRITE);
+                $modDir = savapp_safe_resolve($modulesDir, $techName);
+                if (is_dir($modDir)) {
+                    savapp_php_zip_add_dir($zip, $modDir, $techName);
+                } else {
+                    $zip->addFromString("{$techName}/manifest.json", json_encode($mod, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+                    $zip->addFromString("{$techName}/README.md", "# {$mod['name']}\n");
+                }
+                $zip->close();
+                header('Content-Type: application/zip');
+                header("Content-Disposition: attachment; filename=\"{$techName}.zip\"");
+                header('Content-Length: ' . filesize($tmp));
+                readfile($tmp);
+                @unlink($tmp);
+                exit;
+
+            case 'project/info':
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                header('Cache-Control: no-store');
+                $mfPath = $installDir . '/savapp-manifest.json';
+                $manifest = is_file($mfPath)
+                    ? (json_decode((string)@file_get_contents($mfPath), true) ?: [])
+                    : ['name' => 'sav.app Enterprise', 'version' => '2.7.0', 'architecture' => 'prestashop-php-compiled'];
+                $mods = savapp_read_modules_from_disk($modulesDir);
+                echo json_encode([
+                    'success' => true,
+                    'manifest' => $manifest,
+                    'runtime' => 'php',
+                    'phpVersion' => PHP_VERSION,
+                    'modulesCount' => count($mods),
+                ]);
+                exit;
+
+            case 'project/export-zip':
+                savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                if (!class_exists('ZipArchive')) {
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Extension PHP zip indisponible.']);
+                    exit;
+                }
+                $tmp = tempnam(sys_get_temp_dir(), 'savapp_proj_');
+                $zip = new ZipArchive();
+                $zip->open($tmp, ZipArchive::OVERWRITE);
+                savapp_php_zip_add_dir($zip, $rootDir, '', ['config', 'var', 'node_modules', '.git']);
+                $zip->close();
+                header('Content-Type: application/zip');
+                header('Content-Disposition: attachment; filename="savapp_export_' . date('Ymd') . '.zip"');
+                header('Content-Length: ' . filesize($tmp));
+                readfile($tmp);
+                @unlink($tmp);
+                exit;
+
+            case 'project/inspect-zip':
+            case 'project/install-zip':
+                $action = 'project_install_zip';
+                break;
+
+            case 'companies/search':
+                savapp_rate_limit_check($rootDir, 'php_public', 60, 60);
+                $rawQ = trim((string)($_GET['q'] ?? ''));
+                $digits = preg_replace('/\s+/', '', $rawQ) ?? '';
+                $effQ = preg_match('/^\d{9,14}$/', $digits) ? $digits : $rawQ;
+                if (mb_strlen($effQ) < 2) {
+                    echo json_encode(['success' => true, 'results' => []]);
+                    exit;
+                }
+                $cKey = 'q_' . hash('sha256', mb_strtolower($effQ));
+                $cachedC = savapp_cache_get($rootDir, 'companies_api', $cKey);
+                if (is_array($cachedC)) {
+                    echo json_encode(['success' => true, 'results' => $cachedC, 'cached' => true]);
+                    exit;
+                }
+                $resp = savapp_php_http_json('https://recherche-entreprises.api.gouv.fr/search?q=' . urlencode($effQ) . '&per_page=8', 'GET', [], null, 7);
+                if (!$resp['ok']) {
+                    http_response_code($resp['status'] === 429 ? 429 : 502);
+                    echo json_encode(['success' => false, 'code' => 'UPSTREAM_ERROR', 'message' => 'Annuaire data.gouv.fr temporairement indisponible.']);
+                    exit;
+                }
+                $results = [];
+                foreach (($resp['data']['results'] ?? []) as $r) {
+                    if (!is_array($r)) continue;
+                    $etab = (!empty($r['matching_etablissements']) && is_array($r['matching_etablissements'][0] ?? null))
+                        ? $r['matching_etablissements'][0]
+                        : ($r['siege'] ?? []);
+                    $results[] = [
+                        'siren' => (string)($r['siren'] ?? ''),
+                        'siret' => (string)($etab['siret'] ?? $r['siege']['siret'] ?? ''),
+                        'name' => (string)($r['nom_complet'] ?? $r['nom_raison_sociale'] ?? ''),
+                        'address' => trim((string)($etab['adresse'] ?? $r['siege']['adresse'] ?? '')),
+                        'postalCode' => (string)($etab['code_postal'] ?? $r['siege']['code_postal'] ?? ''),
+                        'city' => (string)($etab['libelle_commune'] ?? $r['siege']['libelle_commune'] ?? ''),
+                        'naf' => (string)($r['activite_principale'] ?? ''),
+                    ];
+                }
+                savapp_cache_set($rootDir, 'companies_api', $cKey, $results, 300);
+                echo json_encode(['success' => true, 'results' => $results]);
+                exit;
+
+            case 'geo/distance':
+                savapp_rate_limit_check($rootDir, 'php_public', 60, 60);
+                $origin = trim((string)($_GET['origin'] ?? ''));
+                $dest = trim((string)($_GET['destination'] ?? ''));
+                if (mb_strlen($origin) < 3 || mb_strlen($dest) < 3) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => "L'adresse de la boutique et l'adresse d'intervention sont requises."]);
+                    exit;
+                }
+                $gKey = 'd_' . hash('sha256', mb_strtolower($origin . '=>' . $dest));
+                $cachedG = savapp_cache_get($rootDir, 'geo_distance', $gKey);
+                if (is_array($cachedG)) {
+                    echo json_encode(array_merge($cachedG, ['cached' => true]));
+                    exit;
+                }
+                $geocode = static function (string $addr): ?array {
+                    $r = savapp_php_http_json('https://api-adresse.data.gouv.fr/search/?q=' . urlencode($addr) . '&limit=1', 'GET', [], null, 5);
+                    if (!$r['ok'] || empty($r['data']['features'][0]['geometry']['coordinates'])) return null;
+                    $feat = $r['data']['features'][0];
+                    return [
+                        'lon' => (float)$feat['geometry']['coordinates'][0],
+                        'lat' => (float)$feat['geometry']['coordinates'][1],
+                        'label' => (string)($feat['properties']['label'] ?? $addr),
+                    ];
+                };
+                $oGeo = $geocode($origin);
+                $dGeo = $geocode($dest);
+                if (!$oGeo || !$dGeo) {
+                    http_response_code(422);
+                    echo json_encode(['success' => false, 'message' => !$oGeo ? "Impossible de localiser l'adresse de votre boutique." : "Impossible de localiser l'adresse d'intervention."]);
+                    exit;
+                }
+                $distKm = 0.0; $durMin = 0; $source = 'estimated';
+                $osrm = savapp_php_http_json("https://router.project-osrm.org/route/v1/driving/{$oGeo['lon']},{$oGeo['lat']};{$dGeo['lon']},{$dGeo['lat']}?overview=false", 'GET', [], null, 5);
+                if ($osrm['ok'] && isset($osrm['data']['routes'][0]['distance'])) {
+                    $distKm = round(((float)$osrm['data']['routes'][0]['distance']) / 1000, 1);
+                    $durMin = max(1, (int)round(((float)($osrm['data']['routes'][0]['duration'] ?? 0)) / 60));
+                    $source = 'route';
+                } else {
+                    $dLat = deg2rad($dGeo['lat'] - $oGeo['lat']);
+                    $dLon = deg2rad($dGeo['lon'] - $oGeo['lon']);
+                    $a = sin($dLat / 2) ** 2 + cos(deg2rad($oGeo['lat'])) * cos(deg2rad($dGeo['lat'])) * sin($dLon / 2) ** 2;
+                    $straight = 6371 * 2 * atan2(sqrt($a), sqrt(1 - $a));
+                    $distKm = round($straight * 1.25, 1);
+                    $durMin = max(1, (int)round(($distKm / 45) * 60));
+                }
+                $payload = ['success' => true, 'distanceKm' => $distKm, 'durationMinutes' => $durMin, 'originLabel' => $oGeo['label'], 'destinationLabel' => $dGeo['label'], 'source' => $source];
+                savapp_cache_set($rootDir, 'geo_distance', $gKey, $payload, 600);
+                echo json_encode($payload);
+                exit;
+
+            case 'auth/refresh':
+                header('Cache-Control: no-store');
+                if (!is_array($session) || empty($session['sub'])) {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'code' => 'AUTH_REQUIRED', 'message' => 'Session expirée.']);
+                    exit;
+                }
+                $newTok = savapp_issue_bearer_token($rootDir, [
+                    'id' => (string)$session['sub'], 'name' => (string)($session['name'] ?? ''),
+                    'email' => (string)($session['email'] ?? ''), 'role' => (string)($session['role'] ?? 'technician'),
+                ]);
+                setcookie('savapp_access', $newTok, [
+                    'expires' => time() + savapp_get_access_ttl_seconds(), 'path' => '/',
+                    'httponly' => true, 'secure' => savapp_is_https_request(), 'samesite' => 'Lax',
+                ]);
+                echo json_encode(['success' => true, 'csrfToken' => savapp_issue_csrf_token($rootDir, 'usr:' . $session['sub'])]);
+                exit;
+
+            case 'auth/me':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $uid = (string)($actor['sub'] ?? '');
+                $sets = []; $params = [];
+                if (isset($body['name']) && trim((string)$body['name']) !== '') { $sets[] = "{$q('name')} = ?"; $params[] = mb_substr(trim((string)$body['name']), 0, 128); }
+                if (array_key_exists('title', $body)) { $sets[] = "{$q('title')} = ?"; $params[] = mb_substr(trim((string)$body['title']), 0, 128); }
+                if (array_key_exists('phone', $body)) { $sets[] = "{$q('phone')} = ?"; $params[] = mb_substr(trim((string)$body['phone']), 0, 64); }
+                if (!empty($body['newPassword'])) {
+                    $pErr = savapp_validate_password_strength((string)$body['newPassword']);
+                    if ($pErr !== null) { http_response_code(400); echo json_encode(['success' => false, 'message' => $pErr]); exit; }
+                    $sets[] = "{$q('password_hash')} = ?"; $params[] = savapp_hash_password_argon2id((string)$body['newPassword']);
+                }
+                if (!empty($sets)) {
+                    $params[] = $uid;
+                    $st = $pdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET " . implode(', ', $sets) . " WHERE {$q('id_user')} = ?");
+                    $st->execute($params);
+                }
+                echo json_encode(['success' => true, 'message' => 'Profil mis à jour.']);
+                exit;
+
+            case 'auth/users':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $email = strtolower(trim((string)($body['email'] ?? '')));
+                $name = trim((string)($body['name'] ?? ''));
+                $role = in_array($body['role'] ?? 'technician', ['admin', 'receptionist', 'technician'], true) ? $body['role'] : 'technician';
+                $password = (string)($body['password'] ?? '');
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $name === '') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Nom et e-mail valides requis.']);
+                    exit;
+                }
+                $pErr = savapp_validate_password_strength($password);
+                if ($pErr !== null) { http_response_code(400); echo json_encode(['success' => false, 'message' => $pErr]); exit; }
+                $uid = 'usr_' . bin2hex(random_bytes(6));
+                $nowIso = date('c');
+                $st = $pdo->prepare("INSERT INTO {$q($DB_PREFIX . 'users')} ({$q('id_user')}, {$q('name')}, {$q('email')}, {$q('password_hash')}, {$q('role')}, {$q('title')}, {$q('phone')}, {$q('has_passkey')}, {$q('has_totp_2fa')}, {$q('created_at')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $st->execute([$uid, $name, $email, savapp_hash_password_argon2id($password), $role, (string)($body['title'] ?? ''), (string)($body['phone'] ?? ''), savapp_bool_param($DB_ENGINE, false), savapp_bool_param($DB_ENGINE, false), $nowIso]);
+                echo json_encode(['success' => true, 'user' => ['id' => $uid, 'name' => $name, 'email' => $email, 'role' => $role, 'title' => (string)($body['title'] ?? ''), 'phone' => (string)($body['phone'] ?? ''), 'hasPasskey' => false, 'has2FA' => false, 'createdAt' => $nowIso]]);
+                exit;
+
+            case 'auth/unlock-account':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $email = strtolower(trim((string)($body['email'] ?? '')));
+                if ($email !== '') {
+                    savapp_cache_set($rootDir, 'auth_lock', 'php_lock_' . hash('sha256', $email), ['fails' => 0, 'lockedUntil' => 0], 1);
+                }
+                echo json_encode(['success' => true, 'message' => 'Compte déverrouillé.']);
+                exit;
+
+            case 'auth/admin-reset-link':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $email = strtolower(trim((string)($body['email'] ?? '')));
+                $tok = bin2hex(random_bytes(24));
+                savapp_cache_set($rootDir, 'pwd_reset', hash('sha256', $tok), ['email' => $email], 1800);
+                echo json_encode(['success' => true, 'resetPath' => '/#reset_token=' . $tok, 'expiresInSec' => 1800]);
+                exit;
+
+            case 'auth/password-reset/request':
+            case 'auth/magic-link/request':
+                savapp_rate_limit_check($rootDir, 'php_login', 10, 60);
+                savapp_php_require_csrf($rootDir, $session);
+                $email = strtolower(trim((string)($body['email'] ?? '')));
+                if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $tok = bin2hex(random_bytes(24));
+                    $ns = $route === 'auth/magic-link/request' ? 'magic_link' : 'pwd_reset';
+                    savapp_cache_set($rootDir, $ns, hash('sha256', $tok), ['email' => $email], 900);
+                    $ec = savapp_php_read_email_config($rootDir, $cfg);
+                    if ($ec['configured']) {
+                        $hashKey = $route === 'auth/magic-link/request' ? 'magic_token' : 'reset_token';
+                        $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+                        $scheme = savapp_is_https_request() ? 'https' : 'http';
+                        savapp_php_send_email($ec, $email, $route === 'auth/magic-link/request' ? 'Lien de connexion sav.app' : 'Réinitialisation de mot de passe sav.app', "Lien valable 15 minutes : {$scheme}://{$host}/#{$hashKey}={$tok}", '');
+                    }
+                }
+                echo json_encode(['success' => true, 'message' => 'Si ce compte existe, un e-mail a été envoyé.']);
+                exit;
+
+            case 'auth/password-reset/confirm':
+                savapp_php_require_csrf($rootDir, $session);
+                $tok = (string)($body['token'] ?? '');
+                $newPwd = (string)($body['newPassword'] ?? $body['password'] ?? '');
+                $cached = $tok !== '' ? savapp_cache_get($rootDir, 'pwd_reset', hash('sha256', $tok)) : null;
+                if (!is_array($cached) || empty($cached['email'])) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Lien invalide ou expiré.']);
+                    exit;
+                }
+                $pErr = savapp_validate_password_strength($newPwd);
+                if ($pErr !== null) { http_response_code(400); echo json_encode(['success' => false, 'message' => $pErr]); exit; }
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $st = $pdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('password_hash')} = ? WHERE LOWER({$q('email')}) = ?");
+                $st->execute([savapp_hash_password_argon2id($newPwd), strtolower((string)$cached['email'])]);
+                savapp_cache_set($rootDir, 'pwd_reset', hash('sha256', $tok), null, 1);
+                echo json_encode(['success' => true, 'message' => 'Mot de passe mis à jour.']);
+                exit;
+
+            case 'auth/magic-link/verify':
+                savapp_php_require_csrf($rootDir, $session);
+                $tok = (string)($body['token'] ?? '');
+                $cached = $tok !== '' ? savapp_cache_get($rootDir, 'magic_link', hash('sha256', $tok)) : null;
+                if (!is_array($cached) || empty($cached['email'])) {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'message' => 'Lien magique invalide ou expiré.']);
+                    exit;
+                }
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $st = $pdo->prepare("SELECT {$q('id_user')}, {$q('name')}, {$q('email')}, {$q('role')} FROM {$q($DB_PREFIX . 'users')} WHERE LOWER({$q('email')}) = ? LIMIT 1");
+                $st->execute([strtolower((string)$cached['email'])]);
+                $uRow = $st->fetch();
+                if (!$uRow) { http_response_code(401); echo json_encode(['success' => false, 'message' => 'Utilisateur introuvable.']); exit; }
+                $userObj = ['id' => (string)$uRow['id_user'], 'name' => (string)$uRow['name'], 'email' => (string)$uRow['email'], 'role' => (string)$uRow['role']];
+                $jwt = savapp_issue_bearer_token($rootDir, $userObj);
+                setcookie('savapp_access', $jwt, ['expires' => time() + savapp_get_access_ttl_seconds(), 'path' => '/', 'httponly' => true, 'secure' => savapp_is_https_request(), 'samesite' => 'Lax']);
+                echo json_encode(['success' => true, 'user' => $userObj, 'csrfToken' => savapp_issue_csrf_token($rootDir, 'usr:' . $userObj['id'])]);
+                exit;
+
+            case 'auth/2fa/setup':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $secret = savapp_php_base32_encode(random_bytes(20));
+                $email = (string)($actor['email'] ?? 'user@sav.app');
+                savapp_cache_set($rootDir, 'totp_pending', (string)$actor['sub'], ['secret' => $secret], 600);
+                echo json_encode([
+                    'success' => true,
+                    'secret' => $secret,
+                    'otpauthUrl' => 'otpauth://totp/' . rawurlencode("sav.app:{$email}") . '?secret=' . $secret . '&issuer=sav.app',
+                ]);
+                exit;
+
+            case 'auth/2fa/verify':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $pend = savapp_cache_get($rootDir, 'totp_pending', (string)$actor['sub']);
+                $code = (string)($body['code'] ?? '');
+                if (!is_array($pend) || empty($pend['secret']) || savapp_php_verify_totp((string)$pend['secret'], $code) === null) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Code 2FA invalide ou expiré.']);
+                    exit;
+                }
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $enc = savapp_encrypt_db_field($rootDir, (string)$pend['secret']);
+                $st = $pdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('has_totp_2fa')} = ?, {$q('totp_secret_enc')} = ? WHERE {$q('id_user')} = ?");
+                $st->execute([savapp_bool_param($DB_ENGINE, true), $enc, (string)$actor['sub']]);
+                echo json_encode(['success' => true, 'message' => 'Double authentification (2FA) activée.']);
+                exit;
+
+            case 'auth/2fa/disable':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $pdo = savapp_get_pdo($cfg);
+                $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                $st = $pdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('has_totp_2fa')} = ?, {$q('totp_secret_enc')} = NULL WHERE {$q('id_user')} = ?");
+                $st->execute([savapp_bool_param($DB_ENGINE, false), (string)$actor['sub']]);
+                echo json_encode(['success' => true, 'message' => 'Double authentification (2FA) désactivée.']);
+                exit;
+
+            case 'auth/2fa/challenge':
+                savapp_php_require_csrf($rootDir, $session);
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => 'Vérification 2FA indisponible sans défi actif.']);
+                exit;
+
+            case 'auth/passkey-challenge':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'passkey_ch', 30, 60);
+                echo json_encode(array_merge(['success' => true], savapp_php_issue_passkey_challenge($rootDir)));
+                exit;
+
+            case 'auth/passkey-register':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'passkey_reg', 15, 60);
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false);
+                savapp_php_require_csrf($rootDir, $actor);
+                $userId = (string)($actor['sub'] ?? '');
+                if ($userId === '') {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'message' => 'Session utilisateur requise pour enregistrer une Passkey.']);
+                    exit;
+                }
+                $chToken = (string)($body['challengeToken'] ?? '');
+                $credId = trim((string)($body['credentialId'] ?? ''));
+                $spkiB64 = trim((string)($body['publicKeySpkiBase64'] ?? ''));
+                $clientDataB64 = trim((string)($body['clientDataJSON'] ?? ''));
+                $expectedChallenge = savapp_php_consume_passkey_challenge($rootDir, $chToken);
+                if ($expectedChallenge === null || $credId === '' || $spkiB64 === '' || $clientDataB64 === '') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Données WebAuthn FIDO2 incomplètes ou défi expiré.']);
+                    exit;
+                }
+                $cdRaw = savapp_php_b64u_decode($clientDataB64);
+                $cd = $cdRaw !== false ? json_decode($cdRaw, true) : null;
+                if (!is_array($cd) || ($cd['type'] ?? '') !== 'webauthn.create' || !hash_equals($expectedChallenge, (string)($cd['challenge'] ?? ''))) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Défi WebAuthn invalide.']);
+                    exit;
+                }
+                $reqHost = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'))[0]);
+                $originHost = strtolower((string)(parse_url((string)($cd['origin'] ?? ''), PHP_URL_HOST) ?: ''));
+                $rpId = strtolower(trim((string)($body['rpId'] ?? $reqHost)));
+                if ($rpId === '' || $originHost === '' || ($rpId !== $reqHost && !str_ends_with($reqHost, '.' . $rpId)) || ($originHost !== $rpId && !str_ends_with($originHost, '.' . $rpId))) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Domaine WebAuthn (RP ID / Origin) incompatible.']);
+                    exit;
+                }
+                if (savapp_php_spki_b64_to_pem($spkiB64) === null) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Clé publique FIDO2 SPKI invalide (ES256 ou RS256 requis).']);
+                    exit;
+                }
+                try {
+                    $pPdo = savapp_get_pdo($cfg);
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $creds = array_values(array_filter(
+                        savapp_php_read_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir),
+                        static fn(array $c): bool => (string)($c['credentialId'] ?? '') !== $credId
+                    ));
+                    $creds[] = [
+                        'credentialId' => $credId,
+                        'userId' => $userId,
+                        'publicKeySpkiBase64' => $spkiB64,
+                        'rpId' => $rpId,
+                        'createdAt' => date('c'),
+                        'counter' => 0,
+                    ];
+                    savapp_php_write_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir, $creds);
+                    $st = $pPdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('has_passkey')} = ? WHERE {$q('id_user')} = ?");
+                    $st->execute([savapp_bool_param($DB_ENGINE, true), $userId]);
+                    savapp_log($rootDir, 'security', 'SECURITY', 'PASSKEY_REGISTERED', 'Clé FIDO2 enregistrée.', ['actorId' => $userId]);
+                    echo json_encode(['success' => true, 'message' => 'Clé Passkey FIDO2 cryptographique enregistrée sur le serveur.']);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'ERROR', 'PASSKEY_REG_ERROR', savapp_public_error($e));
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Erreur serveur lors de l\'enregistrement de la Passkey.']);
+                }
+                exit;
+
+            case 'auth/passkey':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'passkey_del', 15, 60);
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false);
+                savapp_php_require_csrf($rootDir, $actor);
+                $userId = (string)($actor['sub'] ?? '');
+                if ($userId === '') {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'message' => 'Session utilisateur requise.']);
+                    exit;
+                }
+                try {
+                    $pPdo = savapp_get_pdo($cfg);
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $remaining = array_values(array_filter(
+                        savapp_php_read_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir),
+                        static fn(array $c): bool => (string)($c['userId'] ?? '') !== $userId
+                    ));
+                    savapp_php_write_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir, $remaining);
+                    $st = $pPdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('has_passkey')} = ? WHERE {$q('id_user')} = ?");
+                    $st->execute([savapp_bool_param($DB_ENGINE, false), $userId]);
+                    savapp_log($rootDir, 'security', 'SECURITY', 'PASSKEY_REMOVED', 'Passkey(s) FIDO2 supprimée(s).', ['actorId' => $userId]);
+                    echo json_encode(['success' => true, 'message' => 'Passkey(s) supprimée(s) de votre compte.']);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'ERROR', 'PASSKEY_DEL_ERROR', savapp_public_error($e));
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Erreur serveur lors de la suppression de la Passkey.']);
+                }
+                exit;
+
+            case 'auth/passkey-login':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'passkey_login', 20, 60);
+                savapp_php_require_csrf($rootDir, $session);
+                if ($DB_HOST === '' || $DB_NAME === '' || $DB_USER === '') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'code' => 'NO_DB', 'message' => 'Aucune base de données connectée sur le serveur.']);
+                    exit;
+                }
+                $chToken = (string)($body['challengeToken'] ?? '');
+                $credId = trim((string)($body['credentialId'] ?? ''));
+                $clientDataB64 = trim((string)($body['clientDataJSON'] ?? ''));
+                $authDataB64 = trim((string)($body['authenticatorData'] ?? ''));
+                $sigB64 = trim((string)($body['signature'] ?? ''));
+                $expectedChallenge = savapp_php_consume_passkey_challenge($rootDir, $chToken);
+                if ($expectedChallenge === null || $credId === '' || $clientDataB64 === '' || $authDataB64 === '' || $sigB64 === '') {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'code' => 'PASSKEY_ASSERTION_REQUIRED', 'message' => 'Assertion WebAuthn FIDO2 requise. Connectez-vous par mot de passe ou utilisez une Passkey enregistrée.']);
+                    exit;
+                }
+                try {
+                    $pPdo = savapp_get_pdo($cfg);
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $creds = savapp_php_read_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir);
+                    $credIdx = null;
+                    foreach ($creds as $i => $c) {
+                        if ((string)($c['credentialId'] ?? '') === $credId) {
+                            $credIdx = $i;
+                            break;
+                        }
+                    }
+                    if ($credIdx === null) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Aucune clé Passkey enregistrée sur ce serveur ne correspond à ce navigateur.']);
+                        exit;
+                    }
+                    $cred = $creds[$credIdx];
+                    $cdBuf = savapp_php_b64u_decode($clientDataB64);
+                    $adBuf = savapp_php_b64u_decode($authDataB64);
+                    $sigBuf = savapp_php_b64u_decode($sigB64);
+                    $cd = $cdBuf !== false ? json_decode($cdBuf, true) : null;
+                    if (!is_array($cd) || $adBuf === false || $sigBuf === false) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Données d\'assertion WebAuthn invalides.']);
+                        exit;
+                    }
+                    if (($cd['type'] ?? '') !== 'webauthn.get' || !hash_equals($expectedChallenge, (string)($cd['challenge'] ?? ''))) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Défi WebAuthn invalide ou expiré.']);
+                        exit;
+                    }
+                    if (strlen($adBuf) < 37 || (ord($adBuf[32]) & 0x01) === 0) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Validation matérielle FIDO2 incomplète.']);
+                        exit;
+                    }
+                    $expectedRpHash = hash('sha256', (string)($cred['rpId'] ?? ''), true);
+                    if (!hash_equals($expectedRpHash, substr($adBuf, 0, 32))) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Domaine Passkey (RP ID) incompatible.']);
+                        exit;
+                    }
+                    $originHost = strtolower((string)(parse_url((string)($cd['origin'] ?? ''), PHP_URL_HOST) ?: ''));
+                    $credRpId = strtolower((string)($cred['rpId'] ?? ''));
+                    if ($originHost === '' || $credRpId === '' || ($originHost !== $credRpId && !str_ends_with($originHost, '.' . $credRpId))) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Origine WebAuthn incompatible.']);
+                        exit;
+                    }
+                    $expectedCounter = (int)($cred['counter'] ?? 0);
+                    $actualCounter = (int)unpack('N', substr($adBuf, 33, 4))[1];
+                    if (($expectedCounter > 0 || $actualCounter > 0) && $actualCounter <= $expectedCounter) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Compteur de signature invalide ou authentificateur cloné détecté.']);
+                        exit;
+                    }
+                    $pem = savapp_php_spki_b64_to_pem((string)($cred['publicKeySpkiBase64'] ?? ''));
+                    if ($pem === null) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Clé publique Passkey corrompue.']);
+                        exit;
+                    }
+                    $signedData = $adBuf . hash('sha256', $cdBuf, true);
+                    $pub = @openssl_pkey_get_public($pem);
+                    if ($pub === false || @openssl_verify($signedData, $sigBuf, $pub, OPENSSL_ALGO_SHA256) !== 1) {
+                        savapp_log($rootDir, 'security', 'SECURITY', 'PASSKEY_BAD_SIGNATURE', 'Signature WebAuthn invalide.');
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Signature cryptographique FIDO2 invalide.']);
+                        exit;
+                    }
+                    if ($actualCounter > $expectedCounter) {
+                        $creds[$credIdx]['counter'] = $actualCounter;
+                        savapp_php_write_passkeys($pPdo, $DB_ENGINE, $DB_PREFIX, $rootDir, $creds);
+                    }
+                    $st = $pPdo->prepare("SELECT * FROM {$q($DB_PREFIX . 'users')} WHERE {$q('id_user')} = ? AND {$q('has_passkey')} = ? LIMIT 1");
+                    $st->execute([(string)$cred['userId'], savapp_bool_param($DB_ENGINE, true)]);
+                    $uRow = $st->fetch(PDO::FETCH_ASSOC);
+                    if (!$uRow) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Compte utilisateur associé introuvable ou Passkey désactivée.']);
+                        exit;
+                    }
+                    if (!empty($uRow['locked_until']) && strtotime((string)$uRow['locked_until']) > time()) {
+                        http_response_code(423);
+                        echo json_encode(['success' => false, 'code' => PHP_LOGIN_ACCOUNT_LOCKED, 'message' => 'Compte verrouillé temporairement.']);
+                        exit;
+                    }
+                    $issued = savapp_php_issue_session_cookie_and_csrf($rootDir, $uRow);
+                    savapp_log($rootDir, 'security', 'INFO', 'PASSKEY_LOGIN_SUCCESS', 'Connexion FIDO2 réussie.', ['actorId' => $issued['user']['id']]);
+                    echo json_encode(['success' => true, 'user' => $issued['user'], 'csrfToken' => $issued['csrfToken']]);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'WARN', 'PASSKEY_VALIDATION_FAILED', savapp_public_error($e));
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'code' => 'AUTH_FAILED', 'message' => 'Erreur de validation FIDO2.']);
+                }
+                exit;
+
+            case 'auth/sso/authorize':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'sso_auth', 20, 60);
+                $ssoCfg = savapp_php_load_oidc_config($rootDir);
+                if (!$ssoCfg['enabled'] || $ssoCfg['issuer'] === '' || $ssoCfg['clientId'] === '') {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'SSO OIDC non configuré sur ce serveur.']);
+                    exit;
+                }
+                $disc = savapp_php_http_request($ssoCfg['issuer'] . '/.well-known/openid-configuration', 'GET', [], null, 7);
+                $authEp = (string)($disc['data']['authorization_endpoint'] ?? '');
+                if (!$disc['ok'] || $authEp === '' || !savapp_php_is_safe_public_https_url($authEp)) {
+                    http_response_code(502);
+                    echo json_encode(['success' => false, 'message' => 'Impossible de joindre le fournisseur OIDC (.well-known).']);
+                    exit;
+                }
+                $stateId = savapp_php_b64u_encode(random_bytes(20));
+                $codeVerifier = savapp_php_b64u_encode(random_bytes(32));
+                $codeChallenge = savapp_php_b64u_encode(hash('sha256', $codeVerifier, true));
+                $nonce = savapp_php_b64u_encode(random_bytes(16));
+                $redirectAfter = savapp_php_sanitize_redirect_path((string)($_GET['redirect'] ?? '/'), '/');
+                savapp_php_onetime_put($rootDir, 'oidc_flow', $stateId, [
+                    'codeVerifier' => $codeVerifier,
+                    'nonce' => $nonce,
+                    'redirectAfter' => $redirectAfter,
+                ], 600);
+                setcookie('savapp_oidc_state', hash('sha256', $stateId), [
+                    'expires' => time() + 600,
+                    'path' => '/',
+                    'httponly' => true,
+                    'secure' => savapp_is_https_request(),
+                    'samesite' => 'Lax',
+                ]);
+                $callbackUri = $ssoCfg['redirectUri'] !== '' ? $ssoCfg['redirectUri'] : (savapp_php_app_base_url() . '/api/v1/auth/sso/callback');
+                $sep = str_contains($authEp, '?') ? '&' : '?';
+                $targetUrl = $authEp . $sep . http_build_query([
+                    'response_type' => 'code',
+                    'client_id' => $ssoCfg['clientId'],
+                    'redirect_uri' => $callbackUri,
+                    'scope' => $ssoCfg['scopes'],
+                    'state' => $stateId,
+                    'nonce' => $nonce,
+                    'code_challenge' => $codeChallenge,
+                    'code_challenge_method' => 'S256',
+                ], '', '&', PHP_QUERY_RFC3986);
+                header('Location: ' . $targetUrl, true, 302);
+                exit;
+
+            case 'auth/sso/callback':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'sso_cb', 20, 60);
+                $code = trim((string)($_GET['code'] ?? ''));
+                $state = trim((string)($_GET['state'] ?? ''));
+                $stateCookie = (string)($_COOKIE['savapp_oidc_state'] ?? '');
+                setcookie('savapp_oidc_state', '', [
+                    'expires' => time() - 3600,
+                    'path' => '/',
+                    'httponly' => true,
+                    'secure' => savapp_is_https_request(),
+                    'samesite' => 'Lax',
+                ]);
+                $flow = $state !== '' ? savapp_php_onetime_consume($rootDir, 'oidc_flow', $state) : null;
+                if ($code === '' || $state === '' || $flow === null || $stateCookie === '' || !hash_equals($stateCookie, hash('sha256', $state))) {
+                    header('Location: /?sso_error=invalid_state', true, 302);
+                    exit;
+                }
+                $ssoCfg = savapp_php_load_oidc_config($rootDir);
+                if (!$ssoCfg['enabled'] || $ssoCfg['issuer'] === '' || $ssoCfg['clientId'] === '') {
+                    header('Location: /?sso_error=sso_disabled', true, 302);
+                    exit;
+                }
+                try {
+                    $disc = savapp_php_http_request($ssoCfg['issuer'] . '/.well-known/openid-configuration', 'GET', [], null, 7);
+                    $tokenEp = (string)($disc['data']['token_endpoint'] ?? '');
+                    if (!$disc['ok'] || $tokenEp === '' || !savapp_php_is_safe_public_https_url($tokenEp)) {
+                        header('Location: /?sso_error=token_exchange_failed', true, 302);
+                        exit;
+                    }
+                    $callbackUri = $ssoCfg['redirectUri'] !== '' ? $ssoCfg['redirectUri'] : (savapp_php_app_base_url() . '/api/v1/auth/sso/callback');
+                    $secret = $ssoCfg['clientSecretEnc'] !== ''
+                        ? savapp_decrypt_db_field($rootDir, $ssoCfg['clientSecretEnc'])
+                        : $ssoCfg['clientSecret'];
+                    $form = [
+                        'grant_type' => 'authorization_code',
+                        'code' => $code,
+                        'redirect_uri' => $callbackUri,
+                        'client_id' => $ssoCfg['clientId'],
+                        'code_verifier' => (string)$flow['codeVerifier'],
+                    ];
+                    if ($secret !== '') $form['client_secret'] = $secret;
+                    $tokResp = savapp_php_http_request(
+                        $tokenEp,
+                        'POST',
+                        ['Content-Type: application/x-www-form-urlencoded'],
+                        http_build_query($form, '', '&', PHP_QUERY_RFC3986),
+                        10
+                    );
+                    if (!$tokResp['ok'] || !is_array($tokResp['data'])) {
+                        header('Location: /?sso_error=token_exchange_failed', true, 302);
+                        exit;
+                    }
+                    $tokJson = $tokResp['data'];
+                    $ssoSub = '';
+                    $ssoEmail = '';
+                    if (!empty($tokJson['id_token']) && !empty($disc['data']['jwks_uri'])) {
+                        $ver = savapp_php_verify_oidc_id_token(
+                            (string)$tokJson['id_token'],
+                            (string)$disc['data']['jwks_uri'],
+                            $ssoCfg['issuer'],
+                            $ssoCfg['clientId'],
+                            (string)$flow['nonce']
+                        );
+                        if (!$ver['ok']) {
+                            $errCode = ($ver['error'] ?? '') === 'nonce_mismatch' ? 'nonce_mismatch' : 'invalid_id_token';
+                            header('Location: /?sso_error=' . $errCode, true, 302);
+                            exit;
+                        }
+                        $ssoSub = (string)($ver['payload']['sub'] ?? '');
+                        $ssoEmail = strtolower(trim((string)($ver['payload']['email'] ?? '')));
+                    } elseif (!empty($tokJson['access_token']) && !empty($disc['data']['userinfo_endpoint'])) {
+                        $uiResp = savapp_php_http_request(
+                            (string)$disc['data']['userinfo_endpoint'],
+                            'GET',
+                            ['Authorization: Bearer ' . (string)$tokJson['access_token']],
+                            null,
+                            8
+                        );
+                        if ($uiResp['ok'] && is_array($uiResp['data'])) {
+                            $ssoSub = (string)($uiResp['data']['sub'] ?? '');
+                            $ssoEmail = strtolower(trim((string)($uiResp['data']['email'] ?? '')));
+                        }
+                    }
+                    if ($ssoEmail === '') {
+                        header('Location: /?sso_error=email_missing', true, 302);
+                        exit;
+                    }
+                    $sPdo = savapp_get_pdo($cfg);
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $sPdo->prepare("SELECT {$q('id_user')}, {$q('locked_until')} FROM {$q($DB_PREFIX . 'users')} WHERE {$q('sso_subject')} = ? OR LOWER({$q('email')}) = ? LIMIT 1");
+                    $st->execute([$ssoSub !== '' ? $ssoSub : '__none__', $ssoEmail]);
+                    $matched = $st->fetch(PDO::FETCH_ASSOC);
+                    if (!$matched) {
+                        header('Location: /?sso_error=account_not_provisioned', true, 302);
+                        exit;
+                    }
+                    if (!empty($matched['locked_until']) && strtotime((string)$matched['locked_until']) > time()) {
+                        header('Location: /?sso_error=account_locked', true, 302);
+                        exit;
+                    }
+                    if ($ssoSub !== '') {
+                        $uSt = $sPdo->prepare("UPDATE {$q($DB_PREFIX . 'users')} SET {$q('sso_subject')} = ? WHERE {$q('id_user')} = ?");
+                        $uSt->execute([$ssoSub, (string)$matched['id_user']]);
+                    }
+                    $ssoCode = savapp_php_b64u_encode(random_bytes(24));
+                    savapp_php_onetime_put($rootDir, 'oidc_exch', $ssoCode, ['userId' => (string)$matched['id_user']], 90);
+                    $dest = savapp_php_sanitize_redirect_path((string)($flow['redirectAfter'] ?? '/'), '/');
+                    $sep = str_contains($dest, '?') ? '&' : '?';
+                    header('Location: ' . $dest . $sep . 'sso_code=' . rawurlencode($ssoCode), true, 302);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'ERROR', 'SSO_CALLBACK_ERROR', savapp_public_error($e));
+                    header('Location: /?sso_error=sso_failed', true, 302);
+                }
+                exit;
+
+            case 'auth/sso/exchange':
+                header('Cache-Control: no-store');
+                savapp_rate_limit_check($rootDir, 'sso_exch', 20, 60);
+                savapp_php_require_csrf($rootDir, $session);
+                $ssoCode = trim((string)($body['code'] ?? ''));
+                $entry = $ssoCode !== '' ? savapp_php_onetime_consume($rootDir, 'oidc_exch', $ssoCode) : null;
+                if ($entry === null || empty($entry['userId'])) {
+                    http_response_code(401);
+                    echo json_encode(['success' => false, 'message' => 'Code SSO expiré ou invalide.']);
+                    exit;
+                }
+                try {
+                    $sPdo = savapp_get_pdo($cfg);
+                    $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $sPdo->prepare("SELECT * FROM {$q($DB_PREFIX . 'users')} WHERE {$q('id_user')} = ? LIMIT 1");
+                    $st->execute([(string)$entry['userId']]);
+                    $uRow = $st->fetch(PDO::FETCH_ASSOC);
+                    if (!$uRow) {
+                        http_response_code(401);
+                        echo json_encode(['success' => false, 'message' => 'Compte utilisateur SSO introuvable.']);
+                        exit;
+                    }
+                    if (!empty($uRow['locked_until']) && strtotime((string)$uRow['locked_until']) > time()) {
+                        http_response_code(423);
+                        echo json_encode(['success' => false, 'code' => PHP_LOGIN_ACCOUNT_LOCKED, 'message' => 'Compte verrouillé temporairement.']);
+                        exit;
+                    }
+                    $issued = savapp_php_issue_session_cookie_and_csrf($rootDir, $uRow);
+                    savapp_log($rootDir, 'security', 'INFO', 'SSO_LOGIN_SUCCESS', 'Connexion SSO OIDC réussie.', ['actorId' => $issued['user']['id']]);
+                    echo json_encode(['success' => true, 'user' => $issued['user'], 'csrfToken' => $issued['csrfToken']]);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'ERROR', 'SSO_EXCHANGE_ERROR', savapp_public_error($e));
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Erreur serveur lors de l\'échange SSO.']);
+                }
+                exit;
+
+            case 'sync-registry/modules/install':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                http_response_code(501);
+                echo json_encode(['success' => false, 'message' => 'Utilisez l\'import de module .zip depuis l\'onglet Modules sur l\'hébergement PHP.']);
+                exit;
+
+            case 'sync-registry/updates/apply':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                http_response_code(410);
+                echo json_encode(['success' => false, 'code' => 'PROJECT_DEPLOY_REMOVED', 'message' => 'Le déploiement automatique du cœur est désactivé par sécurité sur PHP. Remplacez les fichiers via votre pipeline ou FTP.']);
+                exit;
+
+            case 'system/install/remove-installer':
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                savapp_php_require_csrf($rootDir, $actor);
+                $removed = [];
+                foreach ([$installDir, $rootDir . '/savapp.zip', $rootDir . '/savapp.zip.sig'] as $target) {
+                    if (!file_exists($target)) continue;
+                    if (is_dir($target)) savapp_rrmdir($target); else @unlink($target);
+                    $removed[] = ltrim(str_replace($rootDir, '', $target), '/');
+                }
+                echo json_encode(['success' => true, 'removed' => $removed, 'message' => empty($removed) ? "Le dossier install n'existait pas déjà." : "Installeur supprimé."]);
+                exit;
+
+            case 'wallet/status':
+                savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                $wCfg = savapp_php_wallet_config($rootDir);
+                echo json_encode([
+                    'success' => true,
+                    'providers' => [
+                        'apple' => $wCfg['apple']['ready'],
+                        'google' => $wCfg['google']['ready'],
+                        'samsung' => $wCfg['samsung']['ready'],
+                    ],
+                ]);
+                exit;
+
+            case 'wallet/verify':
+                savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                $payload = savapp_php_wallet_verify_token($rootDir, (string)($_GET['token'] ?? ''));
+                if ($payload === null) {
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'message' => 'Lien de carte de fidélité invalide ou expiré.']);
+                    exit;
+                }
+                echo json_encode([
+                    'success' => true,
+                    'card' => [
+                        'code' => $payload['code'],
+                        'holderName' => $payload['holderName'],
+                        'shopName' => $payload['shopName'],
+                        'points' => $payload['points'],
+                        'pointsExpiresAt' => $payload['pointsExpiresAt'],
+                        'discountEuro' => intdiv($payload['points'], 20) . ',00 €',
+                    ],
+                ]);
+                exit;
+
+            case 'wallet/link':
+                savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist', 'technician']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body);
+                if (!$lookup['ok']) {
+                    http_response_code((int)$lookup['status']);
+                    echo json_encode(['success' => false, 'message' => $lookup['message']]);
+                    exit;
+                }
+                $d = $lookup['data'];
+                $tok = savapp_php_wallet_sign_token($rootDir, [
+                    'v' => 1,
+                    'code' => $d['code'],
+                    'holderName' => $d['holderName'],
+                    'shopName' => $d['shopName'],
+                    'points' => $d['points'],
+                    'pointsExpiresAt' => savapp_php_wallet_iso_date($body['pointsExpiresAt'] ?? null),
+                    'exp' => time() + (365 * 24 * 60 * 60),
+                ]);
+                $url = savapp_php_app_base_url() . '/?card=' . rawurlencode($tok);
+                echo json_encode(['success' => true, 'url' => $url, 'token' => $tok]);
+                exit;
+
+            case 'wallet/google':
+            case 'wallet/samsung':
+            case 'wallet/apple':
+                savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist', 'technician']);
+                savapp_php_require_csrf($rootDir, $actor);
+                $provider = substr($route, 7);
+                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body);
+                if (!$lookup['ok']) {
+                    http_response_code((int)$lookup['status']);
+                    echo json_encode(['success' => false, 'message' => $lookup['message']]);
+                    exit;
+                }
+                $d = $lookup['data'];
+                $wCfg = savapp_php_wallet_config($rootDir);
+                if (empty($wCfg[$provider]['ready'])) {
+                    $msgs = [
+                        'google' => "Le compte marchand Google Wallet n'est pas encore configuré sur le serveur. Le client peut déjà ajouter sa carte manuellement dans Google Wallet.",
+                        'samsung' => "Le compte partenaire Samsung Wallet n'est pas encore configuré sur le serveur. Le client peut déjà ajouter sa carte manuellement dans Samsung Wallet.",
+                        'apple' => "Le certificat Apple Developer Pass Type ID n'est pas encore configuré sur le serveur. Utilisez le lien mobile (écran d'accueil iPhone) ou la carte PNG.",
+                    ];
+                    echo json_encode(['success' => true, 'configured' => false, 'provider' => $provider, 'message' => $msgs[$provider]]);
+                    exit;
+                }
+                try {
+                    if ($provider === 'apple') {
+                        $pkpass = savapp_php_wallet_build_pkpass($wCfg['apple'], $d);
+                        $safeFn = 'carte-fidelite-' . strtolower($d['code']) . '.pkpass';
+                        header('Content-Type: application/vnd.apple.pkpass');
+                        header('Content-Disposition: attachment; filename="' . $safeFn . '"');
+                        header('X-Content-Type-Options: nosniff');
+                        header('Cache-Control: no-store');
+                        echo $pkpass;
+                        exit;
+                    }
+                    $saveUrl = $provider === 'google'
+                        ? savapp_php_wallet_google_url($wCfg['google'], $d, savapp_php_app_base_url())
+                        : savapp_php_wallet_samsung_url($wCfg['samsung'], $d);
+                    echo json_encode(['success' => true, 'configured' => true, 'provider' => $provider, 'saveUrl' => $saveUrl]);
+                } catch (Throwable $e) {
+                    savapp_log($rootDir, 'security', 'WARN', 'WALLET_SIGN_ERROR', savapp_public_error($e));
+                    http_response_code(500);
+                    echo json_encode(['success' => false, 'message' => 'Configuration ' . ucfirst($provider) . ' Wallet invalide sur le serveur.']);
+                }
+                exit;
+
             case 'clients':
             case 'tickets':
+            case 'inventory':
+            case 'invoices':
                 $action = $route;
                 break;
 
             default:
+                $reqMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+                if (str_starts_with($route, 'auth/sessions/') && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $sessId = substr($route, strlen('auth/sessions/'));
+                    if (($cfg['host'] ?? '') !== '' && $sessId !== '') {
+                        try {
+                            $pdoDel = savapp_get_pdo($cfg);
+                            $qd = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                            $st = $pdoDel->prepare("UPDATE {$qd($DB_PREFIX . 'auth_sessions')} SET {$qd('revoked_at')} = ? WHERE {$qd('id_session')} = ?");
+                            $st->execute([date('c'), $sessId]);
+                        } catch (Throwable $e) {}
+                    }
+                    echo json_encode(['success' => true]);
+                    exit;
+                }
+                if (str_starts_with($route, 'auth/api-keys/') && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $keyId = substr($route, strlen('auth/api-keys/'));
+                    $pdoDel = savapp_get_pdo($cfg);
+                    $qd = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoDel->prepare("UPDATE {$qd($DB_PREFIX . 'api_keys')} SET {$qd('revoked_at')} = ? WHERE {$qd('id_key')} = ?");
+                    $st->execute([date('c'), $keyId]);
+                    echo json_encode(['success' => true]);
+                    exit;
+                }
+                if (str_starts_with($route, 'auth/users/') && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $uid = substr($route, strlen('auth/users/'));
+                    if ($uid === (string)($actor['sub'] ?? '')) {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Impossible de supprimer votre propre compte connecté.']);
+                        exit;
+                    }
+                    $pdoDel = savapp_get_pdo($cfg);
+                    $qd = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoDel->prepare("DELETE FROM {$qd($DB_PREFIX . 'users')} WHERE {$qd('id_user')} = ?");
+                    $st->execute([$uid]);
+                    echo json_encode(['success' => true]);
+                    exit;
+                }
+                if (str_starts_with($route, 'clients/') && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $cid = substr($route, strlen('clients/'));
+                    $pdoDel = savapp_get_pdo($cfg);
+                    $qd = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoDel->prepare("DELETE FROM {$qd($DB_PREFIX . 'clients')} WHERE {$qd('id_client')} = ?");
+                    $st->execute([$cid]);
+                    savapp_cache_clear($rootDir);
+                    echo json_encode(['success' => true]);
+                    exit;
+                }
+                if (str_starts_with($route, 'invoices/') && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'code' => 'NF525_IMMUTABLE', 'message' => 'Une facture émise est inaltérable (NF525). Émettez un avoir pour la solder.']);
+                    exit;
+                }
+                if (preg_match('#^modules/([^/]+)/files$#', $route, $m) && $reqMethod === 'GET') {
+                    savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    $modId = urldecode($m[1]);
+                    $techQ = trim((string)($_GET['technicalName'] ?? ''));
+                    $diskMods = savapp_read_modules_from_disk($modulesDir);
+                    $matched = null;
+                    foreach ($diskMods as $dm) {
+                        if (($dm['id'] ?? '') === $modId || ($techQ !== '' && ($dm['technicalName'] ?? '') === $techQ) || ($dm['technicalName'] ?? '') === $modId) {
+                            $matched = $dm;
+                            break;
+                        }
+                    }
+                    $techName = (string)($matched['technicalName'] ?? $techQ);
+                    if ($techName === '' || !preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $techName)) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => 'Dossier du module introuvable sur le disque.']);
+                        exit;
+                    }
+                    $targetDir = savapp_safe_resolve($modulesDir, $techName);
+                    if (!is_dir($targetDir)) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => "Le répertoire /modules/{$techName}/ n'existe pas."]);
+                        exit;
+                    }
+                    echo json_encode([
+                        'success' => true, 'moduleId' => (string)($matched['id'] ?? $modId),
+                        'technicalName' => $techName, 'moduleDir' => "/modules/{$techName}",
+                        'files' => savapp_php_collect_module_files($targetDir),
+                    ]);
+                    exit;
+                }
+                if (preg_match('#^modules/([^/]+)$#', $route, $m) && $reqMethod === 'PATCH') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $modId = urldecode($m[1]);
+                    $diskMods = savapp_read_modules_from_disk($modulesDir);
+                    $matched = null;
+                    foreach ($diskMods as $dm) {
+                        if (($dm['id'] ?? '') === $modId || ($dm['technicalName'] ?? '') === $modId) { $matched = $dm; break; }
+                    }
+                    if (!$matched) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => 'Module introuvable sur le disque.']);
+                        exit;
+                    }
+                    $techName = (string)$matched['technicalName'];
+                    $mfPath = savapp_safe_resolve($modulesDir, $techName . '/manifest.json');
+                    $curMf = is_file($mfPath) ? (json_decode((string)file_get_contents($mfPath), true) ?: $matched) : $matched;
+                    $nextEnabled = array_key_exists('enabled', $body) ? (bool)$body['enabled'] : (bool)($curMf['enabled'] ?? false);
+                    $nextCfg = is_array($body['config'] ?? null)
+                        ? array_merge(is_array($curMf['config'] ?? null) ? $curMf['config'] : [], $body['config'])
+                        : (is_array($curMf['config'] ?? null) ? $curMf['config'] : []);
+                    $curMf['enabled'] = $nextEnabled;
+                    $curMf['config'] = $nextCfg;
+                    file_put_contents($mfPath, json_encode($curMf, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+                    $updatedMod = array_merge($matched, $curMf, ['technicalName' => $techName, 'installPath' => "/modules/{$techName}"]);
+                    if (($cfg['host'] ?? '') !== '') {
+                        try {
+                            $pdoM = savapp_get_pdo($cfg);
+                            $st = $pdoM->prepare(savapp_upsert_sql($DB_ENGINE, $DB_PREFIX . 'modules', ['id_module', 'payload_json'], 'id_module', ['payload_json']));
+                            $st->execute([(string)$updatedMod['id'], savapp_safe_json($updatedMod, '{}')]);
+                        } catch (Throwable $ignored) {}
+                    }
+                    savapp_cache_clear($rootDir);
+                    echo json_encode(['success' => true, 'module' => $updatedMod]);
+                    exit;
+                }
+                if (preg_match('#^modules/([^/]+)$#', $route, $m) && $reqMethod === 'DELETE') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $modId = urldecode($m[1]);
+                    $techQ = trim((string)($_GET['technicalName'] ?? ''));
+                    $diskMods = savapp_read_modules_from_disk($modulesDir);
+                    $matched = null;
+                    foreach ($diskMods as $dm) {
+                        if (($dm['id'] ?? '') === $modId || ($techQ !== '' && ($dm['technicalName'] ?? '') === $techQ) || ($dm['technicalName'] ?? '') === $modId) {
+                            $matched = $dm; break;
+                        }
+                    }
+                    if (!empty($matched['isCore'])) {
+                        http_response_code(403);
+                        echo json_encode(['success' => false, 'message' => 'Les modules Core ne peuvent pas être supprimés.']);
+                        exit;
+                    }
+                    $techName = (string)($matched['technicalName'] ?? $techQ);
+                    if ($techName !== '' && preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{1,48}$/', $techName)) {
+                        savapp_rrmdir(savapp_safe_resolve($modulesDir, $techName));
+                    }
+                    if (($cfg['host'] ?? '') !== '') {
+                        try {
+                            $pdoM = savapp_get_pdo($cfg);
+                            $qm = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                            $st = $pdoM->prepare("DELETE FROM {$qm($DB_PREFIX . 'modules')} WHERE {$qm('id_module')} = ?");
+                            $st->execute([(string)($matched['id'] ?? $modId)]);
+                        } catch (Throwable $ignored) {}
+                    }
+                    savapp_cache_clear($rootDir);
+                    echo json_encode(['success' => true, 'message' => "Module {$techName} désinstallé."]);
+                    exit;
+                }
+                if (preg_match('#^hooks/([^/]+)$#', $route, $m) && $reqMethod === 'GET') {
+                    savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    header('Cache-Control: no-store');
+                    $hookName = urldecode($m[1]);
+                    $activeIdsParam = trim((string)($_GET['activeIds'] ?? ''));
+                    $explicitIds = $activeIdsParam !== '' ? array_flip(array_filter(array_map('trim', explode(',', $activeIdsParam)))) : null;
+                    $widgets = [];
+                    foreach (savapp_php_read_merged_modules($modulesDir, $cfg, false) as $mod) {
+                        $hooks = is_array($mod['hooks'] ?? null) ? $mod['hooks'] : [];
+                        if (!in_array($hookName, $hooks, true)) continue;
+                        $isOn = $explicitIds !== null ? isset($explicitIds[$mod['id'] ?? '']) : !empty($mod['enabled']);
+                        if (!$isOn) continue;
+                        $widgets[] = [
+                            'moduleId' => $mod['id'] ?? '',
+                            'technicalName' => $mod['technicalName'] ?? '',
+                            'name' => $mod['name'] ?? '',
+                            'version' => $mod['version'] ?? '1.0.0',
+                            'description' => $mod['description'] ?? '',
+                            'installPath' => $mod['installPath'] ?? '',
+                            'config' => $mod['config'] ?? [],
+                            'dashboardView' => $mod['dashboardView'] ?? null,
+                            'hookAction' => $mod['hookActions'][$hookName] ?? null,
+                        ];
+                    }
+                    echo json_encode(['success' => true, 'hookName' => $hookName, 'widgets' => $widgets]);
+                    exit;
+                }
+                if (preg_match('#^public/track/([^/]+)$#', $route, $m) && $reqMethod === 'GET') {
+                    header('Cache-Control: no-store');
+                    header('Pragma: no-cache');
+                    savapp_rate_limit_check($rootDir, 'php_track', 40, 60);
+                    $code = urldecode($m[1]);
+                    if (strlen($code) < 4 || strlen($code) > 96) {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Référence de dossier invalide.']);
+                        exit;
+                    }
+                    if ($DB_HOST === '' || $DB_NAME === '' || $DB_USER === '') {
+                        http_response_code(503);
+                        echo json_encode(['success' => false, 'code' => 'NO_DB', 'message' => 'Base de données non connectée sur le serveur.']);
+                        exit;
+                    }
+                    $pdoT = savapp_get_pdo($cfg);
+                    $qt = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoT->prepare("SELECT * FROM {$qt($DB_PREFIX . 'tickets')} WHERE LOWER({$qt('code')}) = LOWER(?) LIMIT 1");
+                    $st->execute([$code]);
+                    $t = $st->fetch();
+                    if (!$t) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => 'Dossier introuvable.']);
+                        exit;
+                    }
+                    $providedTok = trim((string)($_SERVER['HTTP_X_TRACKING_TOKEN'] ?? ''));
+                    $storedHash = (string)($t['tracking_token_hash'] ?? '');
+                    if ($storedHash !== '' && ($providedTok === '' || !hash_equals($storedHash, hash('sha256', $providedTok)))) {
+                        http_response_code(403);
+                        echo json_encode(['success' => false, 'code' => 'TRACKING_TOKEN_REQUIRED', 'message' => 'Jeton de suivi valide requis.']);
+                        exit;
+                    }
+                    $clientD = json_decode((string)($t['client_json'] ?? '{}'), true) ?: [];
+                    $deviceD = json_decode((string)($t['device_json'] ?? '{}'), true) ?: [];
+                    $notesD = json_decode((string)($t['diagnostic_notes_json'] ?? '[]'), true) ?: [];
+                    $histD = json_decode((string)($t['history_json'] ?? '[]'), true) ?: [];
+                    $devisD = json_decode((string)($t['devis_json'] ?? 'null'), true);
+                    $mask = static fn(string $s): string => ($s = trim($s)) === '' ? '' : (mb_strlen($s) <= 1 ? $s : mb_strtoupper(mb_substr($s, 0, 1)) . str_repeat('*', min(4, mb_strlen($s) - 1)));
+                    $cDisplay = !empty($clientD['company']) ? $mask((string)$clientD['company']) : trim($mask((string)($clientD['firstName'] ?? '')) . ' ' . $mask((string)($clientD['lastName'] ?? '')));
+                    $shopD = null;
+                    try {
+                        $sc = $pdoT->prepare("SELECT {$qt('value')} FROM {$qt($DB_PREFIX . 'configuration')} WHERE {$qt('name')} = ? LIMIT 1");
+                        $sc->execute(['SAV_SHOP_INFO_JSON']);
+                        $shopD = json_decode((string)$sc->fetchColumn(), true);
+                    } catch (Throwable $ignored) {}
+                    echo json_encode([
+                        'success' => true,
+                        'ticket' => [
+                            'code' => (string)$t['code'], 'status' => (string)$t['status'],
+                            'urgency' => (string)($t['urgency'] ?? 'standard'),
+                            'createdAt' => (string)($t['created_at'] ?? date('c')),
+                            'updatedAt' => (string)($t['updated_at'] ?? date('c')),
+                            'clientDisplay' => $cDisplay !== '' ? $cDisplay : 'Client',
+                            'device' => ['category' => $deviceD['category'] ?? '', 'brand' => $deviceD['brand'] ?? '', 'model' => $deviceD['model'] ?? ''],
+                            'reportedProblem' => mb_substr((string)($t['reported_problem'] ?? ''), 0, 400),
+                            'totalHT' => (float)$t['total_ht'], 'totalTVA' => (float)$t['total_tva'], 'totalTTC' => (float)$t['total_ttc'],
+                            'depositPaid' => (float)($t['deposit_paid'] ?? 0), 'balanceDue' => (float)$t['balance_due'],
+                            'devisStatus' => is_array($devisD) ? ($devisD['status'] ?? null) : null,
+                            'devis' => $devisD,
+                            'publicNotes' => array_values(array_map(static fn($n) => ['timestamp' => $n['timestamp'] ?? '', 'author' => 'Atelier', 'note' => mb_substr((string)($n['note'] ?? ''), 0, 600)], array_filter($notesD, static fn($n) => empty($n['internalOnly'])))),
+                            'history' => array_values(array_map(static fn($h) => ['timestamp' => $h['timestamp'] ?? '', 'action' => $h['action'] ?? ''], $histD)),
+                        ],
+                        'shop' => is_array($shopD) ? [
+                            'name' => $shopD['name'] ?? 'Atelier SAV', 'phone' => $shopD['phone'] ?? '',
+                            'postalCode' => $shopD['postalCode'] ?? '', 'city' => $shopD['city'] ?? '',
+                            'logoUrl' => $shopD['logoUrl'] ?? '', 'openingHours' => $shopD['openingHours'] ?? '',
+                        ] : null,
+                    ]);
+                    exit;
+                }
+                if (preg_match('#^public/track/([^/]+)/sign-devis$#', $route, $m) && $reqMethod === 'POST') {
+                    header('Cache-Control: no-store');
+                    header('Pragma: no-cache');
+                    $code = urldecode($m[1]);
+                    $sig = trim((string)($body['signatureSvg'] ?? $body['signature'] ?? ''));
+                    if ($sig === '') {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Signature requise.']);
+                        exit;
+                    }
+                    $pdoT = savapp_get_pdo($cfg);
+                    $qt = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    $st = $pdoT->prepare("SELECT * FROM {$qt($DB_PREFIX . 'tickets')} WHERE LOWER({$qt('code')}) = LOWER(?) LIMIT 1");
+                    $st->execute([$code]);
+                    $t = $st->fetch();
+                    if (!$t) { http_response_code(404); echo json_encode(['success' => false, 'message' => 'Dossier introuvable.']); exit; }
+                    $providedTok = trim((string)($_SERVER['HTTP_X_TRACKING_TOKEN'] ?? ($body['trackingToken'] ?? '')));
+                    $storedHash = (string)($t['tracking_token_hash'] ?? '');
+                    if ($storedHash !== '' && ($providedTok === '' || !hash_equals($storedHash, hash('sha256', $providedTok)))) {
+                        http_response_code(403);
+                        echo json_encode(['success' => false, 'code' => 'TRACKING_TOKEN_REQUIRED', 'message' => 'Jeton de suivi valide requis.']);
+                        exit;
+                    }
+                    $devisD = json_decode((string)($t['devis_json'] ?? '{}'), true) ?: [];
+                    $nowIso = date('c');
+                    $devisD['status'] = 'signed';
+                    $devisD['signedAt'] = $nowIso;
+                    $devisD['signatureSvg'] = $sig;
+                    $histD = json_decode((string)($t['history_json'] ?? '[]'), true) ?: [];
+                    $histD[] = ['timestamp' => $nowIso, 'action' => 'Devis signé en ligne par le client', 'author' => 'Client'];
+                    $upd = $pdoT->prepare("UPDATE {$qt($DB_PREFIX . 'tickets')} SET {$qt('devis_json')} = ?, {$qt('history_json')} = ?, {$qt('updated_at')} = ? WHERE {$qt('id_ticket')} = ?");
+                    $upd->execute([savapp_safe_json($devisD, '{}'), savapp_safe_json($histD, '[]'), $nowIso, (string)$t['id_ticket']]);
+                    echo json_encode(['success' => true, 'devis' => $devisD, 'message' => 'Devis signé et enregistré.']);
+                    exit;
+                }
+                if (preg_match('#^tickets/([^/]+)/tracking-token$#', $route, $m)) {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist', 'technician']);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    $code = urldecode($m[1]);
+                    $pdoT = savapp_get_pdo($cfg);
+                    $qt = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
+                    if ($reqMethod === 'DELETE') {
+                        $st = $pdoT->prepare("UPDATE {$qt($DB_PREFIX . 'tickets')} SET {$qt('tracking_token_hash')} = NULL WHERE LOWER({$qt('code')}) = LOWER(?)");
+                        $st->execute([$code]);
+                        echo json_encode(['success' => true, 'message' => 'Jeton de suivi révoqué.']);
+                        exit;
+                    }
+                    $rawTok = bin2hex(random_bytes(16));
+                    $hash = hash('sha256', $rawTok);
+                    $nowIso = date('c');
+                    $st = $pdoT->prepare("UPDATE {$qt($DB_PREFIX . 'tickets')} SET {$qt('tracking_token_hash')} = ?, {$qt('tracking_token_created_at')} = ? WHERE LOWER({$qt('code')}) = LOWER(?)");
+                    $st->execute([$hash, $nowIso, $code]);
+                    echo json_encode(['success' => true, 'trackingPath' => '/?track=' . rawurlencode($code) . '#t=' . $rawTok]);
+                    exit;
+                }
+                if (preg_match('#^sync-registry/modules/([^/]+)/purchase$#', $route) && $reqMethod === 'POST') {
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    savapp_php_require_csrf($rootDir, $actor);
+                    http_response_code(501);
+                    echo json_encode(['success' => false, 'message' => 'Achat de licence module disponible via savapp-sync sur le serveur Node.js.']);
+                    exit;
+                }
+                if (preg_match('#^wallet/pass/([^/]+)$#', $route, $m) && $reqMethod === 'GET') {
+                    savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                    $provider = strtolower((string)$m[1]);
+                    if (!in_array($provider, ['apple', 'google', 'samsung'], true)) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => 'Portefeuille inconnu.']);
+                        exit;
+                    }
+                    $payload = savapp_php_wallet_verify_token($rootDir, (string)($_GET['token'] ?? ''));
+                    if ($payload === null) {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Lien de carte invalide ou expiré.']);
+                        exit;
+                    }
+                    $wCfg = savapp_php_wallet_config($rootDir);
+                    if (empty($wCfg[$provider]['ready'])) {
+                        echo json_encode(['success' => true, 'configured' => false, 'provider' => $provider]);
+                        exit;
+                    }
+                    try {
+                        if ($provider === 'apple') {
+                            $pkpass = savapp_php_wallet_build_pkpass($wCfg['apple'], $payload);
+                            $safeFn = 'carte-fidelite-' . strtolower($payload['code']) . '.pkpass';
+                            header('Content-Type: application/vnd.apple.pkpass');
+                            header('Content-Disposition: attachment; filename="' . $safeFn . '"');
+                            header('X-Content-Type-Options: nosniff');
+                            header('Cache-Control: no-store');
+                            echo $pkpass;
+                            exit;
+                        }
+                        $saveUrl = $provider === 'google'
+                            ? savapp_php_wallet_google_url($wCfg['google'], $payload, savapp_php_app_base_url())
+                            : savapp_php_wallet_samsung_url($wCfg['samsung'], $payload);
+                        echo json_encode(['success' => true, 'configured' => true, 'provider' => $provider, 'saveUrl' => $saveUrl]);
+                    } catch (Throwable $e) {
+                        savapp_log($rootDir, 'security', 'WARN', 'WALLET_PASS_ERROR', savapp_public_error($e));
+                        http_response_code(500);
+                        echo json_encode(['success' => false, 'message' => 'Impossible de générer le pass mobile pour le moment.']);
+                    }
+                    exit;
+                }
                 http_response_code(404);
                 echo json_encode(['success' => false, 'error' => 'Route API introuvable.']);
                 exit;

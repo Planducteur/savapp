@@ -1619,15 +1619,15 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                     <tr>
-                      <th className="py-3 px-4">N° Avoir</th>
-                      <th className="py-3 px-4">Date</th>
-                      <th className="py-3 px-4">Client</th>
-                      <th className="py-3 px-4">Facture Réf.</th>
-                      <th className="py-3 px-4">Motif</th>
-                      <th className="py-3 px-4 text-right">Montant Initial</th>
-                      <th className="py-3 px-4 text-right">Solde Restant</th>
-                      <th className="py-3 px-4">Statut</th>
-                      <th className="py-3 px-4 text-center">Imprimer</th>
+                      <th className="py-3 px-3 whitespace-nowrap">N° Avoir</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Date</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Client</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Facture Réf.</th>
+                      <th className="py-3 px-3">Motif</th>
+                      <th className="py-3 px-3 text-right whitespace-nowrap">Montant Initial</th>
+                      <th className="py-3 px-3 text-right whitespace-nowrap">Solde Restant</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Statut</th>
+                      <th className="py-3 px-3 text-center whitespace-nowrap">Imprimer</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1640,39 +1640,39 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     ) : (
                       filteredCreditNotes.map((cn) => (
                         <tr key={cn.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{cn.creditNumber}</td>
-                          <td className="py-3.5 px-4 text-slate-600">
+                          <td className="py-3 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">{cn.creditNumber}</td>
+                          <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
                             {new Date(cn.date).toLocaleDateString('fr-FR')}
                           </td>
-                          <td className="py-3.5 px-4 font-semibold text-slate-900">{cn.clientName}</td>
-                          <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500">
+                          <td className="py-3 px-3 font-semibold text-slate-900 whitespace-nowrap">{cn.clientName}</td>
+                          <td className="py-3 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                             {cn.originalInvoiceNumber || '—'}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate">{cn.reason}</td>
-                          <td className="py-3.5 px-4 text-right font-mono text-slate-600">{cn.amountTTC.toFixed(2)} €</td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
-                            {cn.remainingAmountTTC.toFixed(2)} €
+                          <td className="py-3 px-3 text-slate-600 max-w-[200px] truncate" title={cn.reason}>{cn.reason}</td>
+                          <td className="py-3 px-3 text-right font-mono text-slate-600 whitespace-nowrap">{Number(cn.amountTTC || 0).toFixed(2)} €</td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                            {Number(cn.remainingAmountTTC || 0).toFixed(2)} €
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             {cn.status === 'active' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
                                 Actif & Disponible
                               </span>
                             ) : cn.status === 'refunded' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
                                 Remboursé{cn.refundMethod ? ` (${cn.refundMethod.toUpperCase()})` : ''}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">
                                 Totalement Utilisé
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 text-center">
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => setSelectedCreditNoteForPrint(cn)}
-                              className="p-1.5 text-slate-600 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                               title="Imprimer l'avoir"
                             >
                               <Printer className="w-4 h-4" />

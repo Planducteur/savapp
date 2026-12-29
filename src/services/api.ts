@@ -4406,6 +4406,7 @@ ${taxSummaryXml}
     );
     this.save(STORAGE_KEYS.POS_SALES_HISTORY, this.posSalesHistory);
     this.save(STORAGE_KEYS.Z_REPORT, this.zReport);
+    this.pruneCreditedWarranties();
     this.logAudit(
       'REMBOURSEMENT_CAISSE_POS',
       'pos',
@@ -8463,6 +8464,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 
     this.invoices = this.invoices.map((inv) => (inv.id === invoiceId ? updatedInvoice : inv));
     this.save(STORAGE_KEYS.INVOICES, this.invoices);
+    this.pruneCreditedWarranties();
 
     let updatedTicket: SAVTicket | undefined;
     if (invoice.ticketId) {
@@ -8593,6 +8595,7 @@ SET FOREIGN_KEY_CHECKS = 1;
     };
     this.creditNotes = [newCreditNote, ...this.creditNotes];
     this.save(STORAGE_KEYS.CREDIT_NOTES, this.creditNotes);
+    this.pruneCreditedWarranties();
     this.logAudit(
       'EMISSION_AVOIR',
       'invoice',
@@ -8910,8 +8913,84 @@ SET FOREIGN_KEY_CHECKS = 1;
   }
 
   // 6. SAV & Garanties
+  private getCreditedWarrantyCodes(): Set<string> {
+    const voided = new Set<string>();
+
+    // 1. Factures totalement annulées / compensées par avoir ou remboursement
+    for (const inv of this.invoices) {
+      const invCreditedByNotes = this.creditNotes
+        .filter(
+          (cn) =>
+            (cn.originalInvoiceId && cn.originalInvoiceId === inv.id) ||
+            (cn.originalInvoiceNumber && cn.originalInvoiceNumber === inv.invoiceNumber)
+        )
+        .reduce((sum, cn) => sum + (cn.amountTTC || 0), 0);
+      const isFullyCredited =
+        inv.paymentStatus === 'cancelled' ||
+        (inv.totalTTC > 0 && (inv.refundAmountTTC || 0) >= inv.totalTTC - 0.009) ||
+        (inv.totalTTC > 0 && invCreditedByNotes >= inv.totalTTC - 0.009);
+      if (!isFullyCredited) continue;
+
+      if (inv.invoiceNumber) voided.add(inv.invoiceNumber);
+      if (inv.ticketCode) voided.add(inv.ticketCode);
+      if (inv.ticketId) {
+        const ticket = this.tickets.find((t) => t.id === inv.ticketId);
+        if (ticket?.code) voided.add(ticket.code);
+      }
+    }
+
+    // 2. Dossiers SAV couverts par un avoir / remboursement direct ("SAV-..." ou "Ticket SAV-...")
+    for (const ticket of this.tickets) {
+      if (!ticket?.code || voided.has(ticket.code)) continue;
+      const matchingNotes = this.creditNotes.filter(
+        (cn) =>
+          cn.originalInvoiceNumber === ticket.code ||
+          cn.originalInvoiceNumber === `Ticket ${ticket.code}`
+      );
+      if (matchingNotes.length === 0) continue;
+      const creditedTotal = matchingNotes.reduce((sum, cn) => sum + (cn.amountTTC || 0), 0);
+      const referenceTotal =
+        ticket.totalTTC && ticket.totalTTC > 0
+          ? ticket.totalTTC
+          : ticket.depositPaid && ticket.depositPaid > 0
+          ? ticket.depositPaid
+          : 0;
+      if (referenceTotal <= 0 || creditedTotal >= referenceTotal - 0.009) {
+        voided.add(ticket.code);
+      }
+    }
+
+    // 3. Ventes caisse POS intégralement remboursées / compensées par avoir
+    for (const sale of this.posSalesHistory) {
+      if (!sale?.saleNumber) continue;
+      const creditedByNotes = this.creditNotes
+        .filter((cn) => cn.originalInvoiceNumber === sale.saleNumber)
+        .reduce((sum, cn) => sum + (cn.amountTTC || 0), 0);
+      const totalRefunded = Math.max(sale.refundedAmount || 0, creditedByNotes);
+      if (sale.totalTTC > 0 && totalRefunded >= sale.totalTTC - 0.009) {
+        voided.add(sale.saleNumber);
+      }
+    }
+
+    return voided;
+  }
+
+  private pruneCreditedWarranties(): number {
+    const voidedCodes = this.getCreditedWarrantyCodes();
+    if (voidedCodes.size === 0 || this.warranties.length === 0) return 0;
+    const before = this.warranties.length;
+    this.warranties = this.warranties.filter((w) => !voidedCodes.has(w.ticketCode));
+    const removed = before - this.warranties.length;
+    if (removed > 0) {
+      this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
+    }
+    return removed;
+  }
+
   getWarranties(): WarrantyItem[] {
-    return this.warranties;
+    const voidedCodes = this.getCreditedWarrantyCodes();
+    if (voidedCodes.size === 0) return this.warranties;
+    return this.warranties.filter((w) => !voidedCodes.has(w.ticketCode));
   }
 
   createWarranty(payload: Omit<WarrantyItem, 'id' | 'claims'>): WarrantyItem {
@@ -8954,9 +9033,11 @@ SET FOREIGN_KEY_CHECKS = 1;
     return 'active';
   }
 
-  private buildWarrantyForTicket(ticket: SAVTicket): WarrantyItem | null {
+  private buildWarrantyForTicket(ticket: SAVTicket, voidedCodes?: Set<string>): WarrantyItem | null {
     if (!ticket?.code) return null;
     if (!['repaired', 'ready', 'closed'].includes(ticket.status)) return null;
+    const blocked = voidedCodes ?? this.getCreditedWarrantyCodes();
+    if (blocked.has(ticket.code)) return null;
     if (this.warranties.some((w) => w.ticketCode === ticket.code)) return null;
 
     let maxPartMonths = 0;
@@ -9019,8 +9100,10 @@ SET FOREIGN_KEY_CHECKS = 1;
     };
   }
 
-  private buildWarrantiesForPOSSale(sale: POSSale): WarrantyItem[] {
+  private buildWarrantiesForPOSSale(sale: POSSale, voidedCodes?: Set<string>): WarrantyItem[] {
     if (!sale?.saleNumber || !Array.isArray(sale.items)) return [];
+    const blocked = voidedCodes ?? this.getCreditedWarrantyCodes();
+    if (blocked.has(sale.saleNumber)) return [];
     const created: WarrantyItem[] = [];
     const matchedClient = sale.clientId
       ? this.clients.find((c) => c.id === sale.clientId)
@@ -9115,11 +9198,13 @@ SET FOREIGN_KEY_CHECKS = 1;
   }
 
   syncMissingWarranties(): number {
+    const voidedCodes = this.getCreditedWarrantyCodes();
+    const removed = this.pruneCreditedWarranties();
     const added: WarrantyItem[] = [];
     const seenIds = new Set(this.warranties.map((w) => w.id));
 
     for (const ticket of this.tickets) {
-      const entry = this.buildWarrantyForTicket(ticket);
+      const entry = this.buildWarrantyForTicket(ticket, voidedCodes);
       if (entry && !seenIds.has(entry.id)) {
         seenIds.add(entry.id);
         added.push(entry);
@@ -9127,7 +9212,7 @@ SET FOREIGN_KEY_CHECKS = 1;
     }
 
     for (const sale of this.posSalesHistory) {
-      const entries = this.buildWarrantiesForPOSSale(sale);
+      const entries = this.buildWarrantiesForPOSSale(sale, voidedCodes);
       for (const entry of entries) {
         if (!seenIds.has(entry.id)) {
           seenIds.add(entry.id);
@@ -9140,7 +9225,7 @@ SET FOREIGN_KEY_CHECKS = 1;
       this.warranties = [...added, ...this.warranties];
       this.save(STORAGE_KEYS.WARRANTIES, this.warranties);
     }
-    return added.length;
+    return added.length + removed;
   }
 
   addWarrantyClaim(
