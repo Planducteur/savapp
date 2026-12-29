@@ -8688,6 +8688,51 @@ SET FOREIGN_KEY_CHECKS = 1;
     return this.interventions;
   }
 
+  private buildInterventionAgendaDates(
+    scheduledDate: string,
+    scheduledSlot: string
+  ): { start: string; end: string } {
+    const pad = (n: number) => String(Math.max(0, Math.min(23, Math.floor(n)))).padStart(2, '0');
+    const padMin = (n: number) => String(Math.max(0, Math.min(59, Math.floor(n)))).padStart(2, '0');
+    const datePart = /^\d{4}-\d{2}-\d{2}$/.test((scheduledDate || '').trim())
+      ? scheduledDate.trim()
+      : new Date().toISOString().slice(0, 10);
+
+    const times = Array.from(
+      String(scheduledSlot || '').matchAll(/(\d{1,2})\s*[hH:]\s*(\d{2})?/g)
+    ).map((m) => ({
+      hour: Math.max(0, Math.min(23, Number(m[1]) || 0)),
+      min: Math.max(0, Math.min(59, Number(m[2] || 0) || 0)),
+    }));
+
+    const startTime = times[0] ?? { hour: 9, min: 0 };
+    const startIso = `${datePart}T${pad(startTime.hour)}:${padMin(startTime.min)}:00`;
+
+    let endIso: string;
+    if (times[1]) {
+      endIso = `${datePart}T${pad(times[1].hour)}:${padMin(times[1].min)}:00`;
+    } else {
+      const startObj = new Date(startIso);
+      const endObj = Number.isNaN(startObj.getTime())
+        ? null
+        : new Date(startObj.getTime() + 2 * 60 * 60 * 1000);
+      endIso = endObj
+        ? `${endObj.getFullYear()}-${padMin(endObj.getMonth() + 1)}-${padMin(endObj.getDate())}T${pad(endObj.getHours())}:${padMin(endObj.getMinutes())}:00`
+        : `${datePart}T${pad(Math.min(23, startTime.hour + 2))}:${padMin(startTime.min)}:00`;
+    }
+
+    return { start: startIso, end: endIso };
+  }
+
+  private mapInterventionStatusToAgendaStatus(
+    status: OnSiteIntervention['status']
+  ): AgendaEvent['status'] {
+    if (status === 'completed') return 'completed';
+    if (status === 'cancelled') return 'cancelled';
+    if (status === 'en_route' || status === 'in_progress') return 'in_progress';
+    return 'confirmed';
+  }
+
   createIntervention(payload: Omit<OnSiteIntervention, 'id' | 'interventionNumber' | 'createdAt'>): OnSiteIntervention {
     const year = new Date().getFullYear();
     const seq = String(this.interventions.length + 1).padStart(4, '0');
@@ -8700,6 +8745,55 @@ SET FOREIGN_KEY_CHECKS = 1;
     };
     this.interventions = [newIntervention, ...this.interventions];
     this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+
+    // Création automatique du rendez-vous correspondant dans l'Agenda & Planning
+    const alreadyLinked = this.agendaEvents.some(
+      (evt) =>
+        evt.interventionId === newIntervention.id ||
+        (evt.interventionNumber && evt.interventionNumber === newIntervention.interventionNumber)
+    );
+    if (!alreadyLinked) {
+      const { start, end } = this.buildInterventionAgendaDates(
+        newIntervention.scheduledDate,
+        newIntervention.scheduledSlot
+      );
+      const location = [
+        newIntervention.clientAddress,
+        newIntervention.addressComplement,
+        [newIntervention.postalCode, newIntervention.city].filter(Boolean).join(' '),
+      ]
+        .filter((s) => Boolean(s && s.trim()))
+        .join(', ');
+      const notes = [
+        newIntervention.reportedIssue ? `Panne : ${newIntervention.reportedIssue}` : '',
+        newIntervention.accessInfo ? `Accès : ${newIntervention.accessInfo}` : '',
+        newIntervention.scheduledSlot ? `Créneau : ${newIntervention.scheduledSlot}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      this.createAgendaEvent({
+        title: `${newIntervention.interventionNumber} · ${
+          newIntervention.equipmentDescription || newIntervention.reportedIssue || 'Intervention extérieure'
+        }`,
+        start,
+        end,
+        type: 'intervention',
+        technicianId: newIntervention.technicianId,
+        technicianName: newIntervention.technicianName,
+        clientId: newIntervention.clientId || undefined,
+        clientName: newIntervention.clientName,
+        clientPhone: newIntervention.clientPhone || undefined,
+        ticketId: newIntervention.ticketId,
+        ticketCode: newIntervention.ticketCode,
+        interventionId: newIntervention.id,
+        interventionNumber: newIntervention.interventionNumber,
+        location: location || 'Sur site',
+        notes: notes || undefined,
+        status: this.mapInterventionStatusToAgendaStatus(newIntervention.status),
+      });
+    }
+
     this.dispatchHook('actionInterventionCreated', {
       interventionNumber: newIntervention.interventionNumber,
       clientName: newIntervention.clientName,
@@ -8727,6 +8821,24 @@ SET FOREIGN_KEY_CHECKS = 1;
       return item;
     });
     this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+
+    // Synchroniser le statut du RDV lié dans l'Agenda & Planning
+    const linkedAgendaStatus = this.mapInterventionStatusToAgendaStatus(status);
+    let agendaChanged = false;
+    this.agendaEvents = this.agendaEvents.map((evt) => {
+      if (
+        evt.interventionId === id ||
+        (target && evt.interventionNumber === target.interventionNumber)
+      ) {
+        agendaChanged = true;
+        return { ...evt, status: linkedAgendaStatus };
+      }
+      return evt;
+    });
+    if (agendaChanged) {
+      this.save(STORAGE_KEYS.AGENDA, this.agendaEvents);
+    }
+
     if (status === 'completed' && target) {
       this.dispatchHook('actionInterventionCompleted', {
         interventionId: target.id,
@@ -8896,6 +9008,21 @@ SET FOREIGN_KEY_CHECKS = 1;
     intervention.ticketId = ticket.id;
     intervention.ticketCode = ticket.code;
     this.save(STORAGE_KEYS.INTERVENTIONS, this.interventions);
+
+    let linkedAgendaUpdated = false;
+    this.agendaEvents = this.agendaEvents.map((evt) => {
+      if (
+        evt.interventionId === intervention.id ||
+        (evt.interventionNumber && evt.interventionNumber === intervention.interventionNumber)
+      ) {
+        linkedAgendaUpdated = true;
+        return { ...evt, ticketId: ticket.id, ticketCode: ticket.code };
+      }
+      return evt;
+    });
+    if (linkedAgendaUpdated) {
+      this.save(STORAGE_KEYS.AGENDA, this.agendaEvents);
+    }
 
     this.logAudit(
       'CONVERSION_INTERVENTION_SAV',
@@ -9575,19 +9702,124 @@ SET FOREIGN_KEY_CHECKS = 1;
       throw new Error("Veuillez renseigner l'adresse d'intervention complète.");
     }
 
-    const res = await fetch(
-      `/api/v1/geo/distance?origin=${encodeURIComponent(originStr)}&destination=${encodeURIComponent(destStr)}`
-    );
-    const data = await res.json().catch(() => ({ success: false }));
-    if (!res.ok || !data?.success) {
-      throw new Error(data?.message || 'Impossible de calculer la distance.');
+    try {
+      const res = await fetch(
+        `/api/v1/geo/distance?origin=${encodeURIComponent(originStr)}&destination=${encodeURIComponent(destStr)}`
+      );
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        return {
+          distanceKm: Number(data.distanceKm) || 0,
+          durationMinutes: Number(data.durationMinutes) || 0,
+          originLabel: String(data.originLabel || originStr),
+          destinationLabel: String(data.destinationLabel || destStr),
+          source: data.source === 'route' ? 'route' : 'estimated',
+        };
+      }
+      if (res.status === 400 || res.status === 422) {
+        throw new Error(data?.message || data?.error || 'Impossible de calculer la distance.');
+      }
+    } catch (err: any) {
+      if (
+        err instanceof Error &&
+        (err.message.includes('localiser') || err.message.includes('requises'))
+      ) {
+        throw err;
+      }
+      // Fallback below when backend route is unreachable or lacks outbound HTTPS certs on local PHP
+    }
+
+    const geocodeDirect = async (
+      addr: string
+    ): Promise<{ lat: number; lon: number; label: string } | null> => {
+      try {
+        const ban = await fetch(
+          `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(addr)}&limit=1`
+        );
+        if (ban.ok) {
+          const j = await ban.json();
+          const feat = Array.isArray(j?.features) ? j.features[0] : null;
+          const coords = feat?.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length >= 2) {
+            return {
+              lon: Number(coords[0]),
+              lat: Number(coords[1]),
+              label: String(feat?.properties?.label || addr),
+            };
+          }
+        }
+      } catch {
+        // Fallback to Nominatim
+      }
+      try {
+        const nom = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(addr)}`
+        );
+        if (nom.ok) {
+          const j = await nom.json();
+          const first = Array.isArray(j) ? j[0] : null;
+          if (first?.lat && first?.lon) {
+            return {
+              lat: Number(first.lat),
+              lon: Number(first.lon),
+              label: String(first.display_name || addr),
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return null;
+    };
+
+    const [oGeo, dGeo] = await Promise.all([geocodeDirect(originStr), geocodeDirect(destStr)]);
+    if (!oGeo) {
+      throw new Error(
+        "Impossible de localiser l'adresse de votre boutique. Vérifiez les Paramètres entreprise."
+      );
+    }
+    if (!dGeo) {
+      throw new Error(
+        "Impossible de localiser l'adresse d'intervention. Vérifiez la rue, le code postal et la ville."
+      );
+    }
+
+    let distanceKm = 0;
+    let durationMinutes = 0;
+    let source: 'route' | 'estimated' = 'estimated';
+    try {
+      const osrm = await fetch(
+        `https://router.project-osrm.org/route/v1/driving/${oGeo.lon},${oGeo.lat};${dGeo.lon},${dGeo.lat}?overview=false`
+      );
+      if (osrm.ok) {
+        const j = await osrm.json();
+        const route = Array.isArray(j?.routes) ? j.routes[0] : null;
+        if (route && typeof route.distance === 'number') {
+          distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+          durationMinutes = Math.max(1, Math.round((Number(route.duration) || 0) / 60));
+          source = 'route';
+        }
+      }
+    } catch {
+      // Fallback to Haversine
+    }
+    if (source !== 'route') {
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const dLat = toRad(dGeo.lat - oGeo.lat);
+      const dLon = toRad(dGeo.lon - oGeo.lon);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(oGeo.lat)) * Math.cos(toRad(dGeo.lat)) * Math.sin(dLon / 2) ** 2;
+      const straightKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      distanceKm = Math.round(straightKm * 1.25 * 10) / 10;
+      durationMinutes = Math.max(1, Math.round((distanceKm / 45) * 60));
     }
     return {
-      distanceKm: Number(data.distanceKm) || 0,
-      durationMinutes: Number(data.durationMinutes) || 0,
-      originLabel: String(data.originLabel || originStr),
-      destinationLabel: String(data.destinationLabel || destStr),
-      source: data.source === 'route' ? 'route' : 'estimated',
+      distanceKm,
+      durationMinutes,
+      originLabel: oGeo.label,
+      destinationLabel: dGeo.label,
+      source,
     };
   }
 

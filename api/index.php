@@ -202,6 +202,25 @@ function savapp_upsert_ticket_pdo(PDO $pdo, string $engine, string $DB_PREFIX, a
     ]);
 }
 
+function savapp_php_strlen(string $s): int {
+    return function_exists('mb_strlen') ? mb_strlen($s) : strlen($s);
+}
+
+function savapp_php_lower(string $s): string {
+    return function_exists('mb_strtolower') ? mb_strtolower($s) : strtolower($s);
+}
+
+function savapp_php_upper(string $s): string {
+    return function_exists('mb_strtoupper') ? mb_strtoupper($s) : strtoupper($s);
+}
+
+function savapp_php_substr(string $s, int $start, ?int $len = null): string {
+    if (function_exists('mb_substr')) {
+        return $len === null ? mb_substr($s, $start) : mb_substr($s, $start, $len);
+    }
+    return $len === null ? substr($s, $start) : substr($s, $start, $len);
+}
+
 function savapp_php_http_json(
     string $url,
     string $method = 'GET',
@@ -225,32 +244,64 @@ function savapp_php_http_json(
         }
         if (!$hasCt) $hdrs[] = 'Content-Type: application/json';
     }
-    $opts = [
-        'http' => [
-            'method' => strtoupper($method),
-            'header' => implode("\r\n", $hdrs),
-            'timeout' => max(2, min(20, $timeout)),
-            'ignore_errors' => true,
-            'follow_location' => 0,
-        ],
-        'ssl' => [
-            'verify_peer' => true,
-            'verify_peer_name' => true,
-        ],
-    ];
-    if ($body !== null) {
-        $opts['http']['content'] = $body;
-    }
-    $ctx = stream_context_create($opts);
-    $respBody = @file_get_contents($url, false, $ctx);
+    $t = max(2, min(20, $timeout));
+    $respBody = false;
     $status = 0;
-    if (isset($http_response_header) && is_array($http_response_header)) {
-        foreach ($http_response_header as $hline) {
-            if (preg_match('/^HTTP\/\S+\s+(\d+)/', $hline, $m)) {
-                $status = (int)$m[1];
+
+    if (function_exists('curl_init')) {
+        $ch = @curl_init($url);
+        if ($ch !== false) {
+            @curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            @curl_setopt($ch, CURLOPT_CUSTOMREQUEST, strtoupper($method));
+            @curl_setopt($ch, CURLOPT_HTTPHEADER, $hdrs);
+            @curl_setopt($ch, CURLOPT_TIMEOUT, $t);
+            @curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, min(5, $t));
+            @curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+            @curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            @curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            if (defined('CURLPROTO_HTTPS')) {
+                @curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            }
+            if ($body !== null) {
+                @curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+            }
+            $cRes = @curl_exec($ch);
+            if (is_string($cRes)) {
+                $respBody = $cRes;
+                $status = (int)@curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            }
+            @curl_close($ch);
+        }
+    }
+
+    if ($respBody === false && filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
+        $opts = [
+            'http' => [
+                'method' => strtoupper($method),
+                'header' => implode("\r\n", $hdrs),
+                'timeout' => $t,
+                'ignore_errors' => true,
+                'follow_location' => 0,
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ];
+        if ($body !== null) {
+            $opts['http']['content'] = $body;
+        }
+        $ctx = stream_context_create($opts);
+        $respBody = @file_get_contents($url, false, $ctx);
+        if (isset($http_response_header) && is_array($http_response_header)) {
+            foreach ($http_response_header as $hline) {
+                if (preg_match('/^HTTP\/\S+\s+(\d+)/', $hline, $m)) {
+                    $status = (int)$m[1];
+                }
             }
         }
     }
+
     $raw = is_string($respBody) ? $respBody : '';
     $decoded = $raw !== '' ? json_decode($raw, true) : null;
     return [
@@ -488,7 +539,7 @@ function savapp_php_read_email_config(string $rootDir, array $cfg): array {
 }
 
 function savapp_php_strip_hdr(string $v, int $max = 200): string {
-    return mb_substr(trim((string)preg_replace('/[\r\n]+/', ' ', $v)), 0, $max);
+    return savapp_php_substr(trim((string)preg_replace('/[\r\n]+/', ' ', $v)), 0, $max);
 }
 
 function savapp_php_send_smtp(array $ec, string $to, string $subject, string $textBody, string $htmlBody, array $attachments = []): array {
@@ -3014,7 +3065,7 @@ try {
                     $pdoK = savapp_get_pdo($cfg);
                     $qk = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
                     $st = $pdoK->prepare("INSERT INTO {$qk($DB_PREFIX . 'api_keys')} ({$qk('id_key')}, {$qk('name')}, {$qk('key_prefix')}, {$qk('key_hash')}, {$qk('id_user')}, {$qk('role')}, {$qk('scopes_json')}, {$qk('expires_at')}, {$qk('created_at')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-                    $st->execute([$idKey, mb_substr($keyName, 0, 120), $keyPrefix, $keyHash, (string)($actor['sub'] ?? 'admin'), $role, savapp_safe_json($scopes, '[]'), $expiresAt, $nowIso]);
+                    $st->execute([$idKey, savapp_php_substr($keyName, 0, 120), $keyPrefix, $keyHash, (string)($actor['sub'] ?? 'admin'), $role, savapp_safe_json($scopes, '[]'), $expiresAt, $nowIso]);
                     savapp_log($rootDir, 'security', 'SECURITY', 'API_KEY_CREATED', "Clé API créée : {$keyName} ({$keyPrefix}...)");
                     echo json_encode([
                         'success' => true,
@@ -3619,11 +3670,11 @@ try {
                 $rawQ = trim((string)($_GET['q'] ?? ''));
                 $digits = preg_replace('/\s+/', '', $rawQ) ?? '';
                 $effQ = preg_match('/^\d{9,14}$/', $digits) ? $digits : $rawQ;
-                if (mb_strlen($effQ) < 2) {
+                if (savapp_php_strlen($effQ) < 2) {
                     echo json_encode(['success' => true, 'results' => []]);
                     exit;
                 }
-                $cKey = 'q_' . hash('sha256', mb_strtolower($effQ));
+                $cKey = 'q_' . hash('sha256', savapp_php_lower($effQ));
                 $cachedC = savapp_cache_get($rootDir, 'companies_api', $cKey);
                 if (is_array($cachedC)) {
                     echo json_encode(['success' => true, 'results' => $cachedC, 'cached' => true]);
@@ -3659,36 +3710,57 @@ try {
                 savapp_rate_limit_check($rootDir, 'php_public', 60, 60);
                 $origin = trim((string)($_GET['origin'] ?? ''));
                 $dest = trim((string)($_GET['destination'] ?? ''));
-                if (mb_strlen($origin) < 3 || mb_strlen($dest) < 3) {
+                if (savapp_php_strlen($origin) < 3 || savapp_php_strlen($dest) < 3) {
                     http_response_code(400);
                     echo json_encode(['success' => false, 'message' => "L'adresse de la boutique et l'adresse d'intervention sont requises."]);
                     exit;
                 }
-                $gKey = 'd_' . hash('sha256', mb_strtolower($origin . '=>' . $dest));
+                $gKey = 'd_' . hash('sha256', savapp_php_lower($origin . '=>' . $dest));
                 $cachedG = savapp_cache_get($rootDir, 'geo_distance', $gKey);
                 if (is_array($cachedG)) {
                     echo json_encode(array_merge($cachedG, ['cached' => true]));
                     exit;
                 }
-                $geocode = static function (string $addr): ?array {
-                    $r = savapp_php_http_json('https://api-adresse.data.gouv.fr/search/?q=' . urlencode($addr) . '&limit=1', 'GET', [], null, 5);
-                    if (!$r['ok'] || empty($r['data']['features'][0]['geometry']['coordinates'])) return null;
-                    $feat = $r['data']['features'][0];
-                    return [
-                        'lon' => (float)$feat['geometry']['coordinates'][0],
-                        'lat' => (float)$feat['geometry']['coordinates'][1],
-                        'label' => (string)($feat['properties']['label'] ?? $addr),
-                    ];
+                $geoUpstreamFail = false;
+                $geocode = static function (string $addr) use (&$geoUpstreamFail): ?array {
+                    // 1. Official French BAN API (api-adresse.data.gouv.fr)
+                    $r = savapp_php_http_json('https://api-adresse.data.gouv.fr/search/?q=' . rawurlencode($addr) . '&limit=1', 'GET', ['User-Agent: savapp-Atelier/2.7'], null, 6);
+                    if ($r['ok'] && !empty($r['data']['features'][0]['geometry']['coordinates'])) {
+                        $feat = $r['data']['features'][0];
+                        return [
+                            'lon' => (float)$feat['geometry']['coordinates'][0],
+                            'lat' => (float)$feat['geometry']['coordinates'][1],
+                            'label' => (string)($feat['properties']['label'] ?? $addr),
+                        ];
+                    }
+                    // 2. Fallback to OpenStreetMap Nominatim
+                    $n = savapp_php_http_json('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' . rawurlencode($addr), 'GET', ['User-Agent: savapp-Atelier/2.7'], null, 6);
+                    if ($n['ok'] && !empty($n['data'][0]['lat']) && !empty($n['data'][0]['lon'])) {
+                        return [
+                            'lat' => (float)$n['data'][0]['lat'],
+                            'lon' => (float)$n['data'][0]['lon'],
+                            'label' => (string)($n['data'][0]['display_name'] ?? $addr),
+                        ];
+                    }
+                    if (!$r['ok'] && !$n['ok'] && $r['error'] !== null && $n['error'] !== null) {
+                        $geoUpstreamFail = true;
+                    }
+                    return null;
                 };
                 $oGeo = $geocode($origin);
                 $dGeo = $geocode($dest);
                 if (!$oGeo || !$dGeo) {
+                    if ($geoUpstreamFail) {
+                        http_response_code(502);
+                        echo json_encode(['success' => false, 'code' => 'UPSTREAM_ERROR', 'message' => 'UPSTREAM_ERROR : Service de géocodage inaccessible depuis le serveur PHP.']);
+                        exit;
+                    }
                     http_response_code(422);
-                    echo json_encode(['success' => false, 'message' => !$oGeo ? "Impossible de localiser l'adresse de votre boutique." : "Impossible de localiser l'adresse d'intervention."]);
+                    echo json_encode(['success' => false, 'message' => !$oGeo ? "Impossible de localiser l'adresse de votre boutique. Vérifiez les Paramètres entreprise." : "Impossible de localiser l'adresse d'intervention. Vérifiez la rue, le code postal et la ville."]);
                     exit;
                 }
                 $distKm = 0.0; $durMin = 0; $source = 'estimated';
-                $osrm = savapp_php_http_json("https://router.project-osrm.org/route/v1/driving/{$oGeo['lon']},{$oGeo['lat']};{$dGeo['lon']},{$dGeo['lat']}?overview=false", 'GET', [], null, 5);
+                $osrm = savapp_php_http_json("https://router.project-osrm.org/route/v1/driving/{$oGeo['lon']},{$oGeo['lat']};{$dGeo['lon']},{$dGeo['lat']}?overview=false", 'GET', ['User-Agent: savapp-Atelier/2.7'], null, 5);
                 if ($osrm['ok'] && isset($osrm['data']['routes'][0]['distance'])) {
                     $distKm = round(((float)$osrm['data']['routes'][0]['distance']) / 1000, 1);
                     $durMin = max(1, (int)round(((float)($osrm['data']['routes'][0]['duration'] ?? 0)) / 60));
@@ -3731,9 +3803,9 @@ try {
                 $q = static fn(string $id): string => savapp_qid($DB_ENGINE, $id);
                 $uid = (string)($actor['sub'] ?? '');
                 $sets = []; $params = [];
-                if (isset($body['name']) && trim((string)$body['name']) !== '') { $sets[] = "{$q('name')} = ?"; $params[] = mb_substr(trim((string)$body['name']), 0, 128); }
-                if (array_key_exists('title', $body)) { $sets[] = "{$q('title')} = ?"; $params[] = mb_substr(trim((string)$body['title']), 0, 128); }
-                if (array_key_exists('phone', $body)) { $sets[] = "{$q('phone')} = ?"; $params[] = mb_substr(trim((string)$body['phone']), 0, 64); }
+                if (isset($body['name']) && trim((string)$body['name']) !== '') { $sets[] = "{$q('name')} = ?"; $params[] = savapp_php_substr(trim((string)$body['name']), 0, 128); }
+                if (array_key_exists('title', $body)) { $sets[] = "{$q('title')} = ?"; $params[] = savapp_php_substr(trim((string)$body['title']), 0, 128); }
+                if (array_key_exists('phone', $body)) { $sets[] = "{$q('phone')} = ?"; $params[] = savapp_php_substr(trim((string)$body['phone']), 0, 64); }
                 if (!empty($body['newPassword'])) {
                     $pErr = savapp_validate_password_strength((string)$body['newPassword']);
                     if ($pErr !== null) { http_response_code(400); echo json_encode(['success' => false, 'message' => $pErr]); exit; }
@@ -4683,7 +4755,7 @@ try {
                     $notesD = json_decode((string)($t['diagnostic_notes_json'] ?? '[]'), true) ?: [];
                     $histD = json_decode((string)($t['history_json'] ?? '[]'), true) ?: [];
                     $devisD = json_decode((string)($t['devis_json'] ?? 'null'), true);
-                    $mask = static fn(string $s): string => ($s = trim($s)) === '' ? '' : (mb_strlen($s) <= 1 ? $s : mb_strtoupper(mb_substr($s, 0, 1)) . str_repeat('*', min(4, mb_strlen($s) - 1)));
+                    $mask = static fn(string $s): string => ($s = trim($s)) === '' ? '' : (savapp_php_strlen($s) <= 1 ? $s : savapp_php_upper(savapp_php_substr($s, 0, 1)) . str_repeat('*', min(4, savapp_php_strlen($s) - 1)));
                     $cDisplay = !empty($clientD['company']) ? $mask((string)$clientD['company']) : trim($mask((string)($clientD['firstName'] ?? '')) . ' ' . $mask((string)($clientD['lastName'] ?? '')));
                     $shopD = null;
                     try {
@@ -4700,12 +4772,12 @@ try {
                             'updatedAt' => (string)($t['updated_at'] ?? date('c')),
                             'clientDisplay' => $cDisplay !== '' ? $cDisplay : 'Client',
                             'device' => ['category' => $deviceD['category'] ?? '', 'brand' => $deviceD['brand'] ?? '', 'model' => $deviceD['model'] ?? ''],
-                            'reportedProblem' => mb_substr((string)($t['reported_problem'] ?? ''), 0, 400),
+                            'reportedProblem' => savapp_php_substr((string)($t['reported_problem'] ?? ''), 0, 400),
                             'totalHT' => (float)$t['total_ht'], 'totalTVA' => (float)$t['total_tva'], 'totalTTC' => (float)$t['total_ttc'],
                             'depositPaid' => (float)($t['deposit_paid'] ?? 0), 'balanceDue' => (float)$t['balance_due'],
                             'devisStatus' => is_array($devisD) ? ($devisD['status'] ?? null) : null,
                             'devis' => $devisD,
-                            'publicNotes' => array_values(array_map(static fn($n) => ['timestamp' => $n['timestamp'] ?? '', 'author' => 'Atelier', 'note' => mb_substr((string)($n['note'] ?? ''), 0, 600)], array_filter($notesD, static fn($n) => empty($n['internalOnly'])))),
+                            'publicNotes' => array_values(array_map(static fn($n) => ['timestamp' => $n['timestamp'] ?? '', 'author' => 'Atelier', 'note' => savapp_php_substr((string)($n['note'] ?? ''), 0, 600)], array_filter($notesD, static fn($n) => empty($n['internalOnly'])))),
                             'history' => array_values(array_map(static fn($h) => ['timestamp' => $h['timestamp'] ?? '', 'action' => $h['action'] ?? ''], $histD)),
                         ],
                         'shop' => is_array($shopD) ? [
@@ -5299,6 +5371,7 @@ try {
     }
 } catch (Throwable $e) {
     savapp_log($rootDir, 'security', 'ERROR', 'PHP_API_EXCEPTION', $e->getMessage());
+    $pubErr = savapp_public_error($e, 'INTERNAL_ERROR : Erreur interne API.');
     http_response_code(500);
-    echo json_encode(['success' => false, 'code' => 'INTERNAL_ERROR', 'error' => savapp_public_error($e, 'INTERNAL_ERROR : Erreur interne API.')]);
+    echo json_encode(['success' => false, 'code' => 'INTERNAL_ERROR', 'error' => $pubErr, 'message' => $pubErr]);
 }

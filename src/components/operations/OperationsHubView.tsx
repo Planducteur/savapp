@@ -1885,9 +1885,18 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         <span className="w-2 h-2 rounded-full bg-slate-900 shrink-0" />
                         <span>Pris en charge par : <strong>{evt.technicianName}</strong></span>
                       </div>
-                      {evt.ticketCode && (
-                        <div className="text-[11px] font-mono text-slate-600 bg-slate-50 px-2 py-0.5 rounded inline-block">
-                          Ticket : {evt.ticketCode}
+                      {(evt.ticketCode || evt.interventionNumber) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {evt.interventionNumber && (
+                            <div className="text-[11px] font-mono text-slate-700 bg-slate-100 px-2 py-0.5 rounded inline-block">
+                              Intervention : {evt.interventionNumber}
+                            </div>
+                          )}
+                          {evt.ticketCode && (
+                            <div className="text-[11px] font-mono text-slate-600 bg-slate-50 px-2 py-0.5 rounded inline-block">
+                              Ticket : {evt.ticketCode}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

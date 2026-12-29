@@ -215,8 +215,10 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
     }
 
     // 3. Alertes RDV en approche (dans les 48h ou en retard récent non clôturé)
+    const interventionIds = new Set(interventions.map((i) => i.id));
     for (const event of agendaEvents) {
       if (event.status === 'completed' || event.status === 'cancelled') continue;
+      if (event.interventionId && interventionIds.has(event.interventionId)) continue;
       const startMs = new Date(event.start).getTime();
       if (Number.isNaN(startMs)) continue;
 

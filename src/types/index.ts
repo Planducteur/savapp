@@ -1075,6 +1075,8 @@ export interface AgendaEvent {
   clientPhone?: string;
   ticketId?: string;
   ticketCode?: string;
+  interventionId?: string;
+  interventionNumber?: string;
   location?: string;
   notes?: string;
   status: 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
