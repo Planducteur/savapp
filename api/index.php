@@ -1248,8 +1248,13 @@ function savapp_php_wallet_verify_token(string $rootDir, string $token): ?array 
     if (!is_array($p) || ($p['v'] ?? 0) !== 1) return null;
     $code = savapp_php_wallet_sanitize_code($p['code'] ?? '');
     if ($code === null || !isset($p['exp']) || (int)$p['exp'] < time()) return null;
+    $clientId = null;
+    if (isset($p['clientId']) && is_string($p['clientId']) && preg_match('/^[a-zA-Z0-9._:-]{1,64}$/', trim($p['clientId']))) {
+        $clientId = trim($p['clientId']);
+    }
     return [
         'v' => 1,
+        'clientId' => $clientId,
         'code' => $code,
         'holderName' => savapp_php_wallet_sanitize_text($p['holderName'] ?? '', 'Client Fidèle', 64),
         'shopName' => savapp_php_wallet_sanitize_text($p['shopName'] ?? '', 'Atelier SAV', 64),
@@ -1259,7 +1264,55 @@ function savapp_php_wallet_verify_token(string $rootDir, string $token): ?array 
     ];
 }
 
-function savapp_php_wallet_lookup_loyalty(array $cfg, array $body): array {
+function savapp_php_get_restricted_client_ids(PDO $pdo, string $eng, string $pfx, ?array $actor): array {
+    if (!$actor || ($actor['role'] ?? '') !== 'technician') return [];
+    $q = static fn(string $id): string => savapp_qid($eng, $id);
+    $tbl = $q($pfx . 'tickets');
+    $st = $pdo->query("SELECT {$q('id_client')} AS cid, {$q('assigned_technician_id')} AS tid FROM {$tbl} WHERE {$q('id_client')} IS NOT NULL AND {$q('id_client')} <> ''");
+    if (!$st) return [];
+    $actorId = (string)($actor['sub'] ?? '');
+    $stats = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $cid = trim((string)($r['cid'] ?? ''));
+        if ($cid === '') continue;
+        $tid = trim((string)($r['tid'] ?? ''));
+        if (!isset($stats[$cid])) $stats[$cid] = ['ok' => false, 'other' => false];
+        if ($tid === '' || $tid === $actorId) {
+            $stats[$cid]['ok'] = true;
+        } else {
+            $stats[$cid]['other'] = true;
+        }
+    }
+    $restricted = [];
+    foreach ($stats as $cid => $s) {
+        if ($s['other'] && !$s['ok']) {
+            $restricted[$cid] = true;
+        }
+    }
+    return $restricted;
+}
+
+function savapp_php_can_actor_access_client(PDO $pdo, string $eng, string $pfx, ?array $actor, string $clientId): bool {
+    if (!$actor) return true;
+    $role = (string)($actor['role'] ?? '');
+    if ($role === 'admin' || $role === 'receptionist') return true;
+    if ($role !== 'technician') return false;
+    $cid = trim($clientId);
+    if ($cid === '') return false;
+    $q = static fn(string $id): string => savapp_qid($eng, $id);
+    $st = $pdo->prepare("SELECT {$q('assigned_technician_id')} AS tid FROM {$q($pfx . 'tickets')} WHERE {$q('id_client')} = ?");
+    $st->execute([$cid]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($rows)) return true;
+    $actorId = (string)($actor['sub'] ?? '');
+    foreach ($rows as $r) {
+        $tid = trim((string)($r['tid'] ?? ''));
+        if ($tid === '' || $tid === $actorId) return true;
+    }
+    return false;
+}
+
+function savapp_php_wallet_lookup_loyalty(array $cfg, array $body, ?array $actor = null): array {
     if (($cfg['host'] ?? '') === '' || ($cfg['database'] ?? '') === '' || ($cfg['username'] ?? '') === '') {
         return ['ok' => false, 'status' => 503, 'message' => 'Base de données non connectée : impossible de vérifier le solde de fidélité côté serveur.'];
     }
@@ -1303,6 +1356,9 @@ function savapp_php_wallet_lookup_loyalty(array $cfg, array $body): array {
     }
     if (!empty($row['archived']) || !empty($row['is_anonymized'])) {
         return ['ok' => false, 'status' => 404, 'message' => 'Client archivé ou anonymisé.'];
+    }
+    if ($actor !== null && !savapp_php_can_actor_access_client($pdo, $eng, $pfx, $actor, (string)$row['id_client'])) {
+        return ['ok' => false, 'status' => 403, 'message' => 'Accès interdit à ce client.'];
     }
     $shopName = 'Atelier SAV';
     try {
@@ -3380,14 +3436,33 @@ try {
                 exit;
 
             case 'database/export-phpmyadmin':
+                if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+                    http_response_code(405);
+                    echo json_encode(['success' => false, 'message' => 'Méthode POST requise.']);
+                    exit;
+                }
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
                 savapp_php_require_csrf($rootDir, $actor);
                 savapp_rate_limit_check($rootDir, 'php_admin_download', 10, 300);
+                if (empty($cfg['host']) || empty($cfg['database'])) {
+                    http_response_code(503);
+                    echo json_encode(['success' => false, 'code' => 'NO_DB', 'message' => 'Aucune base de données active connectée.']);
+                    exit;
+                }
+                $requestedDb = isset($body['database']) && is_string($body['database']) ? trim($body['database']) : '';
+                if ($requestedDb !== '' && $requestedDb !== (string)$cfg['database']) {
+                    savapp_log($rootDir, 'security', 'WARN', 'ADMIN_EXPORT_SQL_DB_MISMATCH', 'Tentative d’export SQL vers une base différente de la base connectée.');
+                    http_response_code(409);
+                    echo json_encode(['success' => false, 'code' => 'DB_MISMATCH', 'message' => 'La base demandée ne correspond pas à la base de données connectée.']);
+                    exit;
+                }
                 $pdo = savapp_get_pdo($cfg);
                 $dump = savapp_php_export_sql_dump($pdo, $DB_ENGINE, $DB_PREFIX);
+                savapp_log($rootDir, 'security', 'INFO', 'ADMIN_EXPORT_SQL', 'Export SQL phpMyAdmin téléchargé par administrateur.');
                 header('Content-Type: application/sql; charset=utf-8');
                 header('Content-Disposition: attachment; filename="savapp_export_' . date('Ymd_His') . '.sql"');
                 header('Cache-Control: no-store');
+                header('Pragma: no-cache');
                 echo $dump;
                 exit;
 
@@ -4418,6 +4493,11 @@ try {
                 exit;
 
             case 'wallet/status':
+                if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+                    http_response_code(405);
+                    echo json_encode(['success' => false, 'message' => 'Méthode GET requise.']);
+                    exit;
+                }
                 savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
                 $wCfg = savapp_php_wallet_config($rootDir);
                 echo json_encode([
@@ -4431,12 +4511,33 @@ try {
                 exit;
 
             case 'wallet/verify':
+                if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+                    http_response_code(405);
+                    echo json_encode(['success' => false, 'message' => 'Méthode GET requise.']);
+                    exit;
+                }
                 savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                header('Cache-Control: no-store');
+                header('Pragma: no-cache');
                 $payload = savapp_php_wallet_verify_token($rootDir, (string)($_GET['token'] ?? ''));
                 if ($payload === null) {
                     http_response_code(400);
                     echo json_encode(['success' => false, 'message' => 'Lien de carte de fidélité invalide ou expiré.']);
                     exit;
+                }
+                if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '') {
+                    $fresh = savapp_php_wallet_lookup_loyalty($cfg, ['clientId' => $payload['clientId'] ?? '', 'code' => $payload['code']]);
+                    if (!$fresh['ok'] && (int)$fresh['status'] === 404) {
+                        http_response_code(404);
+                        echo json_encode(['success' => false, 'message' => 'Carte de fidélité révoquée ou client introuvable.']);
+                        exit;
+                    }
+                    if ($fresh['ok']) {
+                        $payload['code'] = $fresh['data']['code'];
+                        $payload['holderName'] = $fresh['data']['holderName'];
+                        $payload['shopName'] = $fresh['data']['shopName'];
+                        $payload['points'] = $fresh['data']['points'];
+                    }
                 }
                 echo json_encode([
                     'success' => true,
@@ -4455,7 +4556,7 @@ try {
                 savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist', 'technician']);
                 savapp_php_require_csrf($rootDir, $actor);
-                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body);
+                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body, $actor);
                 if (!$lookup['ok']) {
                     http_response_code((int)$lookup['status']);
                     echo json_encode(['success' => false, 'message' => $lookup['message']]);
@@ -4464,6 +4565,7 @@ try {
                 $d = $lookup['data'];
                 $tok = savapp_php_wallet_sign_token($rootDir, [
                     'v' => 1,
+                    'clientId' => $d['clientId'],
                     'code' => $d['code'],
                     'holderName' => $d['holderName'],
                     'shopName' => $d['shopName'],
@@ -4482,7 +4584,7 @@ try {
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'receptionist', 'technician']);
                 savapp_php_require_csrf($rootDir, $actor);
                 $provider = substr($route, 7);
-                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body);
+                $lookup = savapp_php_wallet_lookup_loyalty($cfg, $body, $actor);
                 if (!$lookup['ok']) {
                     http_response_code((int)$lookup['status']);
                     echo json_encode(['success' => false, 'message' => $lookup['message']]);
@@ -4585,8 +4687,15 @@ try {
                     exit;
                 }
                 if (str_starts_with($route, 'invoices/') && $reqMethod === 'DELETE') {
-                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
+                    $actor = savapp_php_require_mutation_auth($rootDir, $cfg, false, ['admin', 'technician', 'receptionist']);
                     savapp_php_require_csrf($rootDir, $actor);
+                    $invId = trim(substr($route, strlen('invoices/')));
+                    if (!preg_match('/^[a-zA-Z0-9._:-]{1,64}$/', $invId)) {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'code' => 'INVALID_INVOICE_ID', 'message' => 'Identifiant de facture invalide.']);
+                        exit;
+                    }
+                    savapp_log($rootDir, 'security', 'WARN', 'NF525_DELETE_INVOICE_BLOCKED', 'Tentative de suppression de facture bloquée (' . $invId . ') par ' . (string)($actor['role'] ?? 'unknown'));
                     http_response_code(403);
                     echo json_encode(['success' => false, 'code' => 'NF525_IMMUTABLE', 'message' => 'Une facture émise est inaltérable (NF525). Émettez un avoir pour la solder.']);
                     exit;
@@ -4852,6 +4961,8 @@ try {
                 }
                 if (preg_match('#^wallet/pass/([^/]+)$#', $route, $m) && $reqMethod === 'GET') {
                     savapp_rate_limit_check($rootDir, 'wallet_api', 45, 60);
+                    header('Cache-Control: no-store');
+                    header('Pragma: no-cache');
                     $provider = strtolower((string)$m[1]);
                     if (!in_array($provider, ['apple', 'google', 'samsung'], true)) {
                         http_response_code(404);
@@ -4863,6 +4974,20 @@ try {
                         http_response_code(400);
                         echo json_encode(['success' => false, 'message' => 'Lien de carte invalide ou expiré.']);
                         exit;
+                    }
+                    if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '') {
+                        $fresh = savapp_php_wallet_lookup_loyalty($cfg, ['clientId' => $payload['clientId'] ?? '', 'code' => $payload['code']]);
+                        if (!$fresh['ok'] && (int)$fresh['status'] === 404) {
+                            http_response_code(404);
+                            echo json_encode(['success' => false, 'message' => 'Carte de fidélité révoquée ou client introuvable.']);
+                            exit;
+                        }
+                        if ($fresh['ok']) {
+                            $payload['code'] = $fresh['data']['code'];
+                            $payload['holderName'] = $fresh['data']['holderName'];
+                            $payload['shopName'] = $fresh['data']['shopName'];
+                            $payload['points'] = $fresh['data']['points'];
+                        }
                     }
                     $wCfg = savapp_php_wallet_config($rootDir);
                     if (empty($wCfg[$provider]['ready'])) {
@@ -5142,11 +5267,14 @@ try {
                 $page = max(1, (int)($_GET['page'] ?? 1));
                 $limit = min(100, max(5, (int)($_GET['limit'] ?? 25)));
                 $offset = ($page - 1) * $limit;
-                $total = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$q($DB_PREFIX . 'clients')}")->fetch()['cnt'] ?? 0);
-                $stmt = $pdo->prepare("SELECT {$q('id_client')}, {$q('civility')}, {$q('firstname')}, {$q('lastname')}, {$q('company')}, {$q('email')}, {$q('phone')}, {$q('address')}, {$q('postal_code')}, {$q('city')}, {$q('siret')}, {$q('loyalty_points')}, {$q('is_anonymized')}, {$q('archived')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'clients')} ORDER BY {$q('created_at')} DESC LIMIT ? OFFSET ?");
-                $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-                $stmt->bindValue(2, $offset, PDO::PARAM_INT);
-                $stmt->execute();
+                $restricted = savapp_php_get_restricted_client_ids($pdo, $DB_ENGINE, $DB_PREFIX, $actor);
+                $stmt = $pdo->query("SELECT {$q('id_client')}, {$q('civility')}, {$q('firstname')}, {$q('lastname')}, {$q('company')}, {$q('email')}, {$q('phone')}, {$q('address')}, {$q('postal_code')}, {$q('city')}, {$q('siret')}, {$q('loyalty_points')}, {$q('is_anonymized')}, {$q('archived')}, {$q('created_at')} FROM {$q($DB_PREFIX . 'clients')} ORDER BY {$q('created_at')} DESC");
+                $allRows = $stmt ? $stmt->fetchAll() : [];
+                if (!empty($restricted)) {
+                    $allRows = array_values(array_filter($allRows, static fn($c) => !isset($restricted[(string)($c['id_client'] ?? '')])));
+                }
+                $total = count($allRows);
+                $pagedRows = array_slice($allRows, $offset, $limit);
                 $items = array_map(static function ($c) use ($rootDir, $actor) {
                     return savapp_redact_client_for_actor($actor, [
                         'id' => $c['id_client'],
@@ -5165,7 +5293,7 @@ try {
                         'archived' => (bool)($c['archived'] ?? false),
                         'createdAt' => $c['created_at'] ?? '',
                     ]);
-                }, $stmt->fetchAll());
+                }, $pagedRows);
                 header('Cache-Control: no-store');
                 echo json_encode(['success' => true, 'data' => $items, 'total' => $total, 'page' => $page, 'limit' => $limit]);
             } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -5176,6 +5304,11 @@ try {
                     savapp_log($rootDir, 'security', 'WARN', 'PHP_CLIENT_DTO_INVALID', $ve->getMessage());
                     http_response_code(400);
                     echo json_encode(['success' => false, 'code' => 'INVALID_INPUT', 'error' => 'Données client invalides.']);
+                    exit;
+                }
+                if (!savapp_php_can_actor_access_client($pdo, $DB_ENGINE, $DB_PREFIX, $actor, (string)$c['id'])) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'code' => 'FORBIDDEN_CLIENT', 'message' => 'Accès interdit à ce client.']);
                     exit;
                 }
                 $cCols = ['id_client', 'civility', 'firstname', 'lastname', 'company', 'email', 'phone', 'address', 'postal_code', 'city', 'siret', 'loyalty_points', 'rgpd_consent_date', 'is_anonymized', 'created_at'];

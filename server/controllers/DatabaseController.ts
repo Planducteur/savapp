@@ -10,12 +10,14 @@ import { Express, Request, Response } from 'express';
 import { CONFIG_DIR, ENV_FILE_PATH, ROOT_DIR, validatePrefix } from '../config/constants';
 import {
   AuthenticatedActor,
+  canActorAccessClient,
   canActorAccessTicket,
   currentDbConfig,
   DbAdapter,
   deleteEnvDbFile,
   dropAllsavappTables,
   ensureAllTables,
+  getTechnicianRestrictedClientIds,
   ensureEnvFileStillExists,
   formatDbDiagnostic,
   getDbTableCounts,
@@ -849,22 +851,27 @@ export function registerDatabaseRoutes(app: Express) {
       return;
     }
     const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+    const isTech = actor?.role === 'technician';
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(100, Math.max(5, Number(req.query.limit || 25)));
     const archivedFilter = String(req.query.status || 'active').trim();
     const search = String(req.query.search || '').trim();
-    const cacheKey = `clients:r${actor?.role || 'anon'}:p${page}:l${limit}:s${archivedFilter}:q${search.toLowerCase()}`;
+    const cacheKey = `clients:r${actor?.role || 'anon'}:u${actor?.sub || 'anon'}:p${page}:l${limit}:s${archivedFilter}:q${search.toLowerCase()}`;
 
-    const cached = cacheManager.get<any>('sql_lists', cacheKey);
-    if (cached) {
-      res.setHeader('ETag', cached.etag);
-      res.setHeader('X-savapp-Cache', 'HIT');
-      if (req.headers['if-none-match'] === cached.etag) {
-        res.status(304).end();
+    if (isTech) {
+      res.setHeader('Cache-Control', 'private, no-store');
+    } else {
+      const cached = cacheManager.get<any>('sql_lists', cacheKey);
+      if (cached) {
+        res.setHeader('ETag', cached.etag);
+        res.setHeader('X-savapp-Cache', 'HIT');
+        if (req.headers['if-none-match'] === cached.etag) {
+          res.status(304).end();
+          return;
+        }
+        res.json(cached.payload);
         return;
       }
-      res.json(cached.payload);
-      return;
     }
 
     let db: DbAdapter | null = null;
@@ -885,10 +892,11 @@ export function registerDatabaseRoutes(app: Express) {
         clauses.push(db.engine === 'postgresql' ? `"archived" = FALSE` : `\`archived\` = 0`);
       }
 
+      const restrictedClientIds = isTech ? await getTechnicianRestrictedClientIds(db, p, actor) : new Set<string>();
       const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
       let items: any[];
       let total: number;
-      if (search) {
+      if (search || restrictedClientIds.size > 0) {
         const needle = search.toLowerCase();
         const allRows = await db.query(
           `SELECT * FROM ${tbl} ${whereSql} ORDER BY ${qId(db.engine, 'created_at')} DESC`,
@@ -896,7 +904,9 @@ export function registerDatabaseRoutes(app: Express) {
         );
         const matched = allRows
           .map((r) => mapClientRow(r))
+          .filter((c) => !restrictedClientIds.has(String(c.id || '')))
           .filter((c) => {
+            if (!needle) return true;
             const fields = [c.firstName, c.lastName, c.company, c.phone, c.email, c.address, c.postalCode, c.city, c.siret];
             return fields.some((f) => typeof f === 'string' && f.toLowerCase().includes(needle));
           });
@@ -924,8 +934,10 @@ export function registerDatabaseRoutes(app: Express) {
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       };
-      const env = cacheManager.set('sql_lists', cacheKey, payload, 30);
-      res.setHeader('ETag', env.etag);
+      if (!isTech) {
+        const env = cacheManager.set('sql_lists', cacheKey, payload, 30);
+        res.setHeader('ETag', env.etag);
+      }
       res.setHeader('X-savapp-Cache', 'MISS');
       res.json(payload);
     } catch (err: any) {
@@ -1033,6 +1045,7 @@ export function registerDatabaseRoutes(app: Express) {
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+    const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
     const validation = validateClientDto(req.body?.client || req.body);
     if (!validation.valid || !validation.sanitized) {
       res.status(400).json({ success: false, message: validation.message || 'Données client invalides.' });
@@ -1043,6 +1056,11 @@ export function registerDatabaseRoutes(app: Express) {
     try {
       db = await openConnection(currentDbConfig);
       await ensureAllTables(db, currentDbConfig.prefix);
+      const allowed = await canActorAccessClient(db, currentDbConfig.prefix, actor, client.id);
+      if (!allowed) {
+        res.status(403).json({ success: false, code: 'FORBIDDEN_CLIENT', message: 'Accès interdit à ce client.' });
+        return;
+      }
       await upsertClientRecord(db, currentDbConfig.prefix, client);
       cacheManager.invalidateNamespace('sql_lists');
       res.json({ success: true, clientId: client.id });
@@ -1215,12 +1233,37 @@ export function registerDatabaseRoutes(app: Express) {
     }
   });
 
-  app.delete('/api/v1/invoices/:id', requireDbAuthIfUsersExist, requireCsrfToken, (_req: Request, res: Response) => {
-    res.status(403).json({
-      success: false,
-      message: 'Conformité NF525 : il est interdit de supprimer une facture émise. Transformez-la en avoir ou remboursement.',
-    });
-  });
+  app.delete(
+    '/api/v1/invoices/:id',
+    requireDbAuthIfUsersExist,
+    requireScope('tickets:write'),
+    requireRole(['admin', 'technician', 'receptionist']),
+    requireCsrfToken,
+    (req: Request, res: Response) => {
+      const invoiceId = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9._:-]{1,64}$/.test(invoiceId)) {
+        res.status(400).json({ success: false, code: 'INVALID_INVOICE_ID', message: 'Identifiant de facture invalide.' });
+        return;
+      }
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
+      logger.security(
+        'WARN',
+        'NF525_DELETE_INVOICE_BLOCKED',
+        `Tentative de suppression de facture bloquée (${invoiceId}) conformément à NF525.`,
+        {
+          actorId: actor?.sub,
+          actorRole: actor?.role,
+          ip: extractClientIp(req),
+          status: 'blocked',
+        }
+      );
+      res.status(403).json({
+        success: false,
+        code: 'NF525_IMMUTABLE',
+        message: 'Conformité NF525 : il est interdit de supprimer une facture émise. Transformez-la en avoir ou remboursement.',
+      });
+    }
+  );
 
   app.post(
     '/api/v1/database/export-phpmyadmin',
@@ -1231,7 +1274,40 @@ export function registerDatabaseRoutes(app: Express) {
     (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
-      const filePath = path.resolve(ROOT_DIR, 'install', 'sql', 'savapp_mysql_ovh_hostinger.sql');
+      if (!ensureEnvFileStillExists() || !currentDbConfig.connected || !currentDbConfig.database) {
+        res.status(503).json({
+          success: false,
+          code: 'NO_DB',
+          message: 'Aucune base de données active connectée.',
+        });
+        return;
+      }
+      const requestedDb = typeof req.body?.database === 'string' ? req.body.database.trim() : '';
+      if (requestedDb && requestedDb !== currentDbConfig.database) {
+        logger.security(
+          'WARN',
+          'ADMIN_EXPORT_SQL_DB_MISMATCH',
+          'Tentative d’export SQL vers une base différente de la base connectée.',
+          {
+            actorId: (req as any).sessionUser?.sub,
+            actorRole: (req as any).sessionUser?.role,
+            ip: extractClientIp(req),
+            status: 'blocked',
+          }
+        );
+        res.status(409).json({
+          success: false,
+          code: 'DB_MISMATCH',
+          message: 'La base demandée ne correspond pas à la base de données connectée.',
+        });
+        return;
+      }
+      const allowedDir = path.resolve(ROOT_DIR, 'install', 'sql');
+      const filePath = path.resolve(allowedDir, 'savapp_mysql_ovh_hostinger.sql');
+      if (!filePath.startsWith(allowedDir + path.sep)) {
+        res.status(403).json({ success: false, message: 'Chemin SQL non autorisé.' });
+        return;
+      }
       if (fs.existsSync(filePath)) {
         logger.security('SECURITY', 'ADMIN_EXPORT_SQL', 'Export SQL phpMyAdmin téléchargé par administrateur.', {
           actorId: (req as any).sessionUser?.sub,

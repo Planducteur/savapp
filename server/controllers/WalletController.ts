@@ -15,6 +15,8 @@ import QRCode from 'qrcode';
 import { importPKCS8, SignJWT } from 'jose';
 import { CONFIG_DIR, resolveSessionSecretInfo, validatePrefix } from '../config/constants';
 import {
+  AuthenticatedActor,
+  canActorAccessClient,
   currentDbConfig,
   mapClientRow,
   openConnection,
@@ -22,6 +24,7 @@ import {
   qId,
   requireDbAuthIfUsersExist,
   requireRole,
+  requireScope,
 } from '../classes/DatabaseManager';
 import { createRateLimiter, isTrustProxyEnabled, requireCsrfToken } from '../classes/SecurityGuard';
 import { safeJsonParse } from '../classes/ZipUtils';
@@ -39,6 +42,7 @@ const PASS_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60; // 1 year
 
 interface LoyaltyPassPayload {
   v: 1;
+  clientId?: string;
   code: string;
   holderName: string;
   shopName: string;
@@ -97,7 +101,10 @@ class WalletLookupError extends Error {
   }
 }
 
-async function resolveVerifiedLoyaltyFromDb(body: any): Promise<VerifiedLoyaltyData> {
+async function resolveVerifiedLoyaltyFromDb(
+  body: any,
+  actor?: AuthenticatedActor
+): Promise<VerifiedLoyaltyData> {
   if (!currentDbConfig.host || !currentDbConfig.database || !currentDbConfig.user) {
     throw new WalletLookupError(
       503,
@@ -153,6 +160,13 @@ async function resolveVerifiedLoyaltyFromDb(body: any): Promise<VerifiedLoyaltyD
     const client = mapClientRow(matchedRow);
     if (client.archived || client.anonymized) {
       throw new WalletLookupError(404, 'Client archivé ou anonymisé.');
+    }
+
+    if (actor) {
+      const allowed = await canActorAccessClient(db, p, actor, String(client.id));
+      if (!allowed) {
+        throw new WalletLookupError(403, 'Accès interdit à ce client.');
+      }
     }
 
     let shopName = 'Atelier SAV';
@@ -258,8 +272,13 @@ function verifyMobilePassToken(token: string): LoyaltyPassPayload | null {
     if (!Number.isFinite(parsed.exp) || Number(parsed.exp) < Math.floor(Date.now() / 1000)) {
       return null;
     }
+    const clientId =
+      typeof parsed.clientId === 'string' && /^[a-zA-Z0-9._:-]{1,64}$/.test(parsed.clientId.trim())
+        ? parsed.clientId.trim()
+        : undefined;
     return {
       v: 1,
+      clientId,
       code,
       holderName: sanitizeText(parsed.holderName, 'Client Fidèle', 64),
       shopName: sanitizeText(parsed.shopName, 'Atelier SAV', 64),
@@ -582,7 +601,9 @@ export function registerWalletRoutes(app: Express): void {
   });
 
   // Public signed mobile loyalty card verification
-  app.get('/api/v1/wallet/verify', walletLimiter, (req: Request, res: Response) => {
+  app.get('/api/v1/wallet/verify', walletLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const token = String(req.query.token || '');
     const payload = verifyMobilePassToken(token);
     if (!payload) {
@@ -592,15 +613,40 @@ export function registerWalletRoutes(app: Express): void {
       });
       return;
     }
-    const discountEuro = `${Math.floor(payload.points / 20)},00 €`;
+    let effective = payload;
+    if (currentDbConfig.connected && currentDbConfig.host && currentDbConfig.database && currentDbConfig.user) {
+      try {
+        const fresh = await resolveVerifiedLoyaltyFromDb({
+          clientId: payload.clientId,
+          code: payload.code,
+        });
+        effective = {
+          ...payload,
+          clientId: fresh.clientId,
+          code: fresh.code,
+          holderName: fresh.holderName,
+          shopName: fresh.shopName,
+          points: fresh.points,
+        };
+      } catch (err: any) {
+        if (err instanceof WalletLookupError && err.status === 404) {
+          res.status(404).json({
+            success: false,
+            message: 'Carte de fidélité révoquée ou client introuvable.',
+          });
+          return;
+        }
+      }
+    }
+    const discountEuro = `${Math.floor(effective.points / 20)},00 €`;
     res.json({
       success: true,
       card: {
-        code: payload.code,
-        holderName: payload.holderName,
-        shopName: payload.shopName,
-        points: payload.points,
-        pointsExpiresAt: payload.pointsExpiresAt || null,
+        code: effective.code,
+        holderName: effective.holderName,
+        shopName: effective.shopName,
+        points: effective.points,
+        pointsExpiresAt: effective.pointsExpiresAt || null,
         discountEuro,
       },
     });
@@ -611,12 +657,14 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/link',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireScope('clients:read'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
       let verified: VerifiedLoyaltyData;
       try {
-        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+        verified = await resolveVerifiedLoyaltyFromDb(req.body, actor);
       } catch (err: any) {
         if (err instanceof WalletLookupError) {
           res.status(err.status).json({ success: false, message: err.message });
@@ -631,6 +679,7 @@ export function registerWalletRoutes(app: Express): void {
 
       const token = signMobilePassToken({
         v: 1,
+        clientId: verified.clientId,
         code: verified.code,
         holderName: verified.holderName,
         shopName: verified.shopName,
@@ -770,17 +819,41 @@ export function registerWalletRoutes(app: Express): void {
     return `https://pay.samsung.com/wallet/add?cdata=${encodeURIComponent(jws)}`;
   };
 
-  // Public customer-facing token routes (no staff login required; strictly HMAC-verified)
+  // Public customer-facing token routes (no staff login required; strictly HMAC-verified + live DB active check)
   app.get('/api/v1/wallet/pass/:provider', walletLimiter, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const provider = String(req.params.provider || '').toLowerCase();
     if (provider !== 'apple' && provider !== 'google' && provider !== 'samsung') {
       res.status(404).json({ success: false, message: 'Portefeuille inconnu.' });
       return;
     }
-    const payload = verifyMobilePassToken(String(req.query.token || ''));
-    if (!payload) {
+    const rawPayload = verifyMobilePassToken(String(req.query.token || ''));
+    if (!rawPayload) {
       res.status(400).json({ success: false, message: 'Lien de carte invalide ou expiré.' });
       return;
+    }
+    let payload = rawPayload;
+    if (currentDbConfig.connected && currentDbConfig.host && currentDbConfig.database && currentDbConfig.user) {
+      try {
+        const fresh = await resolveVerifiedLoyaltyFromDb({
+          clientId: rawPayload.clientId,
+          code: rawPayload.code,
+        });
+        payload = {
+          ...rawPayload,
+          clientId: fresh.clientId,
+          code: fresh.code,
+          holderName: fresh.holderName,
+          shopName: fresh.shopName,
+          points: fresh.points,
+        };
+      } catch (err: any) {
+        if (err instanceof WalletLookupError && err.status === 404) {
+          res.status(404).json({ success: false, message: 'Carte de fidélité révoquée ou client introuvable.' });
+          return;
+        }
+      }
     }
 
     try {
@@ -843,12 +916,14 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/google',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireScope('clients:read'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
       let verified: VerifiedLoyaltyData;
       try {
-        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+        verified = await resolveVerifiedLoyaltyFromDb(req.body, actor);
       } catch (err: any) {
         if (err instanceof WalletLookupError) {
           res.status(err.status).json({ success: false, message: err.message });
@@ -893,12 +968,14 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/samsung',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireScope('clients:read'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
       let verified: VerifiedLoyaltyData;
       try {
-        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+        verified = await resolveVerifiedLoyaltyFromDb(req.body, actor);
       } catch (err: any) {
         if (err instanceof WalletLookupError) {
           res.status(err.status).json({ success: false, message: err.message });
@@ -942,12 +1019,14 @@ export function registerWalletRoutes(app: Express): void {
     '/api/v1/wallet/apple',
     walletLimiter,
     requireDbAuthIfUsersExist,
+    requireScope('clients:read'),
     requireRole(['admin', 'technician', 'receptionist']),
     requireCsrfToken,
     async (req: Request, res: Response) => {
+      const actor = (req as any).sessionUser as AuthenticatedActor | undefined;
       let verified: VerifiedLoyaltyData;
       try {
-        verified = await resolveVerifiedLoyaltyFromDb(req.body);
+        verified = await resolveVerifiedLoyaltyFromDb(req.body, actor);
       } catch (err: any) {
         if (err instanceof WalletLookupError) {
           res.status(err.status).json({ success: false, message: err.message });

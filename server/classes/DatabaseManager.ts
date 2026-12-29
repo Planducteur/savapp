@@ -1599,6 +1599,69 @@ export function canActorAccessTicket(actor: AuthenticatedActor | undefined, tick
   return false;
 }
 
+/**
+ * Returns client IDs whose tickets are ALL assigned to other technicians
+ * (i.e. client has at least one ticket, and zero tickets unassigned or assigned to actor.sub).
+ * Admin and receptionist always get an empty set (full shop access).
+ */
+export async function getTechnicianRestrictedClientIds(
+  db: DbAdapter,
+  prefix: string,
+  actor: AuthenticatedActor | undefined
+): Promise<Set<string>> {
+  const restricted = new Set<string>();
+  if (!actor || actor.role !== 'technician') return restricted;
+  const p = validatePrefix(prefix);
+  const tbl = qId(db.engine, `${p}tickets`);
+  const idCol = qId(db.engine, 'id_client');
+  const techCol = qId(db.engine, 'assigned_technician_id');
+  const rows = await db.query(
+    `SELECT ${idCol} AS cid, ${techCol} AS tid FROM ${tbl} WHERE ${idCol} IS NOT NULL AND ${idCol} <> ''`
+  );
+  const stats = new Map<string, { hasAccessible: boolean; hasOther: boolean }>();
+  for (const r of rows) {
+    const cid = String(r.cid || '').trim();
+    if (!cid) continue;
+    const tid = r.tid ? String(r.tid).trim() : '';
+    const entry = stats.get(cid) || { hasAccessible: false, hasOther: false };
+    if (!tid || tid === actor.sub) {
+      entry.hasAccessible = true;
+    } else {
+      entry.hasOther = true;
+    }
+    stats.set(cid, entry);
+  }
+  for (const [cid, st] of stats.entries()) {
+    if (st.hasOther && !st.hasAccessible) {
+      restricted.add(cid);
+    }
+  }
+  return restricted;
+}
+
+export async function canActorAccessClient(
+  db: DbAdapter,
+  prefix: string,
+  actor: AuthenticatedActor | undefined,
+  clientId: string
+): Promise<boolean> {
+  if (!actor || actor.role === 'admin' || actor.role === 'receptionist') return true;
+  if (actor.role !== 'technician') return false;
+  const cid = String(clientId || '').trim();
+  if (!cid) return false;
+  const p = validatePrefix(prefix);
+  const tbl = qId(db.engine, `${p}tickets`);
+  const rows = await db.query(
+    `SELECT ${qId(db.engine, 'assigned_technician_id')} AS tid FROM ${tbl} WHERE ${qId(db.engine, 'id_client')} = ${ph(db.engine, 1)}`,
+    [cid]
+  );
+  if (rows.length === 0) return true;
+  return rows.some((r: any) => {
+    const tid = r.tid ? String(r.tid).trim() : '';
+    return !tid || tid === actor.sub;
+  });
+}
+
 export function redactClientForActor(actor: AuthenticatedActor | undefined, client: any) {
   if (!client || !actor || actor.role === 'admin' || actor.role === 'receptionist') return client;
   const copy = { ...client };
