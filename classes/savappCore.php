@@ -1306,3 +1306,66 @@ function savapp_read_modules_from_disk(string $modulesDir): array {
     $cache[$modulesDir] = $out;
     return $out;
 }
+
+function savapp_install_lock_path(string $rootDir): string {
+    return rtrim($rootDir, '/\\') . '/var/install.lock';
+}
+
+function savapp_legacy_install_lock_path(string $rootDir): string {
+    return rtrim($rootDir, '/\\') . '/install/install.lock';
+}
+
+function savapp_resolve_install_lock_path(string $rootDir): string {
+    $primary = savapp_install_lock_path($rootDir);
+    if (file_exists($primary)) return $primary;
+    return savapp_legacy_install_lock_path($rootDir);
+}
+
+function savapp_has_install_lock(string $rootDir): bool {
+    return file_exists(savapp_install_lock_path($rootDir)) || file_exists(savapp_legacy_install_lock_path($rootDir));
+}
+
+function savapp_read_install_lock_info(string $rootDir): ?array {
+    if (!savapp_has_install_lock($rootDir)) return null;
+    $path = savapp_resolve_install_lock_path($rootDir);
+    $raw = @file_get_contents($path);
+    if ($raw === false) return [];
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function savapp_write_install_lock(string $rootDir, array $meta = []): bool {
+    $lockPath = savapp_install_lock_path($rootDir);
+    $lockDir = dirname($lockPath);
+    if (!is_dir($lockDir) && !@mkdir($lockDir, 0755, true)) {
+        return false;
+    }
+    $payload = array_merge([
+        'locked' => true,
+        'lockedAt' => date('c'),
+        'lockedBy' => 'installer',
+    ], $meta);
+    $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false) return false;
+    $ok = @file_put_contents($lockPath, $json, LOCK_EX) !== false;
+    if ($ok) {
+        @chmod($lockPath, 0600);
+        // Nettoyage automatique de l'ancien emplacement dans /install
+        $legacyPath = savapp_legacy_install_lock_path($rootDir);
+        if (file_exists($legacyPath)) {
+            @unlink($legacyPath);
+        }
+    }
+    return $ok;
+}
+
+function savapp_remove_install_lock(string $rootDir): bool {
+    $ok = true;
+    foreach ([savapp_install_lock_path($rootDir), savapp_legacy_install_lock_path($rootDir)] as $target) {
+        if (file_exists($target) && !@unlink($target)) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+

@@ -67,7 +67,7 @@ export function registerSystemRoutes(app: Express) {
             phpInstaller: fs.existsSync(path.join(INSTALL_DIR, 'index.php')),
             htmlLauncher: fs.existsSync(path.join(INSTALL_DIR, 'Install_savapp.html')),
             schemaSql: fs.existsSync(path.join(INSTALL_DIR, 'sql', 'schema.sql')),
-            locked: fs.existsSync(path.join(INSTALL_DIR, 'install.lock')),
+            locked: isInstallLocked(),
           },
           unpackModules: {
             path: '/var/unpack/modules',
@@ -465,10 +465,10 @@ export function registerSystemRoutes(app: Express) {
           lockedBy: (req as any).sessionUser?.email || 'admin',
         });
         if (!ok) {
-          res.status(500).json({ success: false, message: 'Impossible de créer /install/install.lock.' });
+          res.status(500).json({ success: false, message: 'Impossible de créer /var/install.lock.' });
           return;
         }
-        logger.security('SECURITY', 'INSTALL_LOCK_ENABLED', 'Installeur verrouillé manuellement (/install/install.lock).', {
+        logger.security('SECURITY', 'INSTALL_LOCK_ENABLED', 'Installeur verrouillé manuellement (/var/install.lock).', {
           actorId: (req as any).sessionUser?.sub,
           actorRole: (req as any).sessionUser?.role,
           ip: extractClientIp(req),
@@ -476,7 +476,7 @@ export function registerSystemRoutes(app: Express) {
         });
       } else {
         removeInstallLock();
-        logger.security('WARN', 'INSTALL_LOCK_DISABLED', 'Installeur déverrouillé manuellement (/install/install.lock supprimé).', {
+        logger.security('WARN', 'INSTALL_LOCK_DISABLED', 'Installeur déverrouillé manuellement (/var/install.lock supprimé).', {
           actorId: (req as any).sessionUser?.sub,
           actorRole: (req as any).sessionUser?.role,
           ip: extractClientIp(req),
@@ -488,8 +488,8 @@ export function registerSystemRoutes(app: Express) {
         success: true,
         security: buildSecurityPayload(),
         message: shouldLock
-          ? 'Installeur verrouillé (/install/install.lock créé).'
-          : 'Installeur déverrouillé (/install/install.lock supprimé).',
+          ? 'Installeur verrouillé (/var/install.lock créé).'
+          : 'Installeur déverrouillé (/var/install.lock supprimé).',
       });
     }
   );

@@ -21,11 +21,13 @@ if (file_exists($sharedCore)) {
 
 $unpackDir = $rootDir . '/var/unpack/bootstrap';
 $configFile = $rootDir . '/config/settings.inc.php';
-$installLock = $rootDir . '/install/install.lock';
+$installLock = function_exists('savapp_has_install_lock')
+    ? savapp_has_install_lock($rootDir)
+    : (file_exists($rootDir . '/var/install.lock') || file_exists($rootDir . '/install/install.lock'));
 $coreArchive = $rootDir . '/savapp.zip';
 
 $allowAutoBootstrap = getenv('savapp_ALLOW_AUTO_BOOTSTRAP_ZIP') === 'true' || file_exists($rootDir . '/.allow-bootstrap-extract');
-if ($allowAutoBootstrap && file_exists($coreArchive) && !file_exists($installLock) && !file_exists($rootDir . '/install/index.php')) {
+if ($allowAutoBootstrap && file_exists($coreArchive) && !$installLock && !file_exists($rootDir . '/install/index.php')) {
     try {
         if (!function_exists('savapp_extract_to_unpack')) {
             throw new RuntimeException('Noyau savappCore.php introuvable.');
@@ -49,7 +51,7 @@ if ($allowAutoBootstrap && file_exists($coreArchive) && !file_exists($installLoc
         savapp_log($rootDir, 'security', 'WARN', 'BOOTSTRAP_ZIP_STARTED', 'Extraction bootstrap savapp.zip vérifiée.');
         $extracted = savapp_extract_to_unpack($coreArchive, $unpackDir, 2500, 100 * 1024 * 1024);
         foreach ($extracted as $rel) {
-            if ($rel === 'config/settings.inc.php' || $rel === 'install/install.lock' || str_starts_with($rel, 'var/unpack/')) {
+            if ($rel === 'config/settings.inc.php' || $rel === 'var/install.lock' || $rel === 'install/install.lock' || str_starts_with($rel, 'var/unpack/')) {
                 continue;
             }
             $src = savapp_safe_resolve($unpackDir, $rel);
@@ -69,7 +71,7 @@ if ($allowAutoBootstrap && file_exists($coreArchive) && !file_exists($installLoc
 
 $distHtml = $rootDir . '/dist/index.html';
 $rootHtml = $rootDir . '/index.html';
-if (!file_exists($configFile) && !file_exists($installLock) && !file_exists($distHtml) && file_exists($rootDir . '/install/index.php')) {
+if (!file_exists($configFile) && !$installLock && !file_exists($distHtml) && file_exists($rootDir . '/install/index.php')) {
     header('Location: ./install/index.php', true, 302);
     exit;
 }
@@ -91,6 +93,6 @@ http_response_code(200);
 header('Content-Type: application/json; charset=UTF-8');
 echo json_encode([
     'service' => 'sav.app Enterprise PHP Bootstrap',
-    'installed' => file_exists($configFile) || file_exists($installLock),
+    'installed' => file_exists($configFile) || $installLock,
     'apiEndpoint' => './api/index.php',
 ]);

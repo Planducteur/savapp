@@ -829,7 +829,7 @@ Exporté : ${projectMeta.exportedAt}
    - Les fichiers frontend sont DÉJÀ COMPILÉS en HTML/JS/CSS dans /dist/, /assets/ et /index.html (aucun Node.js ni .tsx requis !).
    - Ouvrez https://votre-domaine.fr/ (index.php redirige automatiquement vers /install/index.php).
    - Renseignez votre base MySQL/MariaDB et votre compte administrateur :
-     /install/index.php crée les tables SQL, génère /config/settings.inc.php et crée /install/install.lock.
+     /install/index.php crée les tables SQL, génère /config/settings.inc.php et crée /var/install.lock (vous pouvez ensuite supprimer /install/).
    - Les appels /api/v1/* sont routés automatiquement vers /api/index.php via .htaccess.
 
 2) SÉCURITÉ & CACHE (/var/, /config/, .htaccess) :

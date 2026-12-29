@@ -438,7 +438,7 @@ export function registerAuthRoutes(app: Express) {
       res.status(403).json({
         success: false,
         code: 'INSTALL_LOCKED',
-        message: "L'installeur est verrouillé (/install/install.lock). Connectez-vous en administrateur pour gérer l'instance.",
+        message: "L'installeur est verrouillé (/var/install.lock). Connectez-vous en administrateur pour gérer l'instance.",
       });
       return;
     }

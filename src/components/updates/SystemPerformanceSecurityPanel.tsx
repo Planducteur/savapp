@@ -647,7 +647,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
 
             <div className="flex items-center justify-between gap-3 px-5 py-3">
               <span className="text-slate-700 dark:text-slate-300">
-                Verrouillage installeur (/install/install.lock)
+                Verrouillage installeur (/var/install.lock)
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <span

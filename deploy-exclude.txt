@@ -23,6 +23,7 @@ config/oidc-sso.json
 config/savapp-sync.json
 config/core-checksums.json
 config/install-unlock.token
+var/install.lock
 install/install.lock
 *.log
 *.map

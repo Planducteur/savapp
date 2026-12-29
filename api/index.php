@@ -79,7 +79,7 @@ function savapp_php_require_mutation_auth(string $rootDir, array $cfg, bool $adm
         $uTbl = savapp_qid($cfg['engine'], $cfg['prefix'] . 'users');
         $cnt = (int)($pdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
         if ($cnt === 0) {
-            if (file_exists($rootDir . '/install/install.lock')) {
+            if (savapp_has_install_lock($rootDir)) {
                 http_response_code(401);
                 echo json_encode(['success' => false, 'code' => 'AUTH_REQUIRED', 'error' => 'Authentification requise.']);
                 exit;
@@ -1901,7 +1901,7 @@ try {
                 exit;
 
             case 'database/connect':
-                if (file_exists($installDir . '/install.lock') && file_exists($configFile)) {
+                if (savapp_has_install_lock($rootDir) && file_exists($configFile)) {
                     $isAdmin = $session && (($session['role'] ?? '') === 'admin');
                     if (!$isAdmin) {
                         http_response_code(401);
@@ -1984,8 +1984,13 @@ try {
                 exit;
 
             case 'database/commit-install-env':
-                if (!file_exists($installDir . '/install.lock')) {
-                    file_put_contents($installDir . '/install.lock', date('c'));
+                if (!savapp_has_install_lock($rootDir)) {
+                    savapp_write_install_lock($rootDir, [
+                        'dbEngine' => $DB_ENGINE,
+                        'dbName' => $DB_NAME,
+                        'dbPrefix' => $DB_PREFIX,
+                        'lockedBy' => (string)($session['email'] ?? 'installer-php'),
+                    ]);
                 }
                 echo json_encode(['success' => true]);
                 exit;
@@ -2004,7 +2009,7 @@ try {
                     $bPdo = savapp_get_pdo($cfg);
                     $uTbl = savapp_qid($DB_ENGINE, $DB_PREFIX . 'users');
                     $existingUsers = (int)($bPdo->query("SELECT COUNT(*) as cnt FROM {$uTbl}")->fetch()['cnt'] ?? 0);
-                    if ($existingUsers > 0 && file_exists($installDir . '/install.lock')) {
+                    if ($existingUsers > 0 && savapp_has_install_lock($rootDir)) {
                         http_response_code(403);
                         echo json_encode(['success' => false, 'message' => 'Un compte administrateur existe déjà.']);
                         exit;
@@ -2049,7 +2054,12 @@ try {
                     $cfgStmt = $bPdo->prepare($cfgSql);
                     $cfgStmt->execute(['SAV_SHOP_NAME', $shopName, $nowIso]);
                     $cfgStmt->execute(['SAV_SHOP_INFO_JSON', savapp_safe_json($shopInfoPayload, '{}'), $nowIso]);
-                    file_put_contents($installDir . '/install.lock', $nowIso);
+                    savapp_write_install_lock($rootDir, [
+                        'dbEngine' => $DB_ENGINE,
+                        'dbName' => $DB_NAME,
+                        'dbPrefix' => $DB_PREFIX,
+                        'lockedBy' => $email,
+                    ]);
                     $adminUser = [
                         'id' => $adminId,
                         'name' => $fullName,
@@ -2662,7 +2672,7 @@ try {
                     'runtime' => 'PHP ' . PHP_VERSION,
                     'compiledFrontend' => file_exists($rootDir . '/dist/index.html') || file_exists($rootDir . '/index.html'),
                     'directories' => [
-                        'install' => ['path' => '/install', 'exists' => is_dir($installDir), 'locked' => file_exists($installDir . '/install.lock')],
+                        'install' => ['path' => '/install', 'exists' => is_dir($installDir), 'locked' => savapp_has_install_lock($rootDir)],
                         'modules' => ['path' => '/modules', 'exists' => is_dir($modulesDir)],
                         'api' => ['path' => '/api/index.php', 'exists' => true],
                     ],
@@ -2816,12 +2826,11 @@ try {
                         $files = @glob($rlDir . '/*.json');
                         $trackedBuckets = is_array($files) ? count($files) : 0;
                     }
-                    $lockFile = $installDir . '/install.lock';
-                    $installLocked = file_exists($lockFile);
+                    $installLocked = savapp_has_install_lock($rootDir);
                     $lockInfo = null;
                     if ($installLocked) {
-                        $rawLock = json_decode((string)@file_get_contents($lockFile), true);
-                        if (is_array($rawLock)) {
+                        $rawLock = savapp_read_install_lock_info($rootDir);
+                        if (is_array($rawLock) && !empty($rawLock)) {
                             $lockInfo = [
                                 'lockedAt' => $rawLock['lockedAt'] ?? null,
                                 'lockedBy' => $rawLock['lockedBy'] ?? null,
@@ -2927,14 +2936,22 @@ try {
                     }
                     savapp_php_require_csrf($rootDir, $actor);
                     $wantLocked = isset($body['locked']) ? (bool)$body['locked'] : true;
-                    $lockFile = $installDir . '/install.lock';
                     if ($wantLocked) {
-                        if (!is_dir($installDir)) @mkdir($installDir, 0775, true);
-                        @file_put_contents($lockFile, json_encode(['lockedAt' => date('c'), 'lockedBy' => (string)($actor['email'] ?? 'admin-php'), 'dbName' => $cfg['database'] ?? null], JSON_PRETTY_PRINT), LOCK_EX);
-                        $msg = 'Installeur verrouillé.';
+                        $ok = savapp_write_install_lock($rootDir, [
+                            'dbEngine' => $cfg['engine'] ?? null,
+                            'dbName' => $cfg['database'] ?? null,
+                            'dbPrefix' => $cfg['prefix'] ?? null,
+                            'lockedBy' => (string)($actor['email'] ?? 'admin-php'),
+                        ]);
+                        if (!$ok) {
+                            http_response_code(500);
+                            echo json_encode(['success' => false, 'message' => 'Impossible de créer /var/install.lock.']);
+                            exit;
+                        }
+                        $msg = 'Installeur verrouillé (/var/install.lock).';
                     } else {
-                        if (file_exists($lockFile)) @unlink($lockFile);
-                        $msg = 'Installeur déverrouillé.';
+                        savapp_remove_install_lock($rootDir);
+                        $msg = 'Installeur déverrouillé (/var/install.lock supprimé).';
                     }
                     savapp_log($rootDir, 'security', 'WARN', 'INSTALL_LOCK_TOGGLE', $msg);
                     echo json_encode(['success' => true, 'security' => $buildSecurityPosture(), 'message' => $msg]);
@@ -3433,9 +3450,9 @@ try {
             case 'database/unlock-install':
                 $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);
                 savapp_php_require_csrf($rootDir, $actor);
-                if (file_exists($installDir . '/install.lock')) @unlink($installDir . '/install.lock');
-                savapp_log($rootDir, 'security', 'WARN', 'INSTALL_UNLOCKED', 'Verrou /install/install.lock supprimé.');
-                echo json_encode(['success' => true, 'message' => 'Verrou /install/install.lock supprimé pour nouvelle installation.']);
+                savapp_remove_install_lock($rootDir);
+                savapp_log($rootDir, 'security', 'WARN', 'INSTALL_UNLOCKED', 'Verrou /var/install.lock supprimé.');
+                echo json_encode(['success' => true, 'message' => 'Verrou /var/install.lock supprimé pour nouvelle installation.']);
                 exit;
 
             case 'database/init-schema':
@@ -3464,7 +3481,7 @@ try {
                     $dropped[] = $tbl;
                 }
                 if (file_exists($configFile)) @unlink($configFile);
-                if (file_exists($installDir . '/install.lock')) @unlink($installDir . '/install.lock');
+                savapp_remove_install_lock($rootDir);
                 savapp_cache_clear($rootDir);
                 savapp_log($rootDir, 'security', 'WARN', 'DB_RESET_ALL', 'Réinitialisation SQL : ' . count($dropped) . ' tables supprimées.');
                 echo json_encode([
@@ -5156,7 +5173,7 @@ try {
             echo json_encode([
                 'success' => true,
                 'directories' => [
-                    'install' => ['path' => '/install', 'exists' => is_dir($installDir), 'locked' => file_exists($installDir . '/install.lock')],
+                    'install' => ['path' => '/install', 'exists' => is_dir($installDir), 'locked' => savapp_has_install_lock($rootDir)],
                     'unpackModules' => ['path' => '/var/unpack/modules', 'exists' => is_dir($unpackModulesDir), 'writable' => is_writable($unpackModulesDir) || is_writable($rootDir)],
                     'unpackProject' => ['path' => '/var/unpack/project', 'exists' => is_dir($unpackProjectDir), 'writable' => is_writable($unpackProjectDir) || is_writable($rootDir)],
                     'cache' => ['path' => '/var/cache', 'exists' => is_dir($rootDir . '/var/cache'), 'writable' => is_writable($rootDir . '/var/cache') || is_writable($rootDir)],
@@ -5204,9 +5221,9 @@ try {
             break;
 
         case 'init_tables':
-            if (file_exists($installDir . '/install.lock') && file_exists($configFile)) {
+            if (savapp_has_install_lock($rootDir) && file_exists($configFile)) {
                 http_response_code(403);
-                echo json_encode(['success' => false, 'error' => 'Installation verrouillée (/install/install.lock).']);
+                echo json_encode(['success' => false, 'error' => 'Installation verrouillée (/var/install.lock).']);
                 exit;
             }
             $actor = savapp_php_require_mutation_auth($rootDir, $cfg, true);

@@ -1430,9 +1430,6 @@ export function writeInstallLock(
   } = {}
 ): boolean {
   try {
-    if (!fs.existsSync(INSTALL_DIR)) {
-      fs.mkdirSync(INSTALL_DIR, { recursive: true });
-    }
     // Le verrou vit dans /var/ (hors /install) : le dossier d'installation reste nettoyable.
     fs.mkdirSync(path.dirname(INSTALL_LOCK_PATH), { recursive: true });
     const payload: InstallLockInfo = {
@@ -1694,7 +1691,7 @@ export function securityHeadersAndPathGuard(isProduction: boolean) {
       res.status(403).json({
         success: false,
         code: 'INSTALL_LOCKED',
-        message: 'Installeur verrouillé (/install/install.lock actif).',
+        message: 'Installeur verrouillé (/var/install.lock actif).',
       });
       return;
     }

@@ -8,7 +8,7 @@
  * 2. Décompression optionnelle d'un package savapp.zip / module.zip via /var/unpack/
  * 3. Connexion MySQL / MariaDB, exécution de /install/sql/schema.sql
  * 4. Création du compte administrateur & génération de /config/settings.inc.php
- * 5. Verrouillage automatique via /install/install.lock
+ * 5. Verrouillage automatique hors /install via /var/install.lock
  * ============================================================================
  */
 
@@ -19,7 +19,6 @@ require_once $rootDir . '/classes/savappCore.php';
 savapp_send_security_headers(false);
 
 $installDir = __DIR__;
-$lockFile = $installDir . '/install.lock';
 $configFile = $rootDir . '/config/settings.inc.php';
 $unpackDir = $rootDir . '/var/unpack/install';
 $modulesDir = $rootDir . '/modules';
@@ -28,13 +27,13 @@ function esc(string $v): string {
     return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-if (file_exists($lockFile) && file_exists($configFile)) {
+if (savapp_has_install_lock($rootDir) && file_exists($configFile)) {
     http_response_code(403);
     echo '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Installation verrouillée</title></head>';
     echo '<body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:40px;">';
     echo '<div style="max-width:600px;margin:0 auto;background:#020617;border:1px solid #334155;border-radius:14px;padding:28px;">';
-    echo '<h2>Sécurité : Dossier /install verrouillé</h2>';
-    echo '<p>sav.app est déjà installé (<code>/install/install.lock</code> présent). Supprimez ou renommez le dossier <code>/install</code> en production.</p>';
+    echo '<h2>Sécurité : Installation verrouillée</h2>';
+    echo '<p>sav.app est déjà installé (<code>/var/install.lock</code> présent). Vous pouvez supprimer définitivement le dossier <code>/install</code> en production.</p>';
     echo '<a href="../index.php" style="color:#60a5fa;">Accéder à l\'application</a>';
     echo '</div></body></html>';
     exit;
@@ -177,9 +176,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . "define('_savapp_INSTALLED_', true);\n";
             file_put_contents($configFile, $settingsContent);
             chmod($configFile, 0600);
-            file_put_contents($lockFile, date('c'));
+            savapp_write_install_lock($rootDir, [
+                'dbEngine' => $dbEngine,
+                'dbHost' => $dbHost,
+                'dbPort' => $dbPort,
+                'dbName' => $dbName,
+                'dbPrefix' => $dbPrefix,
+                'lockedBy' => $adminEmail,
+            ]);
 
-            $success = "Installation PHP terminée ({$dbEngine}) ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et /install verrouillé.";
+            $success = "Installation PHP terminée ({$dbEngine}) ! Tables '{$dbPrefix}*' créées, configuration écrite dans /config/settings.inc.php et verrou enregistré dans /var/install.lock. Vous pouvez désormais supprimer le dossier /install/.";
         } catch (Throwable $e) {
             savapp_log($rootDir, 'app', 'ERROR', 'PHP_INSTALL_ERROR', $e->getMessage());
             $error = savapp_public_error($e, "Erreur lors de l'installation. Vérifiez les paramètres SQL et consultez les journaux.");

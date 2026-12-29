@@ -158,7 +158,7 @@ function blockIfInstallLocked(req: Request, res: Response): boolean {
     res.status(403).json({
       success: false,
       code: 'INSTALL_LOCKED',
-      message: "L'installeur est verrouillé (/install/install.lock). Déverrouillez-le depuis la console Système.",
+      message: "L'installeur est verrouillé (/var/install.lock). Déverrouillez-le depuis la console Système.",
     });
     return true;
   }
@@ -424,7 +424,7 @@ export function registerDatabaseRoutes(app: Express) {
         lockedBy: (req as any).sessionUser?.email || 'installer',
       });
       cacheManager.invalidateNamespace('architecture');
-      res.json({ success: true, message: 'Configuration .env et verrouillage /install/install.lock enregistrés.' });
+      res.json({ success: true, message: 'Configuration .env et verrouillage /var/install.lock enregistrés.' });
     }
   );
 
@@ -479,13 +479,13 @@ export function registerDatabaseRoutes(app: Express) {
       removeInstallLock();
       clearBootstrapInstallToken();
       cacheManager.invalidateNamespace('architecture');
-      logger.security('WARN', 'INSTALL_UNLOCKED', 'Verrou /install/install.lock supprimé.', {
+      logger.security('WARN', 'INSTALL_UNLOCKED', 'Verrou /var/install.lock supprimé.', {
         actorId: actor?.sub,
         actorRole: actor?.role || (instanceConfigured ? 'unlock_token' : 'bootstrap'),
         ip,
         status: 'ok',
       });
-      res.json({ success: true, message: 'Verrou /install/install.lock supprimé pour nouvelle installation.' });
+      res.json({ success: true, message: 'Verrou /var/install.lock supprimé pour nouvelle installation.' });
     }
   );
 
