@@ -4830,8 +4830,8 @@ try {
                 if (preg_match('#^public/track/([^/]+)$#', $route, $m) && $reqMethod === 'GET') {
                     header('Cache-Control: no-store');
                     header('Pragma: no-cache');
-                    savapp_rate_limit_check($rootDir, 'php_track', 40, 60);
-                    $code = urldecode($m[1]);
+                    savapp_rate_limit_check($rootDir, 'php_track', 15, 300);
+                    $code = trim(urldecode($m[1]));
                     if (strlen($code) < 4 || strlen($code) > 96) {
                         http_response_code(400);
                         echo json_encode(['success' => false, 'message' => 'Référence de dossier invalide.']);
@@ -4852,9 +4852,11 @@ try {
                         echo json_encode(['success' => false, 'message' => 'Dossier introuvable.']);
                         exit;
                     }
+                    $devisD = json_decode((string)($t['devis_json'] ?? 'null'), true);
                     $providedTok = trim((string)($_SERVER['HTTP_X_TRACKING_TOKEN'] ?? ''));
-                    $storedHash = (string)($t['tracking_token_hash'] ?? '');
-                    if ($storedHash !== '' && ($providedTok === '' || !hash_equals($storedHash, hash('sha256', $providedTok)))) {
+                    $storedHash = trim((string)($t['tracking_token_hash'] ?? (is_array($devisD) ? ($devisD['trackingTokenHash'] ?? '') : '')));
+                    if ($storedHash === '' || strlen($providedTok) < 22 || !hash_equals($storedHash, hash('sha256', $providedTok))) {
+                        savapp_log($rootDir, 'security', 'WARN', 'PUBLIC_TRACK_TOKEN_DENIED', 'Accès au suivi public refusé (jeton de suivi manquant ou invalide).');
                         http_response_code(403);
                         echo json_encode(['success' => false, 'code' => 'TRACKING_TOKEN_REQUIRED', 'message' => 'Jeton de suivi valide requis.']);
                         exit;
@@ -4863,7 +4865,14 @@ try {
                     $deviceD = json_decode((string)($t['device_json'] ?? '{}'), true) ?: [];
                     $notesD = json_decode((string)($t['diagnostic_notes_json'] ?? '[]'), true) ?: [];
                     $histD = json_decode((string)($t['history_json'] ?? '[]'), true) ?: [];
-                    $devisD = json_decode((string)($t['devis_json'] ?? 'null'), true);
+                    $safeDevis = is_array($devisD) ? [
+                        'devisNumber' => (string)($devisD['devisNumber'] ?? ('DEV-' . str_replace('SAV-', '', (string)$t['code']))),
+                        'issuedAt' => (string)($devisD['issuedAt'] ?? ($t['created_at'] ?? date('c'))),
+                        'validUntil' => (string)($devisD['validUntil'] ?? ''),
+                        'status' => (string)($devisD['status'] ?? 'pending_signature'),
+                        'signedAt' => $devisD['signedAt'] ?? null,
+                        'clientSignatureSvg' => $devisD['clientSignatureSvg'] ?? ($devisD['signatureSvg'] ?? null),
+                    ] : null;
                     $mask = static fn(string $s): string => ($s = trim($s)) === '' ? '' : (savapp_php_strlen($s) <= 1 ? $s : savapp_php_upper(savapp_php_substr($s, 0, 1)) . str_repeat('*', min(4, savapp_php_strlen($s) - 1)));
                     $cDisplay = !empty($clientD['company']) ? $mask((string)$clientD['company']) : trim($mask((string)($clientD['firstName'] ?? '')) . ' ' . $mask((string)($clientD['lastName'] ?? '')));
                     $shopD = null;
@@ -4884,8 +4893,8 @@ try {
                             'reportedProblem' => savapp_php_substr((string)($t['reported_problem'] ?? ''), 0, 400),
                             'totalHT' => (float)$t['total_ht'], 'totalTVA' => (float)$t['total_tva'], 'totalTTC' => (float)$t['total_ttc'],
                             'depositPaid' => (float)($t['deposit_paid'] ?? 0), 'balanceDue' => (float)$t['balance_due'],
-                            'devisStatus' => is_array($devisD) ? ($devisD['status'] ?? null) : null,
-                            'devis' => $devisD,
+                            'devisStatus' => $safeDevis !== null ? $safeDevis['status'] : null,
+                            'devis' => $safeDevis,
                             'publicNotes' => array_values(array_map(static fn($n) => ['timestamp' => $n['timestamp'] ?? '', 'author' => 'Atelier', 'note' => savapp_php_substr((string)($n['note'] ?? ''), 0, 600)], array_filter($notesD, static fn($n) => empty($n['internalOnly'])))),
                             'history' => array_values(array_map(static fn($h) => ['timestamp' => $h['timestamp'] ?? '', 'action' => $h['action'] ?? ''], $histD)),
                         ],
@@ -4900,11 +4909,46 @@ try {
                 if (preg_match('#^public/track/([^/]+)/sign-devis$#', $route, $m) && $reqMethod === 'POST') {
                     header('Cache-Control: no-store');
                     header('Pragma: no-cache');
-                    $code = urldecode($m[1]);
-                    $sig = trim((string)($body['signatureSvg'] ?? $body['signature'] ?? ''));
-                    if ($sig === '') {
+                    savapp_rate_limit_check($rootDir, 'public_sign_devis', 5, 600);
+                    $code = trim(urldecode($m[1]));
+                    if (strlen($code) < 4 || strlen($code) > 96) {
                         http_response_code(400);
-                        echo json_encode(['success' => false, 'message' => 'Signature requise.']);
+                        echo json_encode(['success' => false, 'message' => 'Référence de dossier invalide.']);
+                        exit;
+                    }
+                    $sig = trim((string)($body['signatureSvg'] ?? $body['signature'] ?? ''));
+                    if (
+                        $sig === ''
+                        || strlen($sig) < 30
+                        || strlen($sig) > 300000
+                        || (!str_starts_with($sig, 'data:image/png;base64,') && !str_starts_with($sig, 'data:image/svg+xml'))
+                    ) {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Signature invalide ou manquante.']);
+                        exit;
+                    }
+                    if (str_starts_with($sig, 'data:image/svg+xml')) {
+                        $svgContent = '';
+                        $commaPos = strpos($sig, ',');
+                        if ($commaPos !== false) {
+                            $meta = substr($sig, 0, $commaPos);
+                            $rawData = substr($sig, $commaPos + 1);
+                            $svgContent = str_contains($meta, ';base64') ? (string)base64_decode($rawData, true) : urldecode($rawData);
+                        }
+                        if (
+                            $svgContent === ''
+                            || !preg_match('/<svg[\s>]/i', $svgContent)
+                            || preg_match('/<(script|foreignObject|iframe|object|embed|image|use|feImage|animate|set)\b|<!ENTITY|\bon[a-z]+\s*=|javascript\s*:|xlink\s*:\s*href/i', $svgContent)
+                        ) {
+                            savapp_log($rootDir, 'security', 'WARN', 'SVG_XSS_BLOCKED', 'Signature SVG suspecte bloquée.');
+                            http_response_code(400);
+                            echo json_encode(['success' => false, 'message' => 'Contenu de signature non autorisé.']);
+                            exit;
+                        }
+                    }
+                    if ($DB_HOST === '' || $DB_NAME === '' || $DB_USER === '') {
+                        http_response_code(503);
+                        echo json_encode(['success' => false, 'code' => 'NO_DB', 'message' => 'Base de données non connectée sur le serveur.']);
                         exit;
                     }
                     $pdoT = savapp_get_pdo($cfg);
@@ -4913,23 +4957,41 @@ try {
                     $st->execute([$code]);
                     $t = $st->fetch();
                     if (!$t) { http_response_code(404); echo json_encode(['success' => false, 'message' => 'Dossier introuvable.']); exit; }
+                    if (($t['status'] ?? '') === 'closed') {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Ce dossier est clôturé et ne peut plus être signé.']);
+                        exit;
+                    }
+                    $devisD = json_decode((string)($t['devis_json'] ?? '{}'), true) ?: [];
                     $providedTok = trim((string)($_SERVER['HTTP_X_TRACKING_TOKEN'] ?? ($body['trackingToken'] ?? '')));
-                    $storedHash = (string)($t['tracking_token_hash'] ?? '');
-                    if ($storedHash !== '' && ($providedTok === '' || !hash_equals($storedHash, hash('sha256', $providedTok)))) {
+                    $storedHash = trim((string)($t['tracking_token_hash'] ?? ($devisD['trackingTokenHash'] ?? '')));
+                    if ($storedHash === '' || strlen($providedTok) < 22 || !hash_equals($storedHash, hash('sha256', $providedTok))) {
+                        savapp_log($rootDir, 'security', 'WARN', 'PUBLIC_SIGN_TOKEN_DENIED', 'Signature devis publique refusée (jeton de suivi manquant ou invalide).');
                         http_response_code(403);
                         echo json_encode(['success' => false, 'code' => 'TRACKING_TOKEN_REQUIRED', 'message' => 'Jeton de suivi valide requis.']);
                         exit;
                     }
-                    $devisD = json_decode((string)($t['devis_json'] ?? '{}'), true) ?: [];
+                    if (($devisD['status'] ?? '') === 'approved') {
+                        http_response_code(400);
+                        echo json_encode(['success' => false, 'message' => 'Ce devis est déjà signé et approuvé.']);
+                        exit;
+                    }
                     $nowIso = date('c');
-                    $devisD['status'] = 'signed';
+                    $devisNumber = (string)($devisD['devisNumber'] ?? ('DEV-' . str_replace('SAV-', '', (string)$t['code'])));
+                    $devisD['devisNumber'] = $devisNumber;
+                    $devisD['status'] = 'approved';
                     $devisD['signedAt'] = $nowIso;
-                    $devisD['signatureSvg'] = $sig;
+                    $devisD['clientSignatureSvg'] = $sig;
                     $histD = json_decode((string)($t['history_json'] ?? '[]'), true) ?: [];
-                    $histD[] = ['timestamp' => $nowIso, 'action' => 'Devis signé en ligne par le client', 'author' => 'Client'];
-                    $upd = $pdoT->prepare("UPDATE {$qt($DB_PREFIX . 'tickets')} SET {$qt('devis_json')} = ?, {$qt('history_json')} = ?, {$qt('updated_at')} = ? WHERE {$qt('id_ticket')} = ?");
-                    $upd->execute([savapp_safe_json($devisD, '{}'), savapp_safe_json($histD, '[]'), $nowIso, (string)$t['id_ticket']]);
-                    echo json_encode(['success' => true, 'devis' => $devisD, 'message' => 'Devis signé et enregistré.']);
+                    $histD[] = ['timestamp' => $nowIso, 'action' => 'Devis approuvé et signé', 'author' => 'Client (QR Code Mobile)'];
+                    $nextStatus = (($t['status'] ?? '') === 'received') ? 'diagnosing' : (string)($t['status'] ?? 'diagnosing');
+                    $upd = $pdoT->prepare("UPDATE {$qt($DB_PREFIX . 'tickets')} SET {$qt('status')} = ?, {$qt('devis_json')} = ?, {$qt('history_json')} = ?, {$qt('updated_at')} = ? WHERE {$qt('id_ticket')} = ?");
+                    $upd->execute([$nextStatus, savapp_safe_json($devisD, '{}'), savapp_safe_json($histD, '[]'), $nowIso, (string)$t['id_ticket']]);
+                    echo json_encode(['success' => true, 'devis' => [
+                        'devisNumber' => $devisNumber,
+                        'status' => 'approved',
+                        'signedAt' => $nowIso,
+                    ], 'message' => 'Devis signé et enregistré.']);
                     exit;
                 }
                 if (preg_match('#^tickets/([^/]+)/tracking-token$#', $route, $m)) {
