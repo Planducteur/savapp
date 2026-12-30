@@ -33,7 +33,6 @@ import {
   FileCheck,
   Building2,
   Clock,
-  Sparkles,
 } from 'lucide-react';
 
 interface FinancialDashboardViewProps {
@@ -386,7 +385,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-xs">Atelier & SAV</h3>
-                <span className="text-[10px] text-slate-400 font-mono">Compte 706000</span>
+                <span className="text-[11px] text-slate-400 font-mono">Compte 706000</span>
               </div>
             </div>
 
@@ -417,7 +416,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 {savTotalRevenueTTC.toFixed(2)} €
               </span>
             </div>
-            <div className="text-[10px] text-slate-400 text-right">
+            <div className="text-[11px] text-slate-400 text-right">
               {savTicketCount} dossiers • Panier : {savAverageBasket.toFixed(2)} €
             </div>
           </motion.div>
@@ -435,7 +434,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-xs">Caisse Boutique</h3>
-                <span className="text-[10px] text-slate-400 font-mono">Compte 707000</span>
+                <span className="text-[11px] text-slate-400 font-mono">Compte 707000</span>
               </div>
             </div>
 
@@ -460,7 +459,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 {boutiqueSalesTTC.toFixed(2)} €
               </span>
             </div>
-            <div className="text-[10px] text-slate-400 text-right">
+            <div className="text-[11px] text-slate-400 text-right">
               {boutiqueSalesCount} encaissements • Panier : {boutiqueAverageBasket.toFixed(2)} €
             </div>
           </motion.div>
@@ -478,7 +477,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-xs">Factures (Part. &amp; Pro)</h3>
-                <span className="text-[10px] text-slate-400 font-mono">Compte 706100</span>
+                <span className="text-[11px] text-slate-400 font-mono">Compte 706100</span>
               </div>
             </div>
 
@@ -511,7 +510,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 {invoicesTotalTTC.toFixed(2)} €
               </span>
             </div>
-            <div className="text-[10px] text-slate-400 text-right">
+            <div className="text-[11px] text-slate-400 text-right">
               {invoicesCollectableTTC > 0
                 ? `Taux recouvrement : ${Math.round((invoicesPaidTTC / invoicesCollectableTTC) * 100)}%`
                 : invoicesCancelledTTC > 0
@@ -533,7 +532,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-xs">Interventions Site</h3>
-                <span className="text-[10px] text-slate-400 font-mono">Compte 708000</span>
+                <span className="text-[11px] text-slate-400 font-mono">Compte 708000</span>
               </div>
             </div>
 
@@ -558,7 +557,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 {interventionsRevenueTTC.toFixed(2)} €
               </span>
             </div>
-            <div className="text-[10px] text-slate-400 text-right">
+            <div className="text-[11px] text-slate-400 text-right">
               Forfaits dépl. inclus
             </div>
           </motion.div>
@@ -576,7 +575,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-xs">Revente Occasion</h3>
-                <span className="text-[10px] text-slate-400 font-mono">Livre de Police</span>
+                <span className="text-[11px] text-slate-400 font-mono">Livre de Police</span>
               </div>
             </div>
 
@@ -601,7 +600,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
                 {policeSoldTotal.toFixed(2)} €
               </span>
             </div>
-            <div className="text-[10px] text-slate-400 text-right">
+            <div className="text-[11px] text-slate-400 text-right">
               {policeSoldEntries.length} appareil(s) revendu(s)
             </div>
           </motion.div>
@@ -688,45 +687,45 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <div className="flex justify-between items-center text-xs text-slate-600">
                 <span className="font-semibold">Cartes Bancaires (CB)</span>
-                <span className="font-mono text-[10px] text-slate-400">Compte 512000</span>
+                <span className="font-mono text-[11px] text-slate-400">Compte 512000</span>
               </div>
               <div className="text-lg font-black text-slate-900 font-mono mt-1">
                 {paymentCardTotal.toFixed(2)} €
               </div>
-              <span className="text-[10px] text-slate-400">Télécollecte bancaire TPE</span>
+              <span className="text-[11px] text-slate-400">Télécollecte bancaire TPE</span>
             </div>
 
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <div className="flex justify-between items-center text-xs text-slate-600">
                 <span className="font-semibold">Virements Bancaires</span>
-                <span className="font-mono text-[10px] text-slate-400">Compte 512000</span>
+                <span className="font-mono text-[11px] text-slate-400">Compte 512000</span>
               </div>
               <div className="text-lg font-black text-slate-900 font-mono mt-1">
                 {paymentTransferTotal.toFixed(2)} €
               </div>
-              <span className="text-[10px] text-slate-400">Règlements SEPA B2B</span>
+              <span className="text-[11px] text-slate-400">Règlements SEPA B2B</span>
             </div>
 
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <div className="flex justify-between items-center text-xs text-slate-600">
                 <span className="font-semibold">Espèces (Caisse Boutique)</span>
-                <span className="font-mono text-[10px] text-slate-400">Compte 530000</span>
+                <span className="font-mono text-[11px] text-slate-400">Compte 530000</span>
               </div>
               <div className="text-lg font-black text-slate-900 font-mono mt-1">
                 {paymentCashTotal.toFixed(2)} €
               </div>
-              <span className="text-[10px] text-slate-400">Contrôle tiroir-caisse NF525</span>
+              <span className="text-[11px] text-slate-400">Contrôle tiroir-caisse NF525</span>
             </div>
 
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <div className="flex justify-between items-center text-xs text-slate-600">
                 <span className="font-semibold">Chèques & Avoirs</span>
-                <span className="font-mono text-[10px] text-slate-400">Compte 511 / 419</span>
+                <span className="font-mono text-[11px] text-slate-400">Compte 511 / 419</span>
               </div>
               <div className="text-lg font-black text-slate-900 font-mono mt-1">
                 {paymentChequeTotal.toFixed(2)} €
               </div>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[11px] text-slate-400">
                 Chèques : {paymentChequeOnlyTotal.toFixed(2)} € · Avoirs : {paymentAvoirsTotal.toFixed(2)} €
                 {activeCreditNotesTotal > 0 ? ` (${activeCreditNotesTotal.toFixed(2)} € actif)` : ''}
               </span>
@@ -744,7 +743,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               <Package className="w-4 h-4 text-slate-900" />
               <span>Valeur du Stock Immobilisé</span>
             </span>
-            <span className="text-[10px] font-mono text-slate-400">Actif Bilan</span>
+            <span className="text-[11px] font-mono text-slate-400">Actif Bilan</span>
           </div>
 
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">
@@ -775,7 +774,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               <FileCheck className="w-4 h-4 text-slate-900" />
               <span>Taux de Transformation Devis</span>
             </span>
-            <span className="text-[10px] font-mono text-slate-400">Performance</span>
+            <span className="text-[11px] font-mono text-slate-400">Performance</span>
           </div>
 
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">
@@ -803,7 +802,7 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
               <ShieldCheck className="w-4 h-4 text-slate-900" />
               <span>Garanties & Qualité Atelier</span>
             </span>
-            <span className="text-[10px] font-mono text-slate-400">SAV</span>
+            <span className="text-[11px] font-mono text-slate-400">SAV</span>
           </div>
 
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">

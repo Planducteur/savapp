@@ -57,7 +57,6 @@ import {
   Ticket,
   FileText,
   Wallet,
-  Sparkles,
   Percent,
   User,
   Building2,
@@ -1066,8 +1065,8 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             </span>
           )}
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-50/70 text-sky-900 border border-sky-200/70 font-mono text-xs font-bold tabular-nums">
-            <Banknote className="w-3.5 h-3.5 text-sky-600" />
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 font-mono text-xs font-bold tabular-nums">
+            <Banknote className="w-3.5 h-3.5 text-slate-600" />
             <span>Caisse : {zReport.cashClosingExpected.toFixed(2)} €</span>
           </div>
 
@@ -1088,9 +1087,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               setMovementReason('');
               setShowMovementModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-200/60 bg-teal-50/50 hover:bg-teal-100/60 text-teal-800 text-xs font-medium transition-colors disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors disabled:opacity-45 cursor-pointer"
           >
-            <ArrowUpDown className="w-3.5 h-3.5 text-teal-600" />
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
             <span>Mouvement</span>
           </button>
 
@@ -1098,21 +1097,21 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             type="button"
             disabled={cart.length === 0 || zReport.status === 'closed'}
             onClick={() => setShowHoldModal(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200/60 bg-amber-50/50 hover:bg-amber-100/60 text-amber-800 text-xs font-medium transition-colors disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors disabled:opacity-45 cursor-pointer"
           >
-            <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+            <PauseCircle className="w-3.5 h-3.5 text-slate-500" />
             <span>Mettre en attente</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHeldListModal(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200/60 bg-orange-50/50 hover:bg-orange-100/60 text-orange-800 text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
           >
-            <Layers className="w-3.5 h-3.5 text-orange-600" />
+            <Layers className="w-3.5 h-3.5 text-slate-500" />
             <span>En attente</span>
             {heldCarts.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-orange-500 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-bold leading-none tabular-nums">
                 {heldCarts.length}
               </span>
             )}
@@ -1128,9 +1127,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 setShowReprintModal(true);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-violet-200/60 bg-violet-50/50 hover:bg-violet-100/60 text-violet-800 text-xs font-medium transition-colors disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors disabled:opacity-45 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-violet-600" />
+            <Printer className="w-3.5 h-3.5 text-slate-500" />
             <span>Réimprimer</span>
           </button>
 
@@ -1142,9 +1141,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               setRefundAmountInput(sessionSales[0] ? String(sessionSales[0].totalTTC) : '');
               setShowRefundModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200/60 bg-rose-50/50 hover:bg-rose-100/60 text-rose-700 text-xs font-medium transition-colors disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-medium transition-colors disabled:opacity-45 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
             <span>Rembourser</span>
           </button>
 
@@ -1155,32 +1154,32 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               setBankDepositAmount('');
               setShowBankDepositModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200/60 bg-blue-50/50 hover:bg-blue-100/60 text-blue-800 text-xs font-medium transition-colors disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors disabled:opacity-45 cursor-pointer"
           >
-            <Landmark className="w-3.5 h-3.5 text-blue-600" />
+            <Landmark className="w-3.5 h-3.5 text-slate-500" />
             <span>Dépôt banque</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowXReportModal(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200/60 bg-indigo-50/50 hover:bg-indigo-100/60 text-indigo-800 text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
             <span>X-Report</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowAuditIntegrityModal(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200/70 bg-emerald-50/50 hover:bg-emerald-100/60 text-emerald-800 text-xs font-medium transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
             title="Vérifier l'intégrité SHA-256 du chaînage NF525 (Art. 286 CGI)"
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
             <span>Intégrité</span>
           </button>
 
-          {zReport.status === 'open' ? (
+          {zReport.status === 'open' && (
             <button
               type="button"
               onClick={() => {
@@ -1188,19 +1187,10 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 setBankDepositAtCloseInput(0);
                 setShowZReportModal(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-200/70 bg-purple-50/60 hover:bg-purple-100/70 text-purple-800 text-xs font-semibold transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
             >
-              <Lock className="w-3.5 h-3.5 text-purple-600" />
+              <Lock className="w-3.5 h-3.5 text-white" />
               <span>Clôturer</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleOpenSession}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors shadow-2xs"
-            >
-              <Unlock className="w-3.5 h-3.5 text-white" />
-              <span>Ouvrir la caisse</span>
             </button>
           )}
         </div>
@@ -1208,10 +1198,10 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
 
       {/* Closed Register Opening Prompt (Automatic Previous Closing Float Carryover) */}
       {zReport.status === 'closed' && (
-        <div className="pos-closed-banner bg-gradient-to-r from-rose-50/40 via-white to-emerald-50/40 rounded-xl border border-rose-200/70 shadow-2xs p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="pos-closed-banner bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50/80 text-rose-800 border border-rose-200/70 text-xs font-semibold">
-              <Lock className="w-3.5 h-3.5 text-rose-500" />
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 text-xs font-semibold">
+              <Lock className="w-3.5 h-3.5 text-rose-600" />
               <span>
                 {zReport.closedAt
                   ? `Session clôturée le ${new Date(zReport.closedAt).toLocaleString('fr-FR')}`
@@ -1227,7 +1217,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               {zReport.closedAt ? (
                 <>
                   Le montant laissé en caisse lors de la clôture précédente (
-                  <span className="font-bold font-mono text-sky-800">
+                  <span className="font-bold font-mono text-slate-900">
                     {previousClosingFloat.toFixed(2)} €
                   </span>
                   ) est automatiquement repris comme fond initial pour la nouvelle session.
@@ -1238,9 +1228,9 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
             </p>
           </div>
 
-          <div className="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-3 bg-emerald-50/40 p-4 rounded-xl border border-emerald-200/60">
+          <div className="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
             <div>
-              <label className="block text-[11px] font-semibold text-emerald-900/80 mb-1">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Fond de caisse d'ouverture (€)
               </label>
               <input
@@ -1249,13 +1239,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                 min="0"
                 value={openingFloatInput}
                 onChange={(e) => setOpeningFloatInput(Number(e.target.value))}
-                className="w-full sm:w-44 px-3 py-2 rounded-lg border border-emerald-200/80 bg-white font-mono font-bold text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-200/60 focus:border-emerald-300"
+                className="w-full sm:w-44 px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono font-bold text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
               />
             </div>
             <button
               type="button"
               onClick={handleOpenSession}
-              className="px-5 py-2.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-2xs transition-colors whitespace-nowrap"
+              className="px-5 py-2.5 rounded-lg border border-slate-900 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
             >
               <Unlock className="w-4 h-4 text-white" />
               <span>Ouvrir la caisse ({Number(openingFloatInput || 0).toFixed(2)} €)</span>
@@ -1675,7 +1665,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     >
                       <div>
                         <div className="flex items-start justify-between gap-1 mb-1">
-                          <span className="text-[10px] text-slate-400 font-mono truncate inline-flex items-center gap-1 min-w-0">
+                          <span className="text-[11px] text-slate-400 font-mono truncate inline-flex items-center gap-1 min-w-0">
                             {reorderMode && (
                               <GripVertical className="w-3 h-3 text-violet-500 shrink-0" />
                             )}
@@ -1683,12 +1673,12 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             {isUnavailable ? (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
+                              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
                                 Indispo
                               </span>
                             ) : (
                               <span
-                                className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold ${
+                                className={`text-[11px] font-mono px-1.5 py-0.2 rounded font-semibold ${
                                   isLow
                                     ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
                                     : 'bg-slate-100 text-slate-600'
@@ -1727,7 +1717,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                         <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 truncate">
                           <span className="truncate">{item.category}</span>
                           {item.warrantyMonths === 0 && (
-                            <span className="text-[9px] text-amber-700 shrink-0">· Sans gar.</span>
+                            <span className="text-[11px] text-amber-700 shrink-0">· Sans gar.</span>
                           )}
                         </div>
                       </div>
@@ -1818,7 +1808,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-900 bg-slate-50 px-1.5 py-0.5 rounded truncate">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-900 bg-slate-50 px-1.5 py-0.5 rounded truncate">
                             {reorderMode && (
                               <GripVertical className="w-3 h-3 text-violet-500 shrink-0" />
                             )}
@@ -1826,11 +1816,11 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             {isUnavailable ? (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
+                              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 text-rose-700 border border-rose-200/70">
                                 Indispo
                               </span>
                             ) : srv.brand ? (
-                              <span className="text-[10px] text-slate-400 truncate max-w-[60px]">
+                              <span className="text-[11px] text-slate-400 truncate max-w-[60px]">
                                 {srv.brand}
                               </span>
                             ) : null}
@@ -1893,7 +1883,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
               <ShoppingCart className="w-4 h-4 text-slate-800" />
               <h2 className="text-sm font-bold text-slate-900">Panier</h2>
               {totalQty > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold font-mono">
+                <span className="px-1.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-bold font-mono">
                   {totalQty}
                 </span>
               )}
@@ -1926,7 +1916,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     <div className="flex items-center gap-1.5">
                       <span className="font-semibold text-slate-900 truncate">{line.name}</span>
                       {line.kind !== 'stock' && (
-                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 shrink-0">
+                        <span className="text-[11px] font-bold uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 shrink-0">
                           {line.kind === 'service'
                             ? 'Service'
                             : line.kind === 'giftcard'
@@ -2454,7 +2444,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           : pm.family === 'cheque'
                           ? FileText
                           : pm.family === 'finance'
-                          ? Sparkles
+                          ? Landmark
                           : Wallet;
                       return (
                         <button
@@ -2471,7 +2461,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           <span className="line-clamp-1">{pm.label}</span>
                           {pm.badge && (
                             <span
-                              className={`text-[9px] mt-0.5 px-1.5 rounded ${
+                              className={`text-[11px] mt-0.5 px-1.5 rounded ${
                                 isSelected
                                   ? 'bg-white/20 text-white'
                                   : 'bg-slate-100 text-slate-500'
@@ -2603,22 +2593,22 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   {(receiptSale.printCount || 0) >= 1 ? (
                     <div className="my-1.5 border-2 border-slate-900 px-2 py-1 text-center text-slate-900">
                       <div className="text-xs font-black tracking-[0.2em]">DUPLICATA</div>
-                      <div className="text-[9px] font-semibold">
+                      <div className="text-[11px] font-semibold">
                         Copie n° {receiptSale.printCount} · Impression n° {(receiptSale.printCount || 0) + 1}
                       </div>
                       {receiptSale.lastPrintedAt && (
-                        <div className="text-[9px] text-slate-700">
+                        <div className="text-[11px] text-slate-700">
                           Préc. : {new Date(receiptSale.lastPrintedAt).toLocaleString('fr-FR')}
                         </div>
                       )}
                     </div>
                   ) : (
-                    <div className="text-[9px] font-semibold tracking-[0.18em] text-slate-400">
+                    <div className="text-[11px] font-semibold tracking-[0.18em] text-slate-400">
                       ORIGINAL
                     </div>
                   )}
                   <div className="text-[11px] text-slate-500">Ticket N° : {receiptSale.saleNumber}</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[11px] text-slate-400">
                     {new Date(receiptSale.timestamp).toLocaleString('fr-FR')} · {receiptSale.cashierName}
                   </div>
                   {receiptSale.clientName && (
@@ -2636,7 +2626,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                         <span className="shrink-0 tabular-nums">{line.totalTTC.toFixed(2)} €</span>
                       </div>
                       {line.generatedVoucherCode && (
-                        <div className="text-[10px] text-pink-700 font-bold">
+                        <div className="text-[11px] text-pink-700 font-bold">
                           Code Carte Cadeau : {line.generatedVoucherCode}
                         </div>
                       )}
@@ -3131,11 +3121,11 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-slate-900">{s.saleNumber}</span>
                         {copies >= 1 ? (
-                          <span className="px-1.5 py-0.5 rounded border border-amber-200/80 bg-amber-50/80 text-amber-800 text-[10px] font-semibold">
+                          <span className="px-1.5 py-0.5 rounded border border-amber-200/80 bg-amber-50/80 text-amber-800 text-[11px] font-semibold">
                             Duplicata · {copies} impr.
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 rounded border border-slate-200/80 bg-slate-50 text-slate-500 text-[10px] font-medium">
+                          <span className="px-1.5 py-0.5 rounded border border-slate-200/80 bg-slate-50 text-slate-500 text-[11px] font-medium">
                             Original
                           </span>
                         )}
@@ -3316,50 +3306,50 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <span className="font-sans font-semibold text-indigo-950 text-[11px]">
                     Cumuls NF525 (provisoires)
                   </span>
-                  <span className="text-[10px] font-mono text-indigo-700">Art. 286 CGI</span>
+                  <span className="text-[11px] font-mono text-indigo-700">Art. 286 CGI</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-[11px]">
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Jour ({zCumulatives.day.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.day.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.day.totalHT.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Mois ({zCumulatives.month.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.month.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.month.totalHT.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Année ({zCumulatives.year.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.year.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.year.totalHT.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-indigo-50/90 border border-indigo-200/80">
-                    <div className="font-sans text-[10px] font-semibold text-indigo-800">
+                    <div className="font-sans text-[11px] font-semibold text-indigo-800">
                       Grand Total perpétuel ({zCumulatives.perpetual.salesCount} v.)
                     </div>
                     <div className="font-bold text-indigo-950">
                       {zCumulatives.perpetual.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-indigo-700">
+                    <div className="text-[11px] text-indigo-700">
                       HT {zCumulatives.perpetual.totalHT.toFixed(2)} €
                     </div>
                   </div>
@@ -3522,50 +3512,50 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <span className="font-sans font-semibold text-indigo-950 text-[11px]">
                     Cumuls NF525 scellés à la clôture
                   </span>
-                  <span className="text-[10px] font-mono text-indigo-700">Grand Total perpétuel</span>
+                  <span className="text-[11px] font-mono text-indigo-700">Grand Total perpétuel</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-[11px]">
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Jour ({zCumulatives.day.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.day.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.day.totalHT.toFixed(2)} € · TVA {zCumulatives.day.totalTVA.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Mois ({zCumulatives.month.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.month.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.month.totalHT.toFixed(2)} € · TVA {zCumulatives.month.totalTVA.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-white/90 border border-slate-200/70">
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[11px] text-slate-500">
                       Année ({zCumulatives.year.salesCount} v.)
                     </div>
                     <div className="font-bold text-slate-900">
                       {zCumulatives.year.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[11px] text-slate-500">
                       HT {zCumulatives.year.totalHT.toFixed(2)} € · TVA {zCumulatives.year.totalTVA.toFixed(2)} €
                     </div>
                   </div>
                   <div className="p-2 rounded bg-indigo-50/90 border border-indigo-200/80">
-                    <div className="font-sans text-[10px] font-semibold text-indigo-800">
+                    <div className="font-sans text-[11px] font-semibold text-indigo-800">
                       Perpétuel ({zCumulatives.perpetual.salesCount} v.)
                     </div>
                     <div className="font-bold text-indigo-950">
                       {zCumulatives.perpetual.totalTTC.toFixed(2)} € TTC
                     </div>
-                    <div className="text-[10px] text-indigo-700">
+                    <div className="text-[11px] text-indigo-700">
                       HT {zCumulatives.perpetual.totalHT.toFixed(2)} € · TVA {zCumulatives.perpetual.totalTVA.toFixed(2)} €
                     </div>
                   </div>

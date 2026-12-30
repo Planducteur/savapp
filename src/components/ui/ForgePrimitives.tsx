@@ -227,7 +227,7 @@ export function ForgeSegmentedTabs<T extends string>({
 }: ForgeSegmentedTabsProps<T>) {
   return (
     <div
-      className={`inline-flex items-center gap-0.5 p-1 rounded-xl text-xs font-medium max-w-full overflow-x-auto scrollbar-none ${
+      className={`flex flex-wrap sm:inline-flex items-center gap-1 sm:gap-0.5 p-1 rounded-xl text-xs font-medium max-w-full ${
         dark
           ? 'bg-slate-900 border border-slate-800'
           : 'bg-slate-100/90 border border-slate-200/70 dark:bg-slate-800/90 dark:border-slate-700'
@@ -243,7 +243,7 @@ export function ForgeSegmentedTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`relative inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               dark
                 ? active
                   ? 'text-white font-semibold'
@@ -290,7 +290,7 @@ export function ForgeUnderlineTabs<T extends string>({
 }: ForgeUnderlineTabsProps<T>) {
   return (
     <div
-      className={`flex items-center gap-1 bg-white rounded-2xl border border-slate-200/80 px-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-x-auto max-w-full scrollbar-none ${className}`}
+      className={`flex flex-wrap items-center gap-1 sm:gap-1 bg-white rounded-2xl border border-slate-200/80 p-1.5 sm:px-3 sm:py-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)] max-w-full ${className}`}
       role="tablist"
     >
       {options.map((opt) => {
@@ -302,20 +302,20 @@ export function ForgeUnderlineTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`relative inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`forge-underline-tab relative inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 sm:px-4 sm:py-3 rounded-xl sm:rounded-none text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
-                ? 'text-[var(--forge-accent,#2563eb)] dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                ? 'bg-slate-100 text-[var(--forge-accent,#0f172a)] dark:bg-slate-800 dark:text-white sm:bg-transparent sm:dark:bg-transparent'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 sm:hover:bg-transparent dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/50 sm:dark:hover:bg-transparent'
             }`}
           >
-            {opt.icon && <span className="relative z-10 flex items-center">{opt.icon}</span>}
+            {opt.icon && <span className="relative z-10 flex items-center shrink-0">{opt.icon}</span>}
             <span className="relative z-10">{opt.label}</span>
             {active && (
               <motion.span
                 layoutId={layoutId}
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full dark:bg-white"
-                style={{ backgroundColor: 'var(--forge-accent, #2563eb)' }}
+                className="hidden sm:block absolute bottom-0 left-2 right-2 h-0.5 rounded-full dark:bg-white"
+                style={{ backgroundColor: 'var(--forge-accent, #0f172a)' }}
               />
             )}
           </button>
@@ -520,7 +520,7 @@ export function ForgeInsightPicker<T extends string>({
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900 truncate">{item.title}</div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate">{item.subtitle}</div>
+                  <div className="text-[11px] font-mono text-slate-500 truncate">{item.subtitle}</div>
                 </div>
               </div>
               <div className="text-lg font-bold font-mono tracking-tight text-slate-900">

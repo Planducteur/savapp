@@ -251,7 +251,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
               {WEEKDAY_LABELS.map((label) => (
                 <div
                   key={label}
-                  className="text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 py-1"
+                  className="text-center text-[11px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 py-1"
                 >
                   {label}
                 </div>
@@ -291,7 +291,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                         {date.getDate()}
                       </span>
                       {dayEvents.length > 0 && (
-                        <span className="text-[10px] font-semibold text-slate-500 sm:hidden tabular-nums">
+                        <span className="text-[11px] font-semibold text-slate-500 sm:hidden tabular-nums">
                           {dayEvents.length}
                         </span>
                       )}
@@ -320,7 +320,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                         return (
                           <div
                             key={evt.id}
-                            className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium truncate leading-tight ${meta.pill}`}
+                            className={`px-1.5 py-0.5 rounded-md border text-[11px] font-medium truncate leading-tight ${meta.pill}`}
                             title={`${time} · ${evt.title} (${evt.clientName})`}
                           >
                             <span className="font-mono font-semibold mr-1">{time}</span>
@@ -329,7 +329,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                         );
                       })}
                       {dayEvents.length > 2 && (
-                        <span className="text-[10px] font-semibold text-slate-500 pl-1">
+                        <span className="text-[11px] font-semibold text-slate-500 pl-1">
                           +{dayEvents.length - 2} autre{dayEvents.length - 2 > 1 ? 's' : ''}
                         </span>
                       )}
@@ -362,7 +362,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between sm:flex-col sm:items-start gap-1 pb-2 border-b border-slate-100">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                         {WEEKDAY_LABELS[idx]}
                       </span>
                       <span
@@ -389,9 +389,9 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                               key={evt.id}
                               className={`p-1.5 rounded-lg border text-[11px] leading-snug space-y-0.5 ${meta.pill}`}
                             >
-                              <div className="font-mono font-bold text-[10px]">{time}</div>
+                              <div className="font-mono font-bold text-[11px]">{time}</div>
                               <div className="font-semibold line-clamp-2">{evt.title}</div>
-                              <div className="text-[10px] opacity-80 truncate">{evt.clientName}</div>
+                              <div className="text-[11px] opacity-80 truncate">{evt.clientName}</div>
                             </div>
                           );
                         })
@@ -419,7 +419,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
       <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
         <div className="px-4 py-3.5 border-b border-slate-100 flex items-start justify-between gap-2 bg-slate-50/50">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               <CalendarIcon className="w-3.5 h-3.5" />
               <span>{isSameDay(selectedDate, today) ? "Aujourd'hui" : 'Journée sélectionnée'}</span>
             </div>
@@ -484,7 +484,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border ${meta.badge}`}
+                      className={`text-[11px] px-2 py-0.5 rounded-md font-semibold border ${meta.badge}`}
                     >
                       {meta.label}
                     </span>
@@ -515,7 +515,7 @@ export const AgendaCalendarView: React.FC<AgendaCalendarViewProps> = ({
                       <span>{evt.technicianName}</span>
                     </div>
                     {evt.ticketCode && (
-                      <div className="text-[10px] font-mono text-slate-600 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded inline-block">
+                      <div className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded inline-block">
                         Ticket : {evt.ticketCode}
                       </div>
                     )}

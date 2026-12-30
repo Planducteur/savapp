@@ -25,7 +25,6 @@ import {
   AlertCircle,
   CheckCircle2,
   KeyRound,
-  Sparkles,
   Globe,
   ArrowLeft,
   Eye,
@@ -488,7 +487,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   }}
                   className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-slate-300" />
+                  <Mail className="w-3.5 h-3.5 text-slate-300" />
                   <span>Recevoir un lien de connexion par e-mail (Magic Link)</span>
                 </button>
               </div>
@@ -611,7 +610,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 disabled={isSubmitting}
                 className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
-                <Sparkles className="w-4 h-4" />
+                <Mail className="w-4 h-4" />
                 <span>{isSubmitting ? 'Envoi en cours...' : 'Envoyer un lien de connexion'}</span>
               </button>
 

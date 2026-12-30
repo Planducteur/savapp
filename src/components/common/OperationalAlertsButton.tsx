@@ -373,7 +373,7 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
         )}
         <span className="hidden sm:inline">Alertes</span>
         <span
-          className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums leading-none ${
+          className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold tabular-nums leading-none ${
             criticalCount > 0
               ? 'bg-rose-600 text-white'
               : totalAlerts > 0
@@ -429,7 +429,7 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                          className={`text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${
                             alert.severity === 'critical'
                               ? 'bg-rose-50 text-rose-700 border border-rose-200'
                               : 'bg-amber-50 text-amber-700 border border-amber-200'

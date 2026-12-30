@@ -71,11 +71,11 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {hasPasskey ? (
-                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+                  <span className="text-[11px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Active
                   </span>
                 ) : (
-                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+                  <span className="text-[11px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Non configurée
                   </span>
                 )}
@@ -83,7 +83,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenProfileSettings}
-                    className="text-[10px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
+                    className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
                   >
                     {hasPasskey ? 'Gérer' : 'Configurer'}
                   </button>
@@ -101,11 +101,11 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {has2FA ? (
-                  <span className="text-[10px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
+                  <span className="text-[11px] font-semibold text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                     Active
                   </span>
                 ) : (
-                  <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                  <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                     Non configurée
                   </span>
                 )}
@@ -113,7 +113,7 @@ export const WebAuthnModal: React.FC<WebAuthnModalProps> = ({
                   <button
                     type="button"
                     onClick={onOpenProfileSettings}
-                    className="text-[10px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
+                    className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 hover:underline"
                   >
                     {has2FA ? 'Gérer' : 'Configurer'}
                   </button>

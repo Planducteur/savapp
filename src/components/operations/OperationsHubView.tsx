@@ -1198,7 +1198,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       {t.client.firstName} {t.client.lastName}
                     </span>
                     <span className="font-mono font-bold text-emerald-800">{t.totalTTC.toFixed(2)} €</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 border border-emerald-200/60 font-bold">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 border border-emerald-200/60 font-bold">
                       Facturer
                     </span>
                   </button>
@@ -1265,7 +1265,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
                           <div>{inv.invoiceNumber}</div>
-                          <div className="text-[10px] font-sans font-medium text-slate-400">
+                          <div className="text-[11px] font-sans font-medium text-slate-400">
                             {syncedLabels.length > 0 ? `Synchro : ${syncedLabels.join(', ')}` : 'Enregistrée ici'}
                           </div>
                         </td>
@@ -1302,25 +1302,25 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4">
                           {inv.paymentStatus === 'paid' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                               <CheckCircle2 className="w-3 h-3" />
                               Payée
                             </span>
                           ) : inv.paymentStatus === 'cancelled' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800">
                               <RotateCcw className="w-3 h-3" />
                               {inv.refundedAt && inv.refundMethod
                                 ? `Remboursée (${inv.creditNoteNumber || 'Avoir'})`
                                 : `Avoir (${inv.creditNoteNumber || 'Émis'})`}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                               <Clock className="w-3 h-3" />
                               En attente
                             </span>
                           )}
                           {inv.paymentStatus !== 'cancelled' && Boolean(inv.refundAmountTTC && inv.refundAmountTTC > 0) && (
-                            <div className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                            <div className="text-[11px] text-rose-600 font-semibold mt-0.5">
                               {inv.creditNoteNumber} (-{inv.refundAmountTTC?.toFixed(2)} €)
                             </div>
                           )}
@@ -1373,7 +1373,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                   });
                                   setInvoiceForCreditOrRefund(inv);
                                 }}
-                                className="px-2 py-1 text-rose-700 bg-rose-50/50 hover:bg-rose-100/60 border border-rose-200/60 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                className="px-2 py-1 text-rose-700 bg-rose-50/50 hover:bg-rose-100/60 border border-rose-200/60 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
                                 title="Transformer cette facture en avoir ou remboursement (NF525 : suppression interdite)"
                               >
                                 <RotateCcw className="w-3.5 h-3.5 text-rose-500" />
@@ -1386,7 +1386,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                   setCreditSubView('credit_notes');
                                   handleTabChange('credit_notes');
                                 }}
-                                className="px-2 py-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1 transition-colors"
+                                className="px-2 py-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                                 title="Consulter l'avoir ou le remboursement associé"
                               >
                                 <RotateCcw className="w-3 h-3" />
@@ -1397,7 +1397,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleMarkInvoicePaid(inv.id)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[11px] font-bold transition-colors"
                                 title="Marquer comme payée"
                               >
                                 Encaisser
@@ -1459,7 +1459,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       {t.client.firstName} {t.client.lastName}
                     </span>
                     <span className="font-mono font-bold text-sky-800">{t.totalTTC.toFixed(2)} €</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100/80 text-sky-800 border border-sky-200/60 font-bold">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-100/80 text-sky-800 border border-sky-200/60 font-bold">
                       Devis
                     </span>
                   </button>
@@ -1514,24 +1514,24 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4">
                           {dev.status === 'approved' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                               <CheckCircle2 className="w-3 h-3" />
                               Validé / Signé
                             </span>
                           )}
                           {dev.status === 'pending_signature' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                               <Clock className="w-3 h-3" />
                               En attente signature
                             </span>
                           )}
                           {dev.status === 'draft' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
                               Brouillon
                             </span>
                           )}
                           {dev.status === 'rejected' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
                               Refusé
                             </span>
                           )}
@@ -1561,7 +1561,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                   api.updateDevisStatus(dev.id, 'approved', 'Signature client validée');
                                   onDataUpdated();
                                 }}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[11px] font-bold transition-colors"
                                 title="Valider signature client"
                               >
                                 Signer
@@ -1571,7 +1571,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleConvertDevis(dev.id)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[10px] font-bold transition-colors flex items-center gap-1"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-lg text-[11px] font-bold transition-colors flex items-center gap-1"
                                 title="Générer la facture correspondante"
                               >
                                 <ArrowRight className="w-3 h-3" />
@@ -1579,7 +1579,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               </button>
                             )}
                             {dev.convertedToInvoiceId && (
-                              <span className="text-[10px] font-mono text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-mono text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded">
                                 {dev.convertedToInvoiceId}
                               </span>
                             )}
@@ -1673,15 +1673,15 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             {cn.status === 'active' ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
                                 Actif & Disponible
                               </span>
                             ) : cn.status === 'refunded' ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900 whitespace-nowrap">
                                 Remboursé{cn.refundMethod ? ` (${cn.refundMethod.toUpperCase()})` : ''}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap">
                                 Totalement Utilisé
                               </span>
                             )}
@@ -1750,11 +1750,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           </td>
                           <td className="py-3.5 px-4">
                             {v.status === 'valid' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                                 Valide
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
                                 Épuisé / Expiré
                               </span>
                             )}
@@ -1864,7 +1864,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                        className={`text-[11px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
                           evt.type === 'depot'
                             ? 'bg-slate-50 text-slate-900 border border-slate-200'
                             : evt.type === 'retrait'
@@ -1989,11 +1989,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         {w.ticketCode}
                       </span>
                       {isExpired ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
                           Expirée
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 flex items-center gap-1">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
                           Garantie Active ({daysLeft}j)
                         </span>
@@ -2026,13 +2026,13 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
                     {w.claims.length > 0 && (
                       <div className="space-y-1 pt-1">
-                        <span className="text-[10px] font-bold text-slate-500 uppercase block">
+                        <span className="text-[11px] font-bold text-slate-500 uppercase block">
                           Historique Retours / Réclamations ({w.claims.length})
                         </span>
                         {w.claims.map((c) => (
                           <div key={c.id} className="text-[11px] bg-slate-50 p-2 rounded-lg text-slate-900">
                             <div><strong>{c.date}</strong> : {c.symptom}</div>
-                            <div className="text-slate-900 text-[10px] mt-0.5">Résolution : {c.resolution}</div>
+                            <div className="text-slate-900 text-[11px] mt-0.5">Résolution : {c.resolution}</div>
                           </div>
                         ))}
                       </div>
@@ -2114,7 +2114,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4 font-sans">
                           <div className="font-bold text-slate-900">{entry.sellerFullName}</div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[11px] text-slate-500">
                             {entry.sellerAddress}, {entry.sellerCity}
                           </div>
                         </td>
@@ -2125,7 +2125,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           <div className="font-semibold text-slate-900">
                             {entry.brand} {entry.model}
                           </div>
-                          <div className="text-[10px] text-slate-500 capitalize">
+                          <div className="text-[11px] text-slate-500 capitalize">
                             État : {entry.condition.replace(/_/g, ' ')}
                           </div>
                         </td>
@@ -2137,24 +2137,24 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                         </td>
                         <td className="py-3.5 px-4 font-sans">
                           <span className="capitalize font-semibold text-slate-800">{entry.paymentMethod}</span>
-                          <div className="text-[10px] text-slate-400 font-mono">{entry.paymentReference}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">{entry.paymentReference}</div>
                         </td>
                         <td className="py-3.5 px-4 font-sans">
                           {entry.status === 'in_stock' ? (
                             <div className="flex flex-col items-start gap-1.5">
                               {entry.inventoryItemId ? (
                                 <>
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-900 text-white">
                                     <ShoppingBag className="w-3 h-3" />
                                     En vente Caisse
                                   </span>
                                   {entry.inventorySku && (
-                                    <div className="text-[10px] text-slate-500 font-mono">{entry.inventorySku}</div>
+                                    <div className="text-[11px] text-slate-500 font-mono">{entry.inventorySku}</div>
                                   )}
                                 </>
                               ) : (
                                 <>
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-900">
                                     En Stock
                                   </span>
                                   <button
@@ -2175,7 +2175,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                                       });
                                       setPoliceEntryToSell(entry);
                                     }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
                                   >
                                     <ShoppingBag className="w-3 h-3" />
                                     Mettre en vente
@@ -2185,19 +2185,19 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                             </div>
                           ) : (
                             <div className="space-y-0.5">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-900 text-white">
                                 Vendu ({Number(entry.salePrice ?? 0).toFixed(2)} €)
                               </span>
                               {entry.saleDate && (
-                                <div className="text-[10px] text-slate-600">
+                                <div className="text-[11px] text-slate-600">
                                   le {new Date(entry.saleDate).toLocaleDateString('fr-FR')}
                                 </div>
                               )}
                               {entry.saleInvoiceNumber && (
-                                <div className="text-[10px] text-slate-500 font-mono">{entry.saleInvoiceNumber}</div>
+                                <div className="text-[11px] text-slate-500 font-mono">{entry.saleInvoiceNumber}</div>
                               )}
                               {entry.buyerIdentity && (
-                                <div className="text-[10px] text-slate-500">{entry.buyerIdentity}</div>
+                                <div className="text-[11px] text-slate-500">{entry.buyerIdentity}</div>
                               )}
                             </div>
                           )}
@@ -2619,12 +2619,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               </div>
 
                               <div className="text-right pb-1.5 font-mono">
-                                <span className="text-[10px] text-slate-500 block">Total HT</span>
+                                <span className="text-[11px] text-slate-500 block">Total HT</span>
                                 <span className="font-semibold text-slate-700">{lineHT.toFixed(2)} €</span>
                               </div>
 
                               <div className="text-right pb-1.5 font-mono">
-                                <span className="text-[10px] text-slate-500 block">Total TTC</span>
+                                <span className="text-[11px] text-slate-500 block">Total TTC</span>
                                 <span className="font-bold text-slate-900">{lineTTC.toFixed(2)} €</span>
                               </div>
                             </div>
@@ -2697,7 +2697,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   <span className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
                     Mentions Obligatoires (impots.gouv.fr) & Règlement
                   </span>
-                  <span className="text-[10px] font-mono text-slate-500">Factur-X EN 16931</span>
+                  <span className="text-[11px] font-mono text-slate-500">Factur-X EN 16931</span>
                 </div>
 
                 <div>
@@ -2745,7 +2745,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     <span className="font-semibold text-indigo-950 text-[11px]">
                       Chorus Pro / B2G (secteur public, optionnel)
                     </span>
-                    <span className="text-[10px] font-mono text-indigo-700">Inclus dans XML Factur-X</span>
+                    <span className="text-[11px] font-mono text-indigo-700">Inclus dans XML Factur-X</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
@@ -2957,7 +2957,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     }
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
                   />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  <span className="text-[11px] text-slate-400 mt-0.5 block">
                     Solde facturé :{' '}
                     {(invoiceForCreditOrRefund.totalTTC - (invoiceForCreditOrRefund.refundAmountTTC || 0)).toFixed(2)} €
                   </span>
@@ -3315,12 +3315,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                           </div>
 
                           <div className="text-right pb-1.5 font-mono">
-                            <span className="text-[10px] text-slate-500 block">Total HT</span>
+                            <span className="text-[11px] text-slate-500 block">Total HT</span>
                             <span className="font-semibold text-slate-700">{lineHT.toFixed(2)} €</span>
                           </div>
 
                           <div className="text-right pb-1.5 font-mono">
-                            <span className="text-[10px] text-slate-500 block">Total TTC</span>
+                            <span className="text-[11px] text-slate-500 block">Total TTC</span>
                             <span className="font-bold text-slate-900">{lineTTC.toFixed(2)} €</span>
                           </div>
                         </div>
@@ -3550,7 +3550,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     {selectedPaidPrestationId && (() => {
                       const sel = eligiblePaidPrestations.find((p) => p.id === selectedPaidPrestationId);
                       return sel ? (
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <span className="text-[11px] text-slate-400 font-mono">
                           Max : {sel.availableAmountTTC.toFixed(2)} € TTC
                         </span>
                       ) : null;
@@ -4495,7 +4495,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 {/* Buyer & Operation Info */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                       Facturé à (Acheteur) :
                     </span>
                     <div className="font-bold text-slate-900 text-sm">{inv.clientName}</div>
@@ -4507,7 +4507,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                     )}
                     {(inv.chorusServiceCode || inv.chorusEngagementNumber || inv.chorusContractNumber) && (
                       <div className="mt-1.5 pt-1.5 border-t border-indigo-200/60 space-y-0.5 text-[11px] font-mono text-indigo-900">
-                        <div className="font-sans font-semibold text-indigo-700 text-[10px] uppercase tracking-wider">
+                        <div className="font-sans font-semibold text-indigo-700 text-[11px] uppercase tracking-wider">
                           Références Chorus Pro / B2G
                         </div>
                         {inv.chorusServiceCode && (
@@ -4534,7 +4534,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-2 text-xs">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                         Nature / Catégorie de l'opération :
                       </span>
                       <span className="font-semibold text-slate-900">
@@ -4546,7 +4546,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                         Adresse de livraison :
                       </span>
                       <span className="text-slate-700">
@@ -4554,7 +4554,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                         Référence / Origine :
                       </span>
                       <span className="font-mono font-semibold text-slate-800">
@@ -4669,7 +4669,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 )}
 
                 {/* Footer legal */}
-                <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 text-center space-y-0.5">
+                <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 text-center space-y-0.5">
                   <div>
                     {inv.vatOnDebits
                       ? "Option pour le paiement de la TVA d'après les débits."
@@ -4830,7 +4830,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col sm:flex-row justify-between gap-4">
                   <div className="space-y-0.5">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">Client</span>
+                    <span className="text-[11px] font-bold text-slate-500 uppercase block">Client</span>
                     <div className="font-bold text-slate-900 text-sm">{dev.clientName}</div>
                     {dev.clientPhone && (
                       <div className="text-xs font-mono text-slate-600">Tél : {dev.clientPhone}</div>
@@ -4841,7 +4841,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   </div>
                   {dev.deviceDescription && (
                     <div className="sm:text-right space-y-0.5">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">Appareil Confié</span>
+                      <span className="text-[11px] font-bold text-slate-500 uppercase block">Appareil Confié</span>
                       <span className="text-xs font-bold text-slate-800 block">
                         {dev.deviceDescription}
                       </span>
@@ -4883,7 +4883,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
                 <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-end gap-4 pt-2 border-t border-slate-200">
                   <div className="border border-slate-300 rounded-xl p-3 w-full sm:w-64 text-center">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block mb-8">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase block mb-8">
                       Bon pour accord, Date & Signature Client :
                     </span>
                     {dev.signedAt ? (
@@ -4929,7 +4929,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                   </div>
                 )}
 
-                <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 text-center space-y-0.5">
+                <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 text-center space-y-0.5">
                   <div>
                     Devis valable jusqu'au{' '}
                     {/^\d{4}-\d{2}-\d{2}$/.test(dev.validUntil)
@@ -4992,12 +4992,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 <div className="text-xs text-slate-600 mt-1">
                   Établissement : <strong>{shopInfo.name}</strong> • SIRET : {shopInfo.siret}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[11px] text-slate-400 mt-0.5">
                   Conforme aux articles 321-7 et R. 321-1 à R. 321-10 du Code Pénal.
                 </div>
               </div>
 
-              <table className="w-full text-left text-[10px] border border-slate-300">
+              <table className="w-full text-left text-[11px] border border-slate-300">
                 <thead className="bg-slate-100 font-bold border-b border-slate-300">
                   <tr>
                     <th className="p-2 border-r">N° Ordre</th>
@@ -5016,18 +5016,18 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                       <td className="p-2 border-r">{new Date(e.purchaseDate).toLocaleDateString('fr-FR')}</td>
                       <td className="p-2 border-r font-sans">
                         <strong>{e.sellerFullName}</strong>, {e.sellerAddress} {e.sellerCity}
-                        <div className="text-[9px] text-slate-500">
+                        <div className="text-[11px] text-slate-500">
                           {e.idCardType} N° {e.idCardNumber} ({e.idCardDeliveredBy})
                         </div>
                       </td>
                       <td className="p-2 border-r font-sans">
                         <strong>{e.brand} {e.model}</strong> ({e.color})
-                        <div className="font-mono text-[9px] text-slate-600">S/N: {e.serialOrImei}</div>
+                        <div className="font-mono text-[11px] text-slate-600">S/N: {e.serialOrImei}</div>
                       </td>
                       <td className="p-2 border-r text-right font-bold">{e.purchasePrice.toFixed(2)} €</td>
                       <td className="p-2 border-r font-sans capitalize">
                         {e.paymentMethod}
-                        <div className="font-mono text-[9px] text-slate-500">{e.paymentReference}</div>
+                        <div className="font-mono text-[11px] text-slate-500">{e.paymentReference}</div>
                       </td>
                       <td className="p-2 font-sans">
                         {e.status === 'sold' ? (
@@ -5037,7 +5037,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                               {e.saleDate ? ` le ${new Date(e.saleDate).toLocaleDateString('fr-FR')}` : ''}
                             </div>
                             {(e.saleInvoiceNumber || e.buyerIdentity) && (
-                              <div className="text-[9px] text-slate-600">
+                              <div className="text-[11px] text-slate-600">
                                 {[e.saleInvoiceNumber, e.buyerIdentity].filter(Boolean).join(' • ')}
                               </div>
                             )}
@@ -5122,17 +5122,17 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
 
-              <div className="text-[10px] text-slate-500 border-t pt-2">
+              <div className="text-[11px] text-slate-500 border-t pt-2">
                 Le cédant certifie sur l'honneur être le propriétaire exclusif de l'appareil désigné ci-dessus, que ce dernier n'est gagé auprès d'aucun organisme et ne provient d'aucune infraction pénale.
               </div>
 
               <div className="flex justify-between pt-4 border-t gap-4">
                 <div className="w-1/2 border rounded-xl p-2.5 text-center">
-                  <span className="text-[10px] font-bold text-slate-400 block mb-6">Signature du Vendeur</span>
+                  <span className="text-[11px] font-bold text-slate-400 block mb-6">Signature du Vendeur</span>
                   <span className="text-slate-400 italic text-[11px]">Lu et approuvé</span>
                 </div>
                 <div className="w-1/2 border rounded-xl p-2.5 text-center">
-                  <span className="text-[10px] font-bold text-slate-400 block mb-6">Signature de l'Atelier</span>
+                  <span className="text-[11px] font-bold text-slate-400 block mb-6">Signature de l'Atelier</span>
                   <span className="text-slate-800 font-bold text-[11px]">{selectedPoliceCessionForPrint.officerName}</span>
                 </div>
               </div>
@@ -5363,12 +5363,12 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
               <div className="grid grid-cols-2 gap-6 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
                 <div>
-                  <span className="text-slate-400 uppercase font-bold text-[10px] block mb-1">Émis au bénéfice de :</span>
+                  <span className="text-slate-400 uppercase font-bold text-[11px] block mb-1">Émis au bénéfice de :</span>
                   <div className="font-bold text-slate-900 text-sm">{selectedCreditNoteForPrint.clientName}</div>
                   {selectedCreditNoteForPrint.clientPhone && <div>Tél : {selectedCreditNoteForPrint.clientPhone}</div>}
                 </div>
                 <div>
-                  <span className="text-slate-400 uppercase font-bold text-[10px] block mb-1">Facture d'Origine :</span>
+                  <span className="text-slate-400 uppercase font-bold text-[11px] block mb-1">Facture d'Origine :</span>
                   <div className="font-mono font-bold text-slate-900">{selectedCreditNoteForPrint.originalInvoiceNumber || '—'}</div>
                   <div className="text-[11px] text-slate-600 mt-1">Motif : {selectedCreditNoteForPrint.reason}</div>
                 </div>
@@ -5460,7 +5460,7 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
                 </div>
               </div>
 
-              <div className="p-6 bg-gradient-to-r from-slate-50 to-slate-50 rounded-2xl border border-slate-200 text-center space-y-3">
+              <div className="p-6 bg-slate-50 rounded-2xl border border-slate-200 text-center space-y-3">
                 <span className="text-xs font-bold text-slate-900 uppercase tracking-widest block">Valeur du Bon</span>
                 <span className="text-4xl font-mono font-extrabold text-slate-900 block">
                   {selectedVoucherForPrint.initialAmount.toFixed(2)} €
@@ -5472,11 +5472,11 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
               <div className="grid grid-cols-2 gap-4 text-xs text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div>
-                  <span className="text-slate-400 font-bold text-[10px] uppercase block">Motif / Origine :</span>
+                  <span className="text-slate-400 font-bold text-[11px] uppercase block">Motif / Origine :</span>
                   <span className="font-semibold text-slate-900">{selectedVoucherForPrint.reason}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 font-bold text-[10px] uppercase block">Solde Disponible :</span>
+                  <span className="text-slate-400 font-bold text-[11px] uppercase block">Solde Disponible :</span>
                   <span className="font-mono font-bold text-slate-900">{selectedVoucherForPrint.remainingAmount.toFixed(2)} €</span>
                 </div>
               </div>

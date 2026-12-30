@@ -559,7 +559,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                       >
                         {step.label}
                       </div>
-                      <div className="hidden sm:block text-[10px] text-slate-400 truncate">
+                      <div className="hidden sm:block text-[11px] text-slate-400 truncate">
                         {step.desc}
                       </div>
                     </div>
@@ -821,7 +821,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-slate-900">{h.action}</div>
                         {h.details && <div className="text-slate-600 text-[11px]">{h.details}</div>}
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        <div className="text-[11px] text-slate-400 font-mono mt-0.5">
                           {new Date(h.timestamp).toLocaleDateString('fr-FR')} ·{' '}
                           {new Date(h.timestamp).toLocaleTimeString('fr-FR', {
                             hour: '2-digit',

@@ -6,7 +6,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
-  Sparkles,
   Download,
   Copy,
   Check,
@@ -340,8 +339,8 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-slate-50/70">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-200/80 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5 text-violet-600" />
+            <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="w-5 h-5 text-slate-700" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900 truncate">
@@ -499,7 +498,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
               },
               {
                 value: 'thresholds',
-                icon: <Sparkles className="w-3.5 h-3.5" />,
+                icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
                 label: `Suggestions Min / Max (${adjustableSuggestions.length})`,
               },
             ]}
@@ -531,9 +530,9 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                   type="button"
                   onClick={handleApplyAllThresholds}
                   disabled={adjustableSuggestions.length === 0}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-50/70 hover:bg-violet-100/80 text-violet-800 border border-violet-200/70 disabled:opacity-45 cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-45 cursor-pointer transition-colors"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <PackageCheck className="w-3.5 h-3.5" />
                   <span>Appliquer tous les seuils ({adjustableSuggestions.length})</span>
                 </button>
               </>
@@ -673,7 +672,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                                   </td>
                                   <td className="py-2.5 px-3 text-center">
                                     <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${meta.className}`}
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${meta.className}`}
                                     >
                                       {meta.label}
                                     </span>
@@ -681,7 +680,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                                   <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
                                     {s.item.quantity}
                                     {s.daysOfCover !== null && (
-                                      <div className="text-[10px] font-normal text-slate-400">
+                                      <div className="text-[11px] font-normal text-slate-400">
                                         ~{s.daysOfCover} j
                                       </div>
                                     )}
@@ -689,7 +688,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                                   <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600">
                                     {s.totalConsumed}
                                     {s.totalConsumed > 0 && (
-                                      <div className="text-[10px] text-slate-400 inline-flex items-center gap-1 justify-end w-full">
+                                      <div className="text-[11px] text-slate-400 inline-flex items-center gap-1 justify-end w-full">
                                         <Wrench className="w-2.5 h-2.5" />
                                         {s.usedInRepairs}
                                         <ShoppingCart className="w-2.5 h-2.5 ml-1" />
@@ -772,7 +771,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                             <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
                               {s.item.quantity}
                               {s.daysOfCover !== null && (
-                                <div className="text-[10px] font-normal text-slate-400">
+                                <div className="text-[11px] font-normal text-slate-400">
                                   ~{s.daysOfCover} j
                                 </div>
                               )}
@@ -780,7 +779,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                             <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                               {s.totalConsumed}
                               {s.totalConsumed > 0 && (
-                                <div className="text-[10px] text-slate-400">
+                                <div className="text-[11px] text-slate-400">
                                   {s.usedInRepairs} SAV · {s.soldInPos} POS
                                 </div>
                               )}
@@ -805,7 +804,7 @@ export const SmartReplenishmentModal: React.FC<SmartReplenishmentModalProps> = (
                             </td>
                             <td className="py-2.5 px-3 text-center">
                               <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${meta.className}`}
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${meta.className}`}
                               >
                                 {meta.label}
                               </span>

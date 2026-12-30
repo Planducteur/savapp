@@ -894,7 +894,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
                       <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                         <span>{s.userEmail || s.userId}</span>
                         {s.isCurrent && (
-                          <span className="px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200 text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200 text-[11px] font-mono">
                             Actuelle
                           </span>
                         )}

@@ -921,18 +921,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 <button
                   type="button"
                   onClick={handleExportAllClientsCSV}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-50/50 hover:bg-emerald-100/60 active:scale-[0.985] text-emerald-800 border border-emerald-200/60 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+                  className="btn-secondary"
                 >
-                  <Download className="w-4 h-4 text-emerald-600" />
+                  <Download className="w-4 h-4 text-slate-600" />
                   <span>Exporter</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowImportModal(true)}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-50/50 hover:bg-amber-100/60 active:scale-[0.985] text-amber-800 border border-amber-200/60 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+                  className="btn-secondary"
                 >
-                  <Upload className="w-4 h-4 text-amber-600" />
+                  <Upload className="w-4 h-4 text-slate-600" />
                   <span>Importer des clients</span>
                 </button>
 
@@ -962,7 +962,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   label: (
                     <span className="inline-flex items-center gap-1.5">
                       <span>Actifs</span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-900">
+                      <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 text-slate-900">
                         {activeClients.length}
                       </span>
                     </span>
@@ -974,7 +974,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   label: (
                     <span className="inline-flex items-center gap-1.5">
                       <span>Archivés</span>
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-200 text-slate-600">
+                      <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-200 text-slate-600">
                         {archivedClients.length}
                       </span>
                     </span>
@@ -1037,7 +1037,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <th className="py-3 px-4">
                       <div className="flex items-center gap-1.5">
                         <span>NOM / SOCIÉTÉ</span>
-                        <span className="text-[10px] text-slate-400">↕</span>
+                        <span className="text-[11px] text-slate-400">↕</span>
                       </div>
                     </th>
                     <th className="py-3 px-4">TÉLÉPHONE</th>
@@ -1082,12 +1082,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors flex items-center gap-2">
                               <span>{displayName}</span>
                               {client.anonymized && (
-                                <span className="text-[10px] px-1.5 py-0.2 bg-slate-50 text-slate-900 rounded border border-slate-200">
+                                <span className="text-[11px] px-1.5 py-0.2 bg-slate-50 text-slate-900 rounded border border-slate-200">
                                   Anonymisé
                                 </span>
                               )}
                               {client.archived && (
-                                <span className="text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded border border-slate-200">
+                                <span className="text-[11px] px-1.5 py-0.2 bg-slate-100 text-slate-700 rounded border border-slate-200">
                                   Archivé
                                 </span>
                               )}
@@ -1179,7 +1179,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   selectedClient.chorusServiceCode ||
                   selectedClient.chorusEngagementNumber ||
                   selectedClient.chorusContractNumber) && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50/80 text-indigo-800 border border-indigo-200/70">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50/80 text-indigo-800 border border-indigo-200/70">
                     Secteur public · Chorus Pro
                   </span>
                 )}
@@ -1390,7 +1390,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     IDENTITÉ
                   </div>
                   <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3.5">
-                    <div className="text-[10px] text-slate-400 font-medium">Nom complet</div>
+                    <div className="text-[11px] text-slate-400 font-medium">Nom complet</div>
                     <div className="text-sm font-semibold text-slate-900 mt-0.5">
                       {selectedClient.civility} {selectedClient.firstName} {selectedClient.lastName}
                     </div>
@@ -1444,7 +1444,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 flex items-start gap-3">
                       <Phone className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                       <div>
-                        <div className="text-[10px] text-slate-400 font-medium">Téléphone(s)</div>
+                        <div className="text-[11px] text-slate-400 font-medium">Téléphone(s)</div>
                         <div className="text-xs font-mono font-semibold text-slate-600 mt-0.5">
                           {selectedClient.phone || 'Non renseigné'}
                         </div>
@@ -1460,7 +1460,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 flex items-start gap-3">
                       <Mail className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                       <div>
-                        <div className="text-[10px] text-slate-400 font-medium">Email</div>
+                        <div className="text-[11px] text-slate-400 font-medium">Email</div>
                         <div className="text-xs font-medium text-slate-800 mt-0.5">
                           {selectedClient.email || 'Non renseigné'}
                         </div>
@@ -1577,7 +1577,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           <span className="text-slate-700 font-medium">
                             {t.device.brand} {t.device.model}
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             t.status === 'closed'
                               ? 'bg-slate-100 text-slate-700'
                               : 'bg-slate-100 text-slate-900'
@@ -1594,7 +1594,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         <div className="font-mono font-bold text-slate-900">
                           {t.totalTTC.toFixed(2)} € TTC
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[11px] text-slate-400">
                           {new Date(t.createdAt).toLocaleDateString('fr-FR')}
                         </div>
                       </div>
@@ -1631,7 +1631,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-slate-900">{inv.invoiceNumber}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             inv.paymentStatus === 'paid'
                               ? 'bg-slate-100 text-slate-900'
                               : 'bg-slate-100 text-slate-900'
@@ -1646,7 +1646,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                       <div className="text-right font-mono">
                         <div className="font-bold text-slate-900">{inv.totalTTC.toFixed(2)} €</div>
-                        <div className="text-[10px] text-slate-400 font-sans">
+                        <div className="text-[11px] text-slate-400 font-sans">
                           Règlement: {inv.paymentMethod}
                         </div>
                       </div>
@@ -1680,7 +1680,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-slate-900">{d.devisNumber}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                             d.status === 'approved'
                               ? 'bg-slate-100 text-slate-900'
                               : d.status === 'rejected'
@@ -1726,7 +1726,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               </div>
 
               {/* Solde principal */}
-              <div className="p-4 bg-gradient-to-r from-rose-50/80 via-white to-slate-50/60 rounded-xl border border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
                     <Gift className="w-4 h-4 text-rose-600" />
@@ -1794,19 +1794,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       />
                       <span className="text-xs font-bold text-slate-900">Expiration & relances fidélité</span>
                       {!loyaltyBreakdown.expiryEnabled ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-slate-200 text-slate-600">
                           Sans expiration
                         </span>
                       ) : loyaltyBreakdown.isExpired ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100/80 border border-rose-200 text-rose-800">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100/80 border border-rose-200 text-rose-800">
                           Expirés ({loyaltyBreakdown.expiredPoints} pts)
                         </span>
                       ) : loyaltyBreakdown.isExpiringSoon ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100/80 border border-amber-200 text-amber-900">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100/80 border border-amber-200 text-amber-900">
                           Expire dans {loyaltyBreakdown.daysRemaining} j
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50/80 border border-emerald-200/70 text-emerald-800">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50/80 border border-emerald-200/70 text-emerald-800">
                           Actifs · {loyaltyBreakdown.validityMonths} mois
                         </span>
                       )}
@@ -1883,7 +1883,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     </label>
                     <div className="flex items-center gap-2 flex-wrap">
                       <div>
-                        <label className="block text-[10px] text-slate-500 font-medium mb-1">
+                        <label className="block text-[11px] text-slate-500 font-medium mb-1">
                           Validité après dernière activité
                         </label>
                         <select
@@ -1905,7 +1905,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[10px] text-slate-500 font-medium mb-1">
+                        <label className="block text-[11px] text-slate-500 font-medium mb-1">
                           Alerter avant expiration
                         </label>
                         <select
@@ -2882,10 +2882,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               {/* Virtual Card representation with real scannable Code39 barcode */}
               <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-tr from-slate-900 via-slate-900 to-rose-950 text-white text-left shadow-lg relative overflow-hidden space-y-3.5">
                 <div className="flex justify-between items-start gap-2">
-                  <div className="text-[10px] tracking-widest uppercase opacity-80">
+                  <div className="text-[11px] tracking-widest uppercase opacity-80">
                     CARTE FIDÉLITÉ ATELIER
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-rose-200">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
                     <span className="truncate max-w-[120px]">{shopInfo.name || 'sav.app'}</span>
                     <Gift className="w-4 h-4 text-rose-300 shrink-0" />
                   </div>
@@ -2893,13 +2893,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                 <div className="flex justify-between items-end gap-2">
                   <div className="min-w-0">
-                    <div className="text-[9px] opacity-70 uppercase tracking-wider">Titulaire</div>
+                    <div className="text-[11px] opacity-70 uppercase tracking-wider">Titulaire</div>
                     <div className="text-sm font-semibold truncate">
                       {selectedClient.firstName} {selectedClient.lastName}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[9px] opacity-70 uppercase tracking-wider">Points cumulés</div>
+                    <div className="text-[11px] opacity-70 uppercase tracking-wider">Points cumulés</div>
                     <div className="text-lg font-bold font-mono text-rose-300 leading-tight">
                       {selectedClient.loyaltyPoints} pts
                     </div>
@@ -2951,7 +2951,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       <span>{cardEmailSending ? 'Envoi...' : 'Envoyer'}</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[11px] text-slate-500">
                     La carte code-barres sera jointe au format image PNG (scannable directement sur téléphone).
                   </p>
                 </form>

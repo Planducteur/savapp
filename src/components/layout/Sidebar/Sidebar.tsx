@@ -30,7 +30,7 @@ import {
   Scale,
   LayoutDashboard,
   Calculator,
-  Sparkles,
+  RefreshCw,
   Pin,
   ChevronDown,
   ChevronRight,
@@ -322,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'updates',
       label: PAGE_NAV_LABELS.updates,
-      icon: Sparkles,
+      icon: RefreshCw,
       adminOnly: true,
     },
   ];
@@ -370,7 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
           <IconComponent className="w-4 h-4 relative z-10" />
           {pendingTicketsCount > 0 && (
-            <span className="absolute -top-1 -right-1 z-20 px-1.5 py-0.2 bg-rose-600 text-white text-[9px] font-mono font-bold rounded-full tabular-nums">
+            <span className="absolute -top-1 -right-1 z-20 px-1.5 py-0.2 bg-rose-600 text-white text-[11px] font-mono font-bold rounded-full tabular-nums">
               {pendingTicketsCount}
             </span>
           )}
@@ -416,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="relative z-10 flex-1 min-w-0 flex items-center justify-between gap-2">
           <span className="text-xs truncate font-medium">{item.label}</span>
           {pendingTicketsCount > 0 && (
-            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
+            <span className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums ${
               isActive ? 'bg-white/20 text-white' : 'bg-slate-50 text-slate-900 border border-slate-200'
             }`}>
               {pendingTicketsCount}
@@ -446,9 +446,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Mobile Header in Drawer with Close button */}
         <div className="flex lg:hidden items-center justify-between p-3.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0">
-              {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
-            </div>
+            {shopInfo.logoUrl ? (
+              <img
+                src={shopInfo.logoUrl}
+                alt={shopInfo.name || 'Logo entreprise'}
+                className="w-7 h-7 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" />
+              </div>
+            )}
             <span className="font-bold text-xs text-slate-800 truncate max-w-[170px]">
               {shopInfo.name || 'Menu Atelier'}
             </span>
@@ -468,7 +476,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Section 1 : Atelier & Vente */}
           <div className="space-y-1">
             {!isRail && (
-              <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-500">
                 Principal
               </div>
             )}
@@ -483,13 +491,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={toggleOperations}
                 title={isOperationsPinned ? 'Section épinglée' : undefined}
-                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors rounded-md ${
+                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold transition-colors rounded-md ${
                   isOperationsPinned
-                    ? 'text-slate-700 cursor-default'
-                    : 'text-slate-400 hover:text-slate-700 cursor-pointer'
+                    ? 'text-slate-800 cursor-default'
+                    : 'text-slate-500 hover:text-slate-800 cursor-pointer'
                 }`}
               >
-                <span>Documents &amp; Opérations</span>
+                <span>Documents &amp; opérations</span>
                 {!isOperationsPinned &&
                   (isOperationsOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 shrink-0" />
@@ -528,13 +536,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={toggleAdmin}
                 title={isAdminPinned ? 'Section épinglée' : undefined}
-                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors rounded-md ${
+                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold transition-colors rounded-md ${
                   isAdminPinned
-                    ? 'text-slate-700 cursor-default'
-                    : 'text-slate-400 hover:text-slate-700 cursor-pointer'
+                    ? 'text-slate-800 cursor-default'
+                    : 'text-slate-500 hover:text-slate-800 cursor-pointer'
                 }`}
               >
-                <span>Administration &amp; Config</span>
+                <span>Administration &amp; config</span>
                 {!isAdminPinned &&
                   (isAdminOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 shrink-0" />

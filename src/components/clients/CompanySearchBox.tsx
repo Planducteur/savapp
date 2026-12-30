@@ -237,7 +237,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       {item.legalForm && (
                         <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                          className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${
                             isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
                           }`}
                         >
@@ -245,7 +245,7 @@ export const CompanySearchBox: React.FC<CompanySearchBoxProps> = ({
                         </span>
                       )}
                       <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                        className={`text-[11px] px-1.5 py-0.5 rounded font-semibold ${
                           item.active
                             ? isDark
                               ? 'bg-slate-900/70 text-slate-300 border border-slate-900/60'

@@ -598,7 +598,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                       : `${selectedClient.civility} ${selectedClient.firstName} ${selectedClient.lastName}`}
                   </span>
                   {showLoyaltyBadge && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 font-mono font-semibold border border-slate-200">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-900 font-mono font-semibold border border-slate-200">
                       {selectedClient.loyaltyPoints} pts fidélité
                     </span>
                   )}

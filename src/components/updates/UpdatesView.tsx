@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Sparkles, Zap } from 'lucide-react';
+import { RefreshCw, Zap } from 'lucide-react';
 import { SyncStorePanel } from '@/src/components/modules-manager/SyncStorePanel';
 import { SystemPerformanceSecurityPanel } from './SystemPerformanceSecurityPanel';
 import { ForgeUnderlineTabs, ForgeReveal } from '@/src/components/ui';
@@ -26,7 +26,7 @@ export const UpdatesView: React.FC<UpdatesViewProps> = ({ onModulesChanged }) =>
         value={activeTab}
         onChange={setActiveTab}
         options={[
-          { value: 'updates', label: 'Mises à jour', icon: <Sparkles className="w-4 h-4" /> },
+          { value: 'updates', label: 'Mises à jour', icon: <RefreshCw className="w-4 h-4" /> },
           { value: 'security_perf', label: 'Performances & Sécurité', icon: <Zap className="w-4 h-4" /> },
         ]}
       />

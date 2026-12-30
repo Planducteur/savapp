@@ -596,7 +596,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
               {unlockType === 'none' && (
                 <div className="p-3 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="leading-relaxed">Aucun code d'accès ni schéma requis (appareil sans code ou déverrouillé avant dépôt).</span>
-                  <span className="text-[10px] text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 font-semibold whitespace-nowrap self-start sm:self-center shrink-0">
+                  <span className="text-[11px] text-slate-900 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 font-semibold whitespace-nowrap self-start sm:self-center shrink-0">
                     ✓ Par défaut
                   </span>
                 </div>
@@ -784,7 +784,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                   onChange={(e) => setIntakeFee(Number(e.target.value))}
                   className="w-full text-xs p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums font-bold text-slate-900"
                 />
-                <span className="text-[10px] text-slate-400">20.00 € TTC par défaut</span>
+                <span className="text-[11px] text-slate-400">20.00 € TTC par défaut</span>
               </div>
 
               {/* User requested: Acompte versé 0€ par défaut */}
@@ -800,7 +800,7 @@ export const IntakeModal: React.FC<IntakeModalProps> = ({ onClose, onTicketCreat
                   onChange={(e) => setDepositPaid(Number(e.target.value))}
                   className="w-full text-xs p-2 rounded-md border border-slate-300 bg-white font-mono tabular-nums font-bold text-slate-900"
                 />
-                <span className="text-[10px] text-slate-400">0.00 € par défaut</span>
+                <span className="text-[11px] text-slate-400">0.00 € par défaut</span>
               </div>
             </div>
           </div>

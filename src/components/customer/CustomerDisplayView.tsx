@@ -24,7 +24,6 @@ import {
   CheckCircle,
   AlertTriangle,
   Tablet,
-  Sparkles,
   Eye,
   EyeOff,
   Loader2,
@@ -498,7 +497,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   <div className="text-[11px] text-slate-400 truncate">{selectedStaffUser?.email}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+              <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
                 {selectedStaffUser?.role === 'admin' ? 'Admin' : 'Technicien'}
               </span>
             </div>
@@ -1380,7 +1379,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       {activeTicket.allocatedParts.map((p) => (
                         <tr key={p.partId}>
                           <td className="p-2.5 text-slate-200">
-                            {p.partName} <span className="text-[10px] text-slate-500 font-sans">(Garantie 6 mois)</span>
+                            {p.partName} <span className="text-[11px] text-slate-500 font-sans">(Garantie 6 mois)</span>
                           </td>
                           <td className="p-2.5 text-center text-slate-400">{p.quantity}</td>
                           <td className="p-2.5 text-right text-slate-400">{p.totalHT.toFixed(2)} €</td>
@@ -1645,7 +1644,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                             }`}
                           />
                           <span
-                            className={`text-[10px] font-bold block truncate ${
+                            className={`text-[11px] font-bold block truncate ${
                               isCurrent
                                 ? 'text-slate-300'
                                 : isDone

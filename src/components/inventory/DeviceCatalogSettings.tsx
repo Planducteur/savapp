@@ -588,7 +588,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 {cat.name}
                               </span>
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
                                     ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
@@ -604,14 +604,14 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteCategory(cat.name)}
-                                    className="px-2 py-0.5 text-[10px] font-bold bg-rose-600 text-white rounded"
+                                    className="px-2 py-0.5 text-[11px] font-bold bg-rose-600 text-white rounded"
                                   >
                                     Suppr.
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteCat(null)}
-                                    className="px-1.5 py-0.5 text-[10px] bg-slate-200 text-slate-700 rounded"
+                                    className="px-1.5 py-0.5 text-[11px] bg-slate-200 text-slate-700 rounded"
                                   >
                                     Annuler
                                   </button>
@@ -765,7 +765,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 {br.name}
                               </span>
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
                                     ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
@@ -781,14 +781,14 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteBrand(br.name)}
-                                    className="px-2 py-0.5 text-[10px] font-bold bg-rose-600 text-white rounded"
+                                    className="px-2 py-0.5 text-[11px] font-bold bg-rose-600 text-white rounded"
                                   >
                                     Suppr.
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteBrand(null)}
-                                    className="px-1.5 py-0.5 text-[10px] bg-slate-200 text-slate-700 rounded"
+                                    className="px-1.5 py-0.5 text-[11px] bg-slate-200 text-slate-700 rounded"
                                   >
                                     Annuler
                                   </button>
@@ -1104,7 +1104,7 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                 {cat.name}
                               </span>
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-mono shrink-0 ${
                                   isSelected
                                     ? 'bg-slate-100 text-slate-900'
                                     : 'bg-slate-100 text-slate-500'
@@ -1120,14 +1120,14 @@ export const DeviceCatalogSettings: React.FC<DeviceCatalogSettingsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteStockCategory(cat.name)}
-                                    className="px-2 py-0.5 text-[10px] font-bold bg-rose-600 text-white rounded"
+                                    className="px-2 py-0.5 text-[11px] font-bold bg-rose-600 text-white rounded"
                                   >
                                     Suppr.
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteStockCat(null)}
-                                    className="px-1.5 py-0.5 text-[10px] bg-slate-200 text-slate-700 rounded"
+                                    className="px-1.5 py-0.5 text-[11px] bg-slate-200 text-slate-700 rounded"
                                   >
                                     Annuler
                                   </button>

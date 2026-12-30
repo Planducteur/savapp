@@ -9,6 +9,7 @@ import { api } from '@/src/services/api';
 import {
   Menu,
   LogOut,
+  Store,
   Tablet,
 } from 'lucide-react';
 import { DashboardTab } from '../Sidebar';
@@ -88,8 +89,8 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 shadow-2xs p-0.5 shrink-0"
                 />
               ) : (
-                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-                  {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
+                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                  <Store className="w-4 h-4" />
                 </div>
               )}
               <div className="flex flex-col min-w-0">
@@ -135,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {currentUser.name.slice(0, 2).toUpperCase()}
                 </div>
                 <span className="hidden md:inline">{currentUser.name.split(' ')[0]}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase font-bold tracking-wide hidden sm:inline">
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold capitalize hidden sm:inline">
                   {currentUser.role}
                 </span>
               </button>

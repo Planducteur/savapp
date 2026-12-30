@@ -326,7 +326,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         {/* Status segmented buttons (shown in list mode) */}
         {viewMode === 'list' && (
           <div className="pt-2.5 border-t border-slate-100">
-            <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 dark:bg-slate-800/90 dark:border-slate-700 max-w-full overflow-x-auto scrollbar-none">
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 dark:bg-slate-800/90 dark:border-slate-700">
               {STATUS_FILTERS.map((f) => {
                 const count =
                   f.id === 'all'
@@ -446,8 +446,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {new Date(t.createdAt).toLocaleDateString('fr-FR')} {new Date(t.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
                           </div>
                           {t.urgency !== 'standard' && (
-                            <span className="inline-block mt-1 text-[10px] font-sans font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                              {t.urgency.toUpperCase()}
+                            <span className="inline-block mt-1 text-[11px] font-sans font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 capitalize">
+                              {t.urgency}
                             </span>
                           )}
                         </td>
@@ -461,7 +461,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.client.phone}
                           </div>
                           {t.client.company && (
-                            <div className="text-slate-400 text-[10px] truncate max-w-[140px]">
+                            <div className="text-slate-400 text-[11px] truncate max-w-[140px]">
                               {t.client.company}
                             </div>
                           )}
@@ -475,7 +475,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           <div className="text-slate-500 truncate text-[11px] mt-0.5 italic">
                             &quot;{t.reportedProblem}&quot;
                           </div>
-                          <div className="text-slate-400 text-[10px] mt-0.5">
+                          <div className="text-slate-400 text-[11px] mt-0.5">
                             Tech : {t.assignedTechnicianName}
                           </div>
                         </td>
@@ -487,7 +487,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           >
                             {statusStyle.label}
                           </span>
-                          <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
+                          <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
                             {t.devis?.status === 'approved' && (
                               <span className="text-slate-900 font-medium">Devis signé</span>
                             )}
@@ -508,7 +508,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.allocatedParts.length} pièce(s) allouée(s)
                           </div>
                           {Boolean(t.qualireparBonus && t.qualireparBonus > 0) && (
-                            <div className="text-[10px] text-slate-700 font-sans">
+                            <div className="text-[11px] text-slate-700 font-sans">
                               Bonus -{t.qualireparBonus}€
                             </div>
                           )}
@@ -524,7 +524,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.balanceDue.toFixed(2)} €
                           </div>
                           {t.depositPaid > 0 && (
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-[11px] text-slate-500">
                               Acompte: {t.depositPaid.toFixed(2)} €
                             </div>
                           )}

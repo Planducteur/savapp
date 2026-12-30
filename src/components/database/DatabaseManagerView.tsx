@@ -29,7 +29,6 @@ import {
   KeyRound,
   Sliders,
   Copy,
-  Sparkles,
   Filter,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -520,7 +519,7 @@ export const DatabaseManagerView: React.FC = () => {
               : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-slate-600" />
+          <Download className="w-4 h-4" />
           <span>Export / Import</span>
         </button>
 
@@ -723,7 +722,7 @@ export const DatabaseManagerView: React.FC = () => {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold mb-2 border border-slate-200">
-                  <Sparkles className="w-3.5 h-3.5 text-slate-500" />
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
                   <span>Export Direct depuis le Stockage Local (LocalStorage)</span>
                 </div>
                 <h2 className="text-lg font-bold text-slate-900 tracking-tight">
@@ -781,39 +780,39 @@ export const DatabaseManagerView: React.FC = () => {
             {/* Live Data Badges Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 pt-3 border-t border-slate-100">
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Clients RGPD</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Clients RGPD</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.clients}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Dossiers SAV</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Dossiers SAV</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.tickets}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Factures</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Factures</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.invoices}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Devis</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Devis</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.devis}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Pièces & Stock</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Pièces & Stock</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.inventory}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Ventes Caisse</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Ventes Caisse</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.salesCount}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Audit NF525</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Audit NF525</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.auditLogs}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Utilisateurs</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Utilisateurs</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.users}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
-                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Référentiel</span>
+                <span className="text-[11px] text-slate-500 uppercase font-semibold block">Référentiel</span>
                 <span className="text-base font-bold text-slate-900 font-mono">{localStats.catalogsCount}</span>
               </div>
             </div>
@@ -836,7 +835,7 @@ export const DatabaseManagerView: React.FC = () => {
                     placeholder="ex: u123456789_savapp ou nom_base"
                     className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  <span className="text-[11px] text-slate-400 mt-0.5 block">
                     Utilisé dans les commentaires d'en-tête et noms de fichier
                   </span>
                 </div>
@@ -852,7 +851,7 @@ export const DatabaseManagerView: React.FC = () => {
                     placeholder="sav_"
                     className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                   />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  <span className="text-[11px] text-slate-400 mt-0.5 block">
                     Ex: <code>sav_clients</code>, <code>sav_tickets</code>
                   </span>
                 </div>
@@ -1035,7 +1034,7 @@ export const DatabaseManagerView: React.FC = () => {
                           <span className="text-xs font-bold text-slate-800 block">
                             {item.label}
                           </span>
-                          <span className="text-[10px] text-slate-500 block leading-tight">
+                          <span className="text-[11px] text-slate-500 block leading-tight">
                             {item.desc}
                           </span>
                         </div>
@@ -1184,9 +1183,9 @@ export const DatabaseManagerView: React.FC = () => {
                     type="button"
                     disabled={isPulling}
                     onClick={handlePullFromDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <ArrowDownToLine className={`w-3.5 h-3.5 text-sky-700 ${isPulling ? 'animate-pulse' : ''}`} />
+                    <ArrowDownToLine className={`w-3.5 h-3.5 text-slate-600 ${isPulling ? 'animate-pulse' : ''}`} />
                     <span>{isPulling ? 'Chargement...' : 'Charger depuis BDD (Pull)'}</span>
                   </button>
 
@@ -1194,7 +1193,7 @@ export const DatabaseManagerView: React.FC = () => {
                     type="button"
                     disabled={isSyncing}
                     onClick={handlePushToDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
                   >
                     <ArrowUpFromLine className={`w-3.5 h-3.5 ${isSyncing ? 'animate-pulse' : ''}`} />
                     <span>{isSyncing ? 'Envoi...' : 'Envoyer vers BDD (Push)'}</span>
@@ -1203,18 +1202,18 @@ export const DatabaseManagerView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDisconnectDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Unplug className="w-3.5 h-3.5 text-rose-700" />
+                    <Unplug className="w-3.5 h-3.5" />
                     <span>Déconnecter</span>
                   </button>
                   {!confirmPurge ? (
                     <button
                       type="button"
                       onClick={() => setConfirmPurge(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-amber-700" />
+                      <Trash2 className="w-3.5 h-3.5" />
                       <span>Réinitialiser la BDD</span>
                     </button>
                   ) : (
@@ -1368,7 +1367,7 @@ export const DatabaseManagerView: React.FC = () => {
                   placeholder={dbConfig.engine === 'postgresql' ? 'ex: aws-0-eu-central-1.pooler.supabase.com' : 'ex: votrenom.mysql.db ou localhost'}
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                <span className="text-[11px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql'
                     ? 'Supabase : db.xxx.supabase.co ou *.pooler.supabase.com'
                     : <>OVH : <code>xxx.mysql.db</code> · Hostinger : <code>localhost</code></>}
@@ -1391,7 +1390,7 @@ export const DatabaseManagerView: React.FC = () => {
                   }
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                <span className="text-[11px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql' ? 'Supabase : 5432 ou 6543 (Pooler)' : 'Standard MySQL : 3306'}
                 </span>
               </div>
@@ -1408,7 +1407,7 @@ export const DatabaseManagerView: React.FC = () => {
                   placeholder={dbConfig.engine === 'postgresql' ? 'postgres' : 'ex: u123456789_savapp'}
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                <span className="text-[11px] text-slate-400 mt-0.5 block">
                   {dbConfig.engine === 'postgresql' ? 'Par défaut sur Supabase : postgres' : 'Créée au préalable dans votre manager'}
                 </span>
               </div>
@@ -1456,7 +1455,7 @@ export const DatabaseManagerView: React.FC = () => {
                   placeholder="sav_"
                   className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                <span className="text-[11px] text-slate-400 mt-0.5 block">
                   Ex: <code>sav_tickets</code>, <code>sav_clients</code>
                 </span>
               </div>
@@ -1784,7 +1783,7 @@ export const DatabaseManagerView: React.FC = () => {
                           {t.rowCount} l.
                         </span>
                         <span
-                          className={`block text-[10px] mt-0.5 ${
+                          className={`block text-[11px] mt-0.5 ${
                             isSelected ? 'text-slate-400' : 'text-slate-400'
                           }`}
                         >
@@ -1826,7 +1825,7 @@ export const DatabaseManagerView: React.FC = () => {
                         <td className="py-2 px-3 text-slate-600">{col.type}</td>
                         <td className="py-2 px-3 text-center">
                           {col.primaryKey && (
-                            <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 text-[10px] font-bold">
+                            <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-900 text-[11px] font-bold">
                               PRIMARY KEY
                             </span>
                           )}

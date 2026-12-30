@@ -393,7 +393,7 @@ export const ForgeGlobalSelectMenu: React.FC = () => {
               return (
                 <div
                   key={`g-${idx}-${entry.label}`}
-                  className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none"
+                  className="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 select-none"
                 >
                   {entry.label}
                 </div>

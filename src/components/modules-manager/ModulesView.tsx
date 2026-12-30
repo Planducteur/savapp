@@ -21,7 +21,6 @@ import {
   FileCode,
   ShieldCheck,
   Printer,
-  Sparkles,
   MessageSquare,
   KeyRound,
   X,
@@ -232,7 +231,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
       case 'hardware':
         return <Printer className="w-5 h-5 text-slate-700" />;
       case 'compliance':
-        return <Sparkles className="w-5 h-5 text-slate-700" />;
+        return <ShieldCheck className="w-5 h-5 text-slate-700" />;
       case 'security':
         return <KeyRound className="w-5 h-5 text-slate-700" />;
       case 'notification':
@@ -347,19 +346,19 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-sm font-bold text-slate-900">{mod.name}</h2>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                        <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                           v{mod.version}
                         </span>
                         {isZipModule ? (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
+                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
                             ZIP Installé
                           </span>
                         ) : mod.isCore ? (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                             Core
                           </span>
                         ) : (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
+                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-50 text-slate-900 border border-slate-200">
                             Module
                           </span>
                         )}
@@ -393,11 +392,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                 {/* Registered Hooks & Actions */}
                 <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-[10px] text-slate-400 font-mono">Hooks :</span>
+                    <span className="text-[11px] text-slate-400 font-mono">Hooks :</span>
                     {mod.hooks.map((h) => (
                       <span
                         key={h}
-                        className="text-[10px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded"
+                        className="text-[11px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded"
                       >
                         {h}
                       </span>
@@ -575,7 +574,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                       </div>
                       <p className="text-[11px] text-slate-600">{log.details}</p>
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                    <span className="text-[11px] font-mono text-slate-400 shrink-0">
                       {new Date(log.timestamp).toLocaleString('fr-FR')}
                     </span>
                   </div>
@@ -681,7 +680,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     {zipInspection.hooks.map((h) => (
                       <span
                         key={h}
-                        className="text-[10px] font-mono bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-700"
+                        className="text-[11px] font-mono bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-700"
                       >
                         {h}
                       </span>

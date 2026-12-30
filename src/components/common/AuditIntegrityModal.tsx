@@ -185,9 +185,9 @@ export const AuditIntegrityModal: React.FC<AuditIntegrityModalProps> = ({ isOpen
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-rose-900">
                         {err.action}{' '}
-                        <span className="font-mono text-[10px] text-rose-600">({err.id})</span>
+                        <span className="font-mono text-[11px] text-rose-600">({err.id})</span>
                       </span>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[11px] text-slate-500">
                         {new Date(err.timestamp).toLocaleString('fr-FR')}
                       </span>
                     </div>
@@ -226,7 +226,7 @@ export const AuditIntegrityModal: React.FC<AuditIntegrityModalProps> = ({ isOpen
                           </td>
                           <td className="py-1.5 px-3">
                             <span
-                              className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold border ${
+                              className={`inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
                                 isV2
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200/70'
                                   : 'bg-slate-50 text-slate-600 border-slate-200'

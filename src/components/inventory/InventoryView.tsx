@@ -25,7 +25,6 @@ import {
   ShieldAlert,
   Tag,
   Trash2,
-  Sparkles,
   Filter,
   Layers,
   CornerDownRight,
@@ -176,7 +175,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Achat HT (€)</label>
             {buyMode === 'ttc' && (
-              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
+              <span className="text-[11px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -194,7 +193,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Achat TTC (€)</label>
             {buyMode === 'ht' && (
-              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
+              <span className="text-[11px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -215,7 +214,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Vente HT (€)</label>
             {sellMode === 'ttc' && (
-              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
+              <span className="text-[11px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -233,7 +232,7 @@ const InventoryPricingFields: React.FC<InventoryPricingFieldsProps> = ({
           <div className="flex items-center justify-between mb-1">
             <label className="text-slate-600">Prix Vente TTC (€)</label>
             {sellMode === 'ht' && (
-              <span className="text-[10px] font-semibold text-slate-900">Auto</span>
+              <span className="text-[11px] font-semibold text-slate-900">Auto</span>
             )}
           </div>
           <input
@@ -532,13 +531,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
             <button
               type="button"
               onClick={() => setShowReplenishmentModal(true)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-violet-50/60 hover:bg-violet-100/70 active:scale-[0.985] text-violet-800 border border-violet-200/70 text-xs font-semibold rounded-xl shadow-2xs transition-all duration-150 min-h-[40px] cursor-pointer whitespace-nowrap shrink-0"
+              className="btn-secondary"
               title="Analyser les ventes et réparations pour suggérer les seuils min/max et préparer le réassort fournisseur"
             >
-              <Sparkles className="w-4 h-4 text-violet-600" />
+              <TrendingUp className="w-4 h-4 text-slate-600" />
               <span>Réassort intelligent</span>
               {reorderCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-violet-100 text-violet-800 border border-violet-200/80">
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-slate-100 text-slate-800 border border-slate-200">
                   {reorderCount}
                 </span>
               )}
@@ -588,7 +587,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 label: (
                   <span className="inline-flex items-center gap-1.5">
                     <span>Stock Atelier</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
                       {inventory.filter((i) => i.stockType === 'atelier').length}
                     </span>
                   </span>
@@ -600,7 +599,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                 label: (
                   <span className="inline-flex items-center gap-1.5">
                     <span>Stock Boutique</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-mono tabular-nums">
                       {inventory.filter((i) => i.stockType === 'boutique').length}
                     </span>
                   </span>
@@ -642,7 +641,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
           {/* 1. Liste Déroulante : Catégorie */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
               1. Catégorie
             </label>
             <div className="relative">
@@ -669,7 +668,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
           {/* 2. Liste Déroulante : Marque / Fabricant (Sous-Catégorie 1) */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
               2. Marque / Fabricant
             </label>
             <div className="relative">
@@ -703,7 +702,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
 
           {/* 3. Liste Déroulante : Modèle précis (Sous-Catégorie 2) */}
           <div className="md:col-span-3">
-            <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
               3. Modèle d'appareil
             </label>
             <div className="relative">
@@ -846,9 +845,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
           <button
             type="button"
             onClick={() => setShowReplenishmentModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-50/80 hover:bg-violet-100/80 text-violet-800 border border-violet-200/80 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-violet-600" />
+            <TrendingUp className="w-3.5 h-3.5 text-slate-600" />
             <span>Préparer le réassort</span>
           </button>
         </div>
@@ -907,7 +906,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                         <div className="font-semibold text-slate-900 text-xs">
                           {item.name}
                         </div>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono mt-0.5">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
                           <span>SKU: {item.sku}</span>
                           <span>·</span>
                           <span>EAN: {item.barcode}</span>
@@ -940,7 +939,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                                 setSelectedBrand(itemBrand);
                                 setSelectedModel('all');
                               }}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
                                 selectedBrand === itemBrand
                                   ? 'bg-slate-900 text-white'
                                   : 'bg-slate-50 text-slate-900 hover:bg-slate-100 border border-slate-200/60'
@@ -961,7 +960,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                                   setSelectedBrand(itemBrand);
                                   setSelectedModel(item.model || 'all');
                                 }}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] transition-colors ${
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-colors ${
                                   selectedModel === item.model
                                     ? 'bg-slate-900 text-white font-bold'
                                     : 'bg-slate-50 text-slate-900 hover:bg-slate-100 border border-slate-200/60 font-semibold'
@@ -975,7 +974,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                           )}
 
                           {item.compatibility && item.compatibility.length > 0 && (
-                            <div className="text-[10px] text-slate-400 truncate max-w-xs pt-0.5">
+                            <div className="text-[11px] text-slate-400 truncate max-w-xs pt-0.5">
                               Compat : {item.compatibility.join(', ')}
                             </div>
                           )}
@@ -986,48 +985,48 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <td className="py-3 px-4 font-sans">
                         {months === 0 ? (
                           <div>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
                               <ShieldAlert className="w-3 h-3 text-slate-400" />
                               <span>Sans garantie</span>
                             </span>
                             {item.warrantyTerms && (
-                              <div className="text-[10px] text-slate-400 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
+                              <div className="text-[11px] text-slate-400 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
                                 {item.warrantyTerms}
                               </div>
                             )}
                           </div>
                         ) : months >= 24 ? (
                           <div>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-50 text-slate-900 border border-slate-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-50 text-slate-900 border border-slate-200">
                               <ShieldCheck className="w-3 h-3 text-slate-700 shrink-0" />
                               <span>{months} mois ({Math.round(months / 12)} ans)</span>
                             </span>
                             {item.warrantyTerms && (
-                              <div className="text-[10px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
+                              <div className="text-[11px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
                                 {item.warrantyTerms}
                               </div>
                             )}
                           </div>
                         ) : months >= 12 ? (
                           <div>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-50 text-slate-900 border border-slate-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-50 text-slate-900 border border-slate-200">
                               <ShieldCheck className="w-3 h-3 text-slate-700 shrink-0" />
                               <span>{months} mois (1 an)</span>
                             </span>
                             {item.warrantyTerms && (
-                              <div className="text-[10px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
+                              <div className="text-[11px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
                                 {item.warrantyTerms}
                               </div>
                             )}
                           </div>
                         ) : (
                           <div>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-50 text-slate-900 border border-slate-200">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-50 text-slate-900 border border-slate-200">
                               <ShieldCheck className="w-3 h-3 text-slate-700 shrink-0" />
                               <span>{months} mois</span>
                             </span>
                             {item.warrantyTerms && (
-                              <div className="text-[10px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
+                              <div className="text-[11px] text-slate-500 truncate max-w-[140px] mt-0.5" title={item.warrantyTerms}>
                                 {item.warrantyTerms}
                               </div>
                             )}
@@ -1043,7 +1042,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                             <span>{item.locationShelf}</span>
                           </div>
                         )}
-                        <div className="text-[10px] text-slate-400">{item.supplier}</div>
+                        <div className="text-[11px] text-slate-400">{item.supplier}</div>
                       </td>
 
                       {/* Buy Price HT */}
@@ -1092,12 +1091,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                           </button>
                         </div>
                         {isLow ? (
-                          <span className="block text-[9px] font-sans text-amber-800 font-semibold mt-0.5">
+                          <span className="block text-[11px] font-sans text-amber-800 font-semibold mt-0.5">
                             Alerte Seuil ({item.minThreshold}
                             {item.maxThreshold ? ` / max ${item.maxThreshold}` : ''})
                           </span>
                         ) : item.maxThreshold ? (
-                          <span className="block text-[9px] font-sans text-slate-400 mt-0.5">
+                          <span className="block text-[11px] font-sans text-slate-400 mt-0.5">
                             min {item.minThreshold} · max {item.maxThreshold}
                           </span>
                         ) : null}
@@ -1214,7 +1213,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomCategoryInput(!customCategoryInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customCategoryInput ? 'Liste' : '+ Créer'}
                       </button>
@@ -1257,7 +1256,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomBrandInput(!customBrandInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customBrandInput ? 'Liste' : '+ Créer'}
                       </button>
@@ -1306,7 +1305,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomModelInput(!customModelInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customModelInput ? 'Liste' : '+ Créer'}
                       </button>
@@ -1568,7 +1567,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomEditCategoryInput(!customEditCategoryInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customEditCategoryInput ? 'Liste' : '+ Créer'}
                       </button>
@@ -1601,7 +1600,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomEditBrandInput(!customEditBrandInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customEditBrandInput ? 'Liste' : '+ Créer'}
                       </button>
@@ -1643,7 +1642,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onStockUpdated }) 
                       <button
                         type="button"
                         onClick={() => setCustomEditModelInput(!customEditModelInput)}
-                        className="text-[10px] text-slate-700 hover:text-slate-900 font-semibold"
+                        className="text-[11px] text-slate-700 hover:text-slate-900 font-semibold"
                       >
                         {customEditModelInput ? 'Liste' : '+ Créer'}
                       </button>

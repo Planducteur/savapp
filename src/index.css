@@ -7,6 +7,12 @@
   --forge-accent-ring: rgba(15, 23, 42, 0.25);
   --forge-glow-light: rgba(15, 23, 42, 0.06);
   --forge-glow-dark: rgba(255, 255, 255, 0.14);
+  --ui-bg: #f8fafc;
+  --ui-surface: #ffffff;
+  --ui-surface-subtle: #f1f5f9;
+  --ui-border: #e2e8f0;
+  --ui-text: #0f172a;
+  --ui-text-muted: #64748b;
 }
 
 @layer base {
@@ -338,6 +344,12 @@ select[data-forge-select-open="true"] + svg {
     --forge-accent: #f8fafc !important;
     --forge-accent-soft: rgba(248, 250, 252, 0.14) !important;
     --forge-accent-ring: rgba(248, 250, 252, 0.45) !important;
+    --ui-bg: #090d16;
+    --ui-surface: #0f172a;
+    --ui-surface-subtle: #151f33;
+    --ui-border: #29384f;
+    --ui-text: #f8fafc;
+    --ui-text-muted: #94a3b8;
     color-scheme: dark;
   }
 
@@ -431,10 +443,11 @@ select[data-forge-select-open="true"] + svg {
     background-color: #0f172a;
   }
 
-  /* Keep POS closed-register prompt delicately tinted dark instead of flat */
-  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="via-white"].pos-closed-banner {
-    background-image: linear-gradient(to right, rgba(244, 63, 94, 0.14), #0f172a 48%, rgba(16, 185, 129, 0.14));
-    border-color: rgba(244, 63, 94, 0.35);
+  /* Clean flat elevated POS closed-register prompt in dark mode */
+  html.dark .forge-canvas-light .pos-closed-banner {
+    background-image: none;
+    background-color: #0f172a;
+    border-color: #29384f;
   }
 
   /* Keep disabled toolbar buttons legible in dark mode */
@@ -706,6 +719,12 @@ select[data-forge-select-open="true"] + svg {
   /* Active ForgeUnderlineTabs — guarantee white text & white indicator bar */
   html.dark .forge-canvas-light [role="tablist"] button[aria-selected="true"] {
     color: #f8fafc;
+  }
+
+  @media (min-width: 640px) {
+    html.dark .forge-canvas-light .forge-underline-tab {
+      background-color: transparent !important;
+    }
   }
 
   html.dark .forge-canvas-light [role="tablist"] button[aria-selected="true"] > span.h-0\.5 {

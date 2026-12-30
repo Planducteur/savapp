@@ -65,7 +65,6 @@ import {
   GripVertical,
   Image as ImageIcon,
   Upload,
-  Sparkles,
   Wallet,
   Truck,
   Send,
@@ -927,7 +926,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Logo de l'Atelier / Enseigne */}
-            <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50/70 via-white to-sky-50/30 border border-dashed border-slate-300/90 hover:border-sky-300/80 transition-colors flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 hover:border-slate-400 transition-colors flex flex-col sm:flex-row sm:items-center gap-5">
               <input
                 id="shop-logo-upload"
                 type="file"
@@ -957,7 +956,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="w-9 h-9 rounded-xl bg-slate-100/80 group-hover:bg-sky-50/80 flex items-center justify-center transition-colors">
                       <ImageIcon className="w-5 h-5" />
                     </div>
-                    <span className="text-[10px] font-medium">Aucun logo</span>
+                    <span className="text-[11px] font-medium">Aucun logo</span>
                   </div>
                 )}
               </label>
@@ -966,7 +965,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <h4 className="text-sm font-bold text-slate-900">Logo de l'enseigne</h4>
                   {shopForm.logoUrl && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50/60 text-emerald-700 border border-emerald-200/60">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50/60 text-emerald-700 border border-emerald-200/60">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Configuré</span>
                     </span>
@@ -1592,7 +1591,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
                       </div>
                       {isSelected && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white shrink-0">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-900 text-white shrink-0">
                           <Check className="w-3 h-3" />
                           <span>Actif</span>
                         </span>
@@ -1852,10 +1851,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   SECTION ACTIVE
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-50 text-slate-900 border border-slate-200 font-semibold">
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-50 text-slate-900 border border-slate-200 font-semibold">
                   Personnalisable
                 </span>
               </div>
@@ -1903,14 +1902,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         {method.label}
                       </span>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border ${getSettingsFamilyBadge(
+                        className={`text-[11px] px-2 py-0.5 rounded-md font-semibold border ${getSettingsFamilyBadge(
                           method.family
                         )}`}
                       >
                         {method.badge || method.family}
                       </span>
                       {method.isDefault && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-md font-medium bg-slate-200 text-slate-700">
+                        <span className="text-[11px] px-2 py-0.5 rounded-md font-medium bg-slate-200 text-slate-700">
                           Par défaut
                         </span>
                       )}
@@ -2114,7 +2113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <div className="font-bold text-slate-900 flex items-center gap-1.5">
                                 <span>{user.name}</span>
                                 {isSelf && (
-                                  <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-semibold">
+                                  <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-semibold">
                                     Vous
                                   </span>
                                 )}
@@ -2151,19 +2150,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <td className="py-3 px-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {isLocked && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-semibold border border-rose-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-semibold border border-rose-200">
                                 <Lock className="w-3 h-3" />
                                 <span>Verrouillé</span>
                               </span>
                             )}
                             {user.hasPasskey && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[10px] font-semibold border border-slate-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[11px] font-semibold border border-slate-200">
                                 <Fingerprint className="w-3 h-3" />
                                 <span>Passkey</span>
                               </span>
                             )}
                             {user.has2FA && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[10px] font-semibold border border-slate-200">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-900 text-[11px] font-semibold border border-slate-200">
                                 <KeyRound className="w-3 h-3" />
                                 <span>2FA</span>
                               </span>

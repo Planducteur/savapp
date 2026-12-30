@@ -177,7 +177,7 @@ export const PublicLoyaltyCardView: React.FC<{ token: string }> = ({ token }) =>
             <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-tr from-slate-900 via-slate-900 to-rose-950 text-white shadow-xl space-y-5">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-[10px] uppercase tracking-widest text-white/70 font-semibold">
+                  <div className="text-[11px] uppercase tracking-widest text-white/70 font-semibold">
                     Carte Fidélité Atelier
                   </div>
                   <div className="text-sm font-bold text-rose-200 mt-0.5">{card.shopName}</div>
@@ -189,11 +189,11 @@ export const PublicLoyaltyCardView: React.FC<{ token: string }> = ({ token }) =>
 
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[10px] uppercase tracking-wider text-white/65">Titulaire</div>
+                  <div className="text-[11px] uppercase tracking-wider text-white/65">Titulaire</div>
                   <div className="text-lg font-bold truncate">{card.holderName}</div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-[10px] uppercase tracking-wider text-white/65">Solde points</div>
+                  <div className="text-[11px] uppercase tracking-wider text-white/65">Solde points</div>
                   <div className="text-2xl font-bold font-mono text-rose-300 leading-none">
                     {card.points} pts
                   </div>
@@ -201,7 +201,7 @@ export const PublicLoyaltyCardView: React.FC<{ token: string }> = ({ token }) =>
                     Remise : <span className="font-semibold">{card.discountEuro}</span>
                   </div>
                   {card.pointsExpiresAt && Number.isFinite(Date.parse(card.pointsExpiresAt)) && (
-                    <div className="text-[10px] text-rose-200/90 mt-0.5">
+                    <div className="text-[11px] text-rose-200/90 mt-0.5">
                       Valables jusqu&apos;au {new Date(card.pointsExpiresAt).toLocaleDateString('fr-FR')}
                     </div>
                   )}

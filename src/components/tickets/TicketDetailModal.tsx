@@ -718,7 +718,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                       <div className="w-10 h-10 rounded border border-slate-300 bg-white p-0.5 overflow-hidden shrink-0 flex items-center justify-center">
                         <PatternPreviewSvg sequence={ticket.device.unlockPatternSequence} size={36} />
                       </div>
-                      <span className="font-mono text-[10px] text-slate-700">Schéma</span>
+                      <span className="font-mono text-[11px] text-slate-700">Schéma</span>
                     </div>
                   ) : (
                     <span className="font-mono text-slate-800 font-medium">{ticket.device.passcode || 'Aucun'}</span>
@@ -904,7 +904,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                         <tr key={p.partId} className="hover:bg-slate-50">
                           <td className="px-3 py-2 font-sans font-medium text-slate-900">
                             {p.partName}
-                            <span className="block text-[10px] text-slate-400 font-mono">{p.sku}</span>
+                            <span className="block text-[11px] text-slate-400 font-mono">{p.sku}</span>
                           </td>
                           <td className="px-3 py-2 text-right">{p.quantity}</td>
                           <td className="px-3 py-2 text-right">{p.unitPriceHT.toFixed(2)} €</td>
@@ -920,7 +920,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                   handleReturnPartToStock(p.partId, p.partName, p.quantity)
                                 }
                                 title="Retourner 1 unité en stock atelier"
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold bg-amber-50/70 hover:bg-amber-100/80 text-amber-800 border border-amber-200/70 transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-amber-50/70 hover:bg-amber-100/80 text-amber-800 border border-amber-200/70 transition-colors cursor-pointer"
                               >
                                 <RotateCcw className="w-3 h-3" />
                                 <span>-1 stock</span>
@@ -1327,7 +1327,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 </div>
 
                                 {availableCreditNotes.length === 0 && (
-                                  <p className="text-[10px] text-slate-400">
+                                  <p className="text-[11px] text-slate-400">
                                     Aucun avoir actif en attente. Saisissez un numéro AV-... ou émettez un avoir depuis Factures.
                                   </p>
                                 )}
@@ -1392,7 +1392,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 </div>
 
                                 {availableVouchers.length === 0 && (
-                                  <p className="text-[10px] text-slate-400">
+                                  <p className="text-[11px] text-slate-400">
                                     Aucun bon d'achat valide disponible. Créez-en dans Factures / Avoirs &amp; Bons.
                                   </p>
                                 )}
@@ -1434,7 +1434,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-1">
-                                  <span className="text-[10px] text-slate-400 mr-1">Raccourcis :</span>
+                                  <span className="text-[11px] text-slate-400 mr-1">Raccourcis :</span>
                                   {[
                                     { code: 'PROMO10', mode: 'percent' as const, value: 10, label: 'PROMO10 (-10%)' },
                                     { code: 'PROMO15', mode: 'percent' as const, value: 15, label: 'PROMO15 (-15%)' },
@@ -1445,7 +1445,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                       key={preset.code}
                                       type="button"
                                       onClick={() => handleApplyPresetPromo(preset.code, preset.mode, preset.value)}
-                                      className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-900 hover:bg-slate-900/60 text-slate-200 border border-slate-700 rounded transition-colors"
+                                      className="px-1.5 py-0.5 text-[11px] font-semibold bg-slate-900 hover:bg-slate-900/60 text-slate-200 border border-slate-700 rounded transition-colors"
                                     >
                                       {preset.label}
                                     </button>

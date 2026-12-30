@@ -26,7 +26,6 @@ import {
   Search,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Unlock,
   X,
 } from 'lucide-react';
@@ -669,12 +668,12 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                             <h3 className="text-sm font-bold text-slate-900 truncate">
                               {mod.displayName || mod.name}
                             </h3>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
                               v{mod.latestVersion}
                             </span>
                             {mod.installed && (
                               <span
-                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border ${
                                   mod.updateAvailable
                                     ? 'bg-slate-50 text-slate-900 border-slate-200'
                                     : 'bg-slate-50 text-slate-900 border-slate-200'
@@ -723,7 +722,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                       </p>
 
                       {latestMeta?.dependencies && Object.keys(latestMeta.dependencies).length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
                           <span className="font-semibold">Dépendances :</span>
                           {Object.entries(latestMeta.dependencies).map(([dep, ver]) => (
                             <span
@@ -794,7 +793,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-slate-700" />
+                <RefreshCw className="w-4 h-4 text-slate-700" />
                 <span>Mises à jour de l&apos;application sav.app &amp; des modules</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -837,7 +836,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                           : `sav.app est à jour (v${updateCheck.currentVersion})`}
                       </span>
                       {updateCheck.latestRelease?.mandatory && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200">
                           Obligatoire
                         </span>
                       )}
@@ -870,7 +869,7 @@ export const SyncStorePanel: React.FC<SyncStorePanelProps> = ({
                         </span>
                       </button>
                       {updateCheck.latestRelease.sha256 && (
-                        <span className="text-[10px] font-mono text-slate-500">
+                        <span className="text-[11px] font-mono text-slate-500">
                           {formatBytes(updateCheck.latestRelease.sizeBytes)} · SHA-256{' '}
                           {updateCheck.latestRelease.sha256.slice(0, 12)}…
                         </span>
