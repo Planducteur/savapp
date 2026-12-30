@@ -15,6 +15,7 @@ import {
 import { api, DEFAULT_DB_CONFIG, DEFAULT_PAYMENT_METHODS } from '@/src/services/api';
 import { systemService } from '@/src/services/systemService';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
+import { BrandMark } from '@/src/components/common/BrandMark';
 import {
   getPasswordRules,
   validateStrongPassword,
@@ -628,12 +629,8 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md px-6 py-4">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm overflow-hidden shrink-0">
-              <img
-                src="/favicon.svg"
-                alt={APP_BRAND_NAME}
-                className="w-full h-full object-contain"
-              />
+            <div className="w-9 h-9 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm overflow-hidden shrink-0 text-slate-900">
+              <BrandMark className="w-full h-full" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -645,23 +642,6 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                 </span>
               </div>
             </div>
-          </div>
-          <div className="hidden sm:flex items-center gap-1.5" data-no-translate>
-            {SUPPORTED_LANGUAGES.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => handleSelectLanguage(opt.code)}
-                title={opt.nativeName}
-                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                  language === opt.code && languageChosen
-                    ? 'bg-blue-600 text-white border border-blue-500'
-                    : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700'
-                }`}
-              >
-                {opt.shortCode}
-              </button>
-            ))}
           </div>
         </div>
       </header>
