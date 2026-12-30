@@ -3758,14 +3758,18 @@ try {
             case 'project/info':
                 savapp_php_require_mutation_auth($rootDir, $cfg, true);
                 header('Cache-Control: no-store');
+                $coreVer = savapp_read_core_version($rootDir);
                 $mfPath = $installDir . '/savapp-manifest.json';
                 $manifest = is_file($mfPath)
                     ? (json_decode((string)@file_get_contents($mfPath), true) ?: [])
-                    : ['name' => 'sav.app Enterprise', 'version' => '2.7.0', 'architecture' => 'prestashop-php-compiled'];
+                    : ['name' => $coreVer['name'], 'architecture' => 'prestashop-php-compiled'];
+                $manifest['version'] = $coreVer['version'];
+                $manifest['channel'] = $coreVer['channel'];
                 $mods = savapp_read_modules_from_disk($modulesDir);
                 echo json_encode([
                     'success' => true,
                     'manifest' => $manifest,
+                    'version' => $coreVer,
                     'runtime' => 'php',
                     'phpVersion' => PHP_VERSION,
                     'modulesCount' => count($mods),

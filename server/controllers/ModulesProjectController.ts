@@ -19,6 +19,7 @@ import {
   UNPACK_PROJECT_DIR,
   validatePrefix,
 } from '../config/constants';
+import { readCoreVersionInfo } from '../config/version';
 import {
   currentDbConfig,
   DbAdapter,
@@ -729,10 +730,11 @@ export function registerModulesAndProjectRoutes(app: Express) {
   app.get('/api/v1/project/info', requireDbAuthIfUsersExist, requireRole(['admin']), (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
+      const versionInfo = readCoreVersionInfo();
       const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
       const manifest = fs.existsSync(manifestPath)
-        ? safeJsonParse(fs.readFileSync(manifestPath, 'utf8'), {})
-        : { name: 'sav.app Enterprise', version: '2.7.0', architecture: 'prestashop-modular' };
+        ? { ...safeJsonParse(fs.readFileSync(manifestPath, 'utf8'), {}), version: versionInfo.version, channel: versionInfo.channel }
+        : { name: 'SAV.APP', version: versionInfo.version, channel: versionInfo.channel, architecture: 'prestashop-modular' };
       const fsModules = readFilesystemModules();
       res.json({
         success: true,
@@ -765,7 +767,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         }
       }
 
-      const phpRootFiles = ['index.php', '.htaccess', 'metadata.json', '.env.example'];
+      const phpRootFiles = ['index.php', '.htaccess', 'metadata.json', 'version.json', '.env.example'];
       for (const fileName of phpRootFiles) {
         const abs = path.resolve(ROOT_DIR, fileName);
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
@@ -801,9 +803,11 @@ export function registerModulesAndProjectRoutes(app: Express) {
         : {};
       const fsModules = readFilesystemModules();
 
+      const versionInfo = readCoreVersionInfo();
       const projectMeta = {
-        name: baseManifest.name || 'sav.app Enterprise',
-        version: baseManifest.version || '2.7.0',
+        name: baseManifest.name || versionInfo.name || 'SAV.APP',
+        version: versionInfo.version,
+        channel: versionInfo.channel,
         architecture: 'prestashop-modular',
         buildTarget: target,
         compiledFrontend: true,

@@ -20,8 +20,21 @@ import {
   validateStrongPassword,
 } from '@/src/utils/passwordPolicy';
 import {
+  APP_BRAND_NAME,
+  APP_COPYRIGHT,
+  APP_FULL_VERSION,
+  APP_SHORT_VERSION,
+} from '@/src/utils/appVersion';
+import {
+  useI18n,
+  INSTALLER_TRANSLATIONS,
+  SUPPORTED_LANGUAGES,
+  type AppLanguage,
+} from '@/src/i18n';
+import {
   Server,
   Database,
+  Globe,
   CheckCircle2,
   AlertTriangle,
   XCircle,
@@ -119,8 +132,16 @@ const getFamilyIcon = (family: PaymentMethodFamily) => {
 };
 
 export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallationFinished }) => {
+  const { language, setLanguage } = useI18n();
+  const [languageChosen, setLanguageChosen] = useState<boolean>(false);
+  const i18n = INSTALLER_TRANSLATIONS[language];
   const [currentStep, setCurrentStep] = useState<InstallerStep>('welcome');
-  const [licenseAccepted, setLicenseAccepted] = useState(true);
+  const [licenseAccepted, setLicenseAccepted] = useState(false);
+
+  const handleSelectLanguage = (code: AppLanguage) => {
+    setLanguage(code);
+    setLanguageChosen(true);
+  };
 
   const [systemChecks, setSystemChecks] = useState<SystemCheckItem[]>([]);
   const [checksLoading, setChecksLoading] = useState(false);
@@ -543,6 +564,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       shopInfo: {
         ...shopInfo,
         name: shopInfo.name.trim() || 'Mon Atelier SAV',
+        language,
       },
       adminAccount: {
         ...adminAccount,
@@ -586,13 +608,13 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
   };
 
   const stepList = [
-    { id: 'welcome', label: '1. Bienvenue & Licence' },
-    { id: 'system_check', label: '2. Prérequis Système' },
-    { id: 'database', label: '3. Base de Données' },
-    { id: 'shop_info', label: '4. Atelier, Logo & Paiements' },
-    { id: 'admin_account', label: '5. Compte Administrateur' },
-    { id: 'progress', label: '6. Installation' },
-    { id: 'complete', label: '7. Terminé' },
+    { id: 'welcome', label: i18n.steps.welcome },
+    { id: 'system_check', label: i18n.steps.system_check },
+    { id: 'database', label: i18n.steps.database },
+    { id: 'shop_info', label: i18n.steps.shop_info },
+    { id: 'admin_account', label: i18n.steps.admin_account },
+    { id: 'progress', label: i18n.steps.progress },
+    { id: 'complete', label: i18n.steps.complete },
   ];
 
   return (
@@ -601,17 +623,40 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
       <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md px-6 py-4">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-base shadow-sm">
-              S
+            <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm overflow-hidden shrink-0">
+              <img
+                src="/favicon.svg"
+                alt={APP_BRAND_NAME}
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-white">sav.app</span>
+                <span className="text-base font-bold tracking-tight text-white uppercase">
+                  {APP_BRAND_NAME}
+                </span>
                 <span className="text-xs px-2 py-0.5 rounded bg-blue-950 text-blue-400 border border-blue-800/80 font-mono">
-                  Assistant d'Installation v2.4
+                  {i18n.headerBadge} v{APP_SHORT_VERSION}
                 </span>
               </div>
             </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-1.5" data-no-translate>
+            {SUPPORTED_LANGUAGES.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => handleSelectLanguage(opt.code)}
+                title={opt.nativeName}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  language === opt.code && languageChosen
+                    ? 'bg-blue-600 text-white border border-blue-500'
+                    : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-100 hover:border-slate-700'
+                }`}
+              >
+                {opt.shortCode}
+              </button>
+            ))}
           </div>
         </div>
       </header>
@@ -623,7 +668,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
           <div className="md:col-span-4 bg-slate-900/60 p-6 border-b md:border-b-0 md:border-r border-slate-800 flex flex-col justify-between">
             <div className="space-y-4">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                Étapes d'Installation
+                {i18n.sidebarTitle}
               </span>
 
               <nav className="space-y-1">
@@ -662,51 +707,95 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
             </div>
 
             <div className="pt-6 border-t border-slate-800/80 text-[11px] text-slate-500 space-y-1 font-mono">
-              <div>Version Core : 2.4.0-stable</div>
+              <div>{i18n.versionCore} : {APP_FULL_VERSION}</div>
             </div>
           </div>
 
           {/* Step Content Viewport */}
           <div className="md:col-span-8 p-6 sm:p-8 flex flex-col justify-between bg-slate-950">
-            {/* Step 1: Welcome & License */}
+            {/* Step 1: Language Selection & License */}
             {currentStep === 'welcome' && (
               <div className="space-y-4">
                 <div>
                   <h2 className="text-lg font-bold text-white tracking-tight">
-                    Bienvenue dans l'assistant d'installation sav.app
+                    {i18n.welcome.title} {APP_BRAND_NAME}
                   </h2>
                 </div>
 
-                <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 text-xs space-y-2">
-                  <span className="font-semibold text-slate-200 block">
-                    Contrat de Licence Logicielle & Conditions d'Utilisation
-                  </span>
-                  <div className="p-3 bg-slate-950 rounded border border-slate-800/80 max-h-32 overflow-y-auto text-slate-400 text-[11px] font-mono leading-relaxed">
-                    sav.app — Logiciel Open-Source de Gestion d'Atelier Électronique et SAV.<br />
-                    Licence AGPLv3 / Apache 2.0.<br /><br />
-                    1. Vous êtes autorisé à héberger, modifier et déployer sav.app sur vos propres serveurs MariaDB / MySQL.<br />
-                    2. Le module NF525 garantit l'inaltérabilité et la conservation sécurisée des données de caisse conformément à la loi anti-fraude TVA 2018.<br />
-                    3. La responsabilité des télédéclarations comptables incombe à l'exploitant de l'atelier conformément aux normes de facturation électronique (Factur-X / impots.gouv.fr).
+                {/* Mandatory Language Selection BEFORE accepting license */}
+                <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 text-xs space-y-3">
+                  <div className="flex items-center gap-2 font-semibold text-slate-200">
+                    <Globe className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span>{i18n.welcome.chooseLanguageTitle}</span>
                   </div>
-                  <label className="flex items-center gap-2 pt-2 text-xs text-slate-300 cursor-pointer">
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {i18n.welcome.chooseLanguageHint}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-no-translate>
+                    {SUPPORTED_LANGUAGES.map((opt) => {
+                      const isSelected = languageChosen && language === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => handleSelectLanguage(opt.code)}
+                          className={`px-3 py-2.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1 ${
+                            isSelected
+                              ? 'bg-blue-600/20 border-blue-500 text-white ring-1 ring-blue-500/40'
+                              : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                          }`}
+                        >
+                          <span className="text-lg leading-none" aria-hidden="true">{opt.flag}</span>
+                          <span className="text-[11px] font-semibold">{opt.nativeName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* License Agreement (unlocked once a language is chosen) */}
+                <div
+                  className={`p-4 bg-slate-900 rounded-xl border border-slate-800 text-xs space-y-2 transition-opacity ${
+                    languageChosen ? 'opacity-100' : 'opacity-60'
+                  }`}
+                >
+                  <span className="font-semibold text-slate-200 block">
+                    {i18n.welcome.licenseTitle}
+                  </span>
+                  <div className="p-3 bg-slate-950 rounded border border-slate-800/80 max-h-32 overflow-y-auto text-slate-400 text-[11px] font-mono leading-relaxed space-y-1.5">
+                    {i18n.welcome.licenseBody.map((line, idx) => (
+                      <p key={idx}>{line}</p>
+                    ))}
+                  </div>
+                  {!languageChosen && (
+                    <p className="text-[11px] text-amber-400 pt-1">
+                      {i18n.welcome.languageRequiredHint}
+                    </p>
+                  )}
+                  <label
+                    className={`flex items-center gap-2 pt-2 text-xs ${
+                      languageChosen ? 'text-slate-300 cursor-pointer' : 'text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
                     <input
                       type="checkbox"
+                      disabled={!languageChosen}
                       checked={licenseAccepted}
                       onChange={(e) => setLicenseAccepted(e.target.checked)}
-                      className="rounded bg-slate-800 border-slate-700 text-blue-600"
+                      className="rounded bg-slate-800 border-slate-700 text-blue-600 disabled:opacity-50"
                     />
-                    <span>J'accepte les termes de la licence et les conditions d'utilisation</span>
+                    <span>{i18n.welcome.acceptLicense}</span>
                   </label>
                 </div>
 
                 <div className="flex justify-end pt-4 border-t border-slate-800">
                   <button
                     type="button"
-                    disabled={!licenseAccepted}
+                    disabled={!languageChosen || !licenseAccepted}
                     onClick={() => setCurrentStep('system_check')}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors"
+                    className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow-md transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
-                    <span>Continuer vers les Prérequis</span>
+                    <span>{i18n.welcome.continueBtn}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -1886,7 +1975,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
       {/* Footer */}
       <footer className="border-t border-slate-900 bg-slate-950 py-3 text-center text-xs text-slate-600 font-mono">
-        sav.app Enterprise Installer · Conforme Art. 286 I-3° bis du CGI (Anti-Fraude TVA)
+        {APP_COPYRIGHT}
       </footer>
 
       {/* Payment Toast Notification */}

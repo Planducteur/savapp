@@ -8,6 +8,7 @@ import { SsoStatusInfo, User } from '@/src/types';
 import { api } from '@/src/services/api';
 import { httpClient } from '@/src/services/httpClient';
 import { systemService } from '@/src/services/systemService';
+import { useI18n, SUPPORTED_LANGUAGES } from '@/src/i18n';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   FORGE_EASE,
@@ -65,6 +66,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   initialAuthTokens,
   onClearAuthTokens,
 }) => {
+  const { language, setLanguage } = useI18n();
   const [mode, setMode] = useState<AuthScreenMode>(() =>
     initialAuthTokens?.resetToken ? 'reset_confirm' : 'login'
   );
@@ -743,9 +745,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </AnimatePresence>
         </ForgeSpotlightCard>
 
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-          <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
-          <span>Session Ed25519 · Cookies HttpOnly · Audit NF525 actif</span>
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex items-center justify-center gap-1.5" data-no-translate>
+            {SUPPORTED_LANGUAGES.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setLanguage(opt.code)}
+                title={opt.nativeName}
+                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1 ${
+                  language === opt.code
+                    ? 'bg-slate-800 text-white border border-slate-600'
+                    : 'text-slate-500 border border-transparent hover:text-slate-200 hover:bg-slate-900'
+                }`}
+              >
+                <span aria-hidden="true">{opt.flag}</span>
+                <span>{opt.shortCode}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+            <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
+            <span>Session Ed25519 · Cookies HttpOnly · Audit NF525 actif</span>
+          </div>
         </div>
       </motion.div>
     </div>

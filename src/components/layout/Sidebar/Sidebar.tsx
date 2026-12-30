@@ -31,6 +31,9 @@ import {
   LayoutDashboard,
   Calculator,
   Sparkles,
+  Pin,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 export type DashboardTab =
@@ -100,10 +103,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         m.hooks.includes('displayInterventionsModule'))
   );
 
-  // Collapsible section states persisted in localStorage
+  // Collapsible & pinnable section states persisted in localStorage
+  const [isOperationsPinned, setIsOperationsPinned] = React.useState(() => {
+    try {
+      return localStorage.getItem('savapp_sidebar_ops_pinned') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [isAdminPinned, setIsAdminPinned] = React.useState(() => {
+    try {
+      return localStorage.getItem('savapp_sidebar_admin_pinned') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   const [isOperationsOpen, setIsOperationsOpen] = React.useState(() => {
     try {
-      return localStorage.getItem('savapp_sidebar_ops_open') === 'true';
+      return (
+        localStorage.getItem('savapp_sidebar_ops_pinned') === 'true' ||
+        localStorage.getItem('savapp_sidebar_ops_open') === 'true'
+      );
     } catch {
       return false;
     }
@@ -111,13 +133,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [isAdminOpen, setIsAdminOpen] = React.useState(() => {
     try {
-      return localStorage.getItem('savapp_sidebar_admin_open') === 'true';
+      return (
+        localStorage.getItem('savapp_sidebar_admin_pinned') === 'true' ||
+        localStorage.getItem('savapp_sidebar_admin_open') === 'true'
+      );
     } catch {
       return false;
     }
   });
 
   const toggleOperations = () => {
+    if (isOperationsPinned) return;
     const next = !isOperationsOpen;
     setIsOperationsOpen(next);
     try {
@@ -126,10 +152,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const toggleAdmin = () => {
+    if (isAdminPinned) return;
     const next = !isAdminOpen;
     setIsAdminOpen(next);
     try {
       localStorage.setItem('savapp_sidebar_admin_open', String(next));
+    } catch {}
+  };
+
+  const toggleOperationsPin = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !isOperationsPinned;
+    setIsOperationsPinned(next);
+    if (next) {
+      setIsOperationsOpen(true);
+      try {
+        localStorage.setItem('savapp_sidebar_ops_open', 'true');
+      } catch {}
+    }
+    try {
+      localStorage.setItem('savapp_sidebar_ops_pinned', String(next));
+    } catch {}
+  };
+
+  const toggleAdminPin = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !isAdminPinned;
+    setIsAdminPinned(next);
+    if (next) {
+      setIsAdminOpen(true);
+      try {
+        localStorage.setItem('savapp_sidebar_admin_open', 'true');
+      } catch {}
+    }
+    try {
+      localStorage.setItem('savapp_sidebar_admin_pinned', String(next));
     } catch {}
   };
 
@@ -343,14 +400,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <motion.span
             layoutId="sidebar-active-bg"
             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="absolute inset-0 bg-slate-900 rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="absolute inset-0 bg-slate-900 dark:bg-slate-800 dark:border dark:border-slate-600 rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.08)]"
           />
         )}
         <div
           className={`relative z-10 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
             isActive
               ? 'bg-white/15 text-white'
-              : 'bg-slate-100/90 text-slate-600 group-hover:bg-slate-200/80 group-hover:text-slate-900'
+              : 'bg-slate-100/90 text-slate-600 group-hover:bg-slate-200/80 group-hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300 dark:group-hover:bg-slate-700 dark:group-hover:text-white'
           }`}
         >
           <IconComponent className="w-3.5 h-3.5" />
@@ -421,35 +478,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Section 2 : Documents & Suivi Opérations */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
           {!isRail ? (
-            <button
-              type="button"
-              onClick={toggleOperations}
-              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-700 transition-colors"
-            >
-              <span>Documents & Opérations</span>
-              <span className="text-[11px] font-mono">{isOperationsOpen ? '▼' : '▶'}</span>
-            </button>
+            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white/95 backdrop-blur-sm flex items-center justify-between gap-1 group/sec">
+              <button
+                type="button"
+                onClick={toggleOperations}
+                title={isOperationsPinned ? 'Section épinglée' : undefined}
+                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors rounded-md ${
+                  isOperationsPinned
+                    ? 'text-slate-700 cursor-default'
+                    : 'text-slate-400 hover:text-slate-700 cursor-pointer'
+                }`}
+              >
+                <span>Documents &amp; Opérations</span>
+                {!isOperationsPinned &&
+                  (isOperationsOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                  ))}
+              </button>
+              <button
+                type="button"
+                onClick={toggleOperationsPin}
+                aria-pressed={isOperationsPinned}
+                title={isOperationsPinned ? 'Désépingler cette section' : 'Épingler cette section'}
+                aria-label={isOperationsPinned ? 'Désépingler cette section' : 'Épingler cette section'}
+                className={`p-1 rounded-md transition-all cursor-pointer shrink-0 ${
+                  isOperationsPinned
+                    ? 'text-slate-900 bg-slate-100 hover:bg-slate-200'
+                    : 'text-slate-400 opacity-70 hover:opacity-100 hover:text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Pin className={`w-3 h-3 transition-transform ${isOperationsPinned ? 'fill-current rotate-0' : 'rotate-45'}`} />
+              </button>
+            </div>
           ) : (
             <div className="my-1 border-t border-slate-200" />
           )}
-          {(isRail || isOperationsOpen) && <div className="space-y-1 pt-1">{operationsItems.map(renderNavItem)}</div>}
+          {(isRail || isOperationsOpen || isOperationsPinned) && (
+            <div className="space-y-1 pt-1">{operationsItems.map(renderNavItem)}</div>
+          )}
         </div>
 
         {/* Section 3 : Administration & Réglages */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
           {!isRail ? (
-            <button
-              type="button"
-              onClick={toggleAdmin}
-              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-700 transition-colors"
-            >
-              <span>Administration & Config</span>
-              <span className="text-[11px] font-mono">{isAdminOpen ? '▼' : '▶'}</span>
-            </button>
+            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white/95 backdrop-blur-sm flex items-center justify-between gap-1 group/sec">
+              <button
+                type="button"
+                onClick={toggleAdmin}
+                title={isAdminPinned ? 'Section épinglée' : undefined}
+                className={`flex-1 flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors rounded-md ${
+                  isAdminPinned
+                    ? 'text-slate-700 cursor-default'
+                    : 'text-slate-400 hover:text-slate-700 cursor-pointer'
+                }`}
+              >
+                <span>Administration &amp; Config</span>
+                {!isAdminPinned &&
+                  (isAdminOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                  ))}
+              </button>
+              <button
+                type="button"
+                onClick={toggleAdminPin}
+                aria-pressed={isAdminPinned}
+                title={isAdminPinned ? 'Désépingler cette section' : 'Épingler cette section'}
+                aria-label={isAdminPinned ? 'Désépingler cette section' : 'Épingler cette section'}
+                className={`p-1 rounded-md transition-all cursor-pointer shrink-0 ${
+                  isAdminPinned
+                    ? 'text-slate-900 bg-slate-100 hover:bg-slate-200'
+                    : 'text-slate-400 opacity-70 hover:opacity-100 hover:text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Pin className={`w-3 h-3 transition-transform ${isAdminPinned ? 'fill-current rotate-0' : 'rotate-45'}`} />
+              </button>
+            </div>
           ) : (
             <div className="my-1 border-t border-slate-200" />
           )}
-          {(isRail || isAdminOpen) && (
+          {(isRail || isAdminOpen || isAdminPinned) && (
             <div className="space-y-1 pt-1">
               {adminItems.map((item) => {
                 if (item.adminOnly && !isAdmin) return null;

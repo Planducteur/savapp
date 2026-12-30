@@ -61,6 +61,8 @@ export interface ShopInfo {
   stockReplenishmentLookbackDays?: number;
   stockDefaultLeadTimeDays?: number;
   stockTargetCoverageDays?: number;
+  language?: 'fr' | 'en' | 'de' | 'es' | 'it';
+  theme?: 'light' | 'dark' | 'system';
 }
 
 export interface Client {

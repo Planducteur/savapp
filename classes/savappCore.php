@@ -1369,3 +1369,27 @@ function savapp_remove_install_lock(string $rootDir): bool {
     return $ok;
 }
 
+function savapp_read_core_version(string $rootDir): array {
+    $root = rtrim($rootDir, '/\\');
+    $versionFile = $root . '/version.json';
+    $legacyManifest = $root . '/install/savapp-manifest.json';
+    $meta = is_file($versionFile) ? (json_decode((string)@file_get_contents($versionFile), true) ?: []) : [];
+    $legacy = is_file($legacyManifest) ? (json_decode((string)@file_get_contents($legacyManifest), true) ?: []) : [];
+    $name = trim((string)($meta['name'] ?? '')) ?: 'SAV.APP';
+    $version = trim((string)($meta['version'] ?? '')) ?: (trim((string)($legacy['version'] ?? '')) ?: '2.7.0');
+    $channel = trim((string)($meta['channel'] ?? '')) ?: 'stable';
+    $copyright = trim((string)($meta['copyright'] ?? '')) ?: (strtoupper($name) . ' — Tous droits réservés');
+    $parts = explode('.', ltrim($version, 'vV'));
+    $shortVersion = count($parts) >= 2 ? ($parts[0] . '.' . $parts[1]) : $version;
+    return [
+        'name' => $name,
+        'version' => $version,
+        'channel' => $channel,
+        'releasedAt' => isset($meta['releasedAt']) ? (string)$meta['releasedAt'] : null,
+        'copyright' => $copyright,
+        'fullVersion' => $channel !== '' ? "{$version}-{$channel}" : $version,
+        'shortVersion' => $shortVersion,
+    ];
+}
+
+

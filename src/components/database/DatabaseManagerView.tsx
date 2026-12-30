@@ -719,50 +719,50 @@ export const DatabaseManagerView: React.FC = () => {
       {activeTab === 'export_sql' && (
         <div className="space-y-6">
           {/* Header Summary Card */}
-          <div className="p-6 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-900 text-white rounded-2xl shadow-md border border-slate-800 space-y-4">
+          <div className="p-6 bg-white text-slate-900 rounded-2xl shadow-xs border border-slate-200 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-500/20 text-slate-300 text-[11px] font-semibold mb-2 border border-slate-400/30">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold mb-2 border border-slate-200">
                   <Sparkles className="w-3.5 h-3.5 text-slate-500" />
                   <span>Export Direct depuis le Stockage Local (LocalStorage)</span>
                 </div>
-                <h2 className="text-lg font-bold text-white tracking-tight">
+                <h2 className="text-lg font-bold text-slate-900 tracking-tight">
                   Export &amp; Import de Base de Données
                 </h2>
-                <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
+                <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
                   Exportez ou restaurez vos données (clients, dossiers SAV, stocks et journaux NF525) au format <strong>SQL</strong> ou <strong>JSON</strong>.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="inline-flex items-center rounded-xl border border-slate-700/80 bg-slate-800/90 shadow-sm overflow-hidden divide-x divide-slate-700/80">
+                <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 bg-slate-50 shadow-2xs overflow-hidden divide-x divide-slate-200">
                   <button
                     type="button"
                     onClick={handleDownloadCustomDump}
-                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
                     title="Exporter les données dans un dump SQL formaté pour OVH ou Hostinger"
                   >
-                    <Download className="w-4 h-4 text-slate-300" />
+                    <Download className="w-4 h-4 text-slate-600" />
                     <span>Exporter Dump SQL Formaté</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleDownloadJsonBackup}
-                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
                     title="Exporter l'intégralité des données et paramètres en JSON pour migration rapide"
                   >
-                    <FileCheck2 className="w-4 h-4 text-slate-300" />
+                    <FileCheck2 className="w-4 h-4 text-slate-600" />
                     <span>Exporter JSON (.json)</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-2 px-3.5 py-2.5 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
                     title="Importer et restaurer une sauvegarde .sql ou .json"
                   >
-                    <Upload className="w-4 h-4 text-slate-300" />
+                    <Upload className="w-4 h-4 text-slate-600" />
                     <span>Restaurer (.sql / .json)</span>
                   </button>
                 </div>
@@ -770,51 +770,51 @@ export const DatabaseManagerView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyCustomDump}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700/80 transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold border border-slate-200 shadow-2xs transition-all cursor-pointer"
                 >
-                  {copiedCustomSql ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedCustomSql ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-600" />}
                   <span>{copiedCustomSql ? 'Copié !' : 'Copier SQL'}</span>
                 </button>
               </div>
             </div>
 
             {/* Live Data Badges Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 pt-2 border-t border-slate-800/80">
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Clients RGPD</span>
-                <span className="text-base font-bold text-white font-mono">{localStats.clients}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 pt-3 border-t border-slate-100">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Clients RGPD</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.clients}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Dossiers SAV</span>
-                <span className="text-base font-bold text-slate-500 font-mono">{localStats.tickets}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Dossiers SAV</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.tickets}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Factures</span>
-                <span className="text-base font-bold text-slate-300 font-mono">{localStats.invoices}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Factures</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.invoices}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Devis</span>
-                <span className="text-base font-bold text-slate-300 font-mono">{localStats.devis}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Devis</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.devis}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Pièces & Stock</span>
-                <span className="text-base font-bold text-slate-500 font-mono">{localStats.inventory}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Pièces & Stock</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.inventory}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Ventes Caisse</span>
-                <span className="text-base font-bold text-slate-500 font-mono">{localStats.salesCount}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Ventes Caisse</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.salesCount}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Audit NF525</span>
-                <span className="text-base font-bold text-slate-300 font-mono">{localStats.auditLogs}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Audit NF525</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.auditLogs}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Utilisateurs</span>
-                <span className="text-base font-bold text-slate-200 font-mono">{localStats.users}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Utilisateurs</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.users}</span>
               </div>
-              <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Référentiel</span>
-                <span className="text-base font-bold text-slate-300 font-mono">{localStats.catalogsCount}</span>
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold block">Référentiel</span>
+                <span className="text-base font-bold text-slate-900 font-mono">{localStats.catalogsCount}</span>
               </div>
             </div>
           </div>
@@ -1135,14 +1135,14 @@ export const DatabaseManagerView: React.FC = () => {
       {activeTab === 'hosting' && (
         <div className="space-y-6">
           {/* Live Connection & Sync Status Banner */}
-          <div className="p-5 rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-900 text-white shadow-md flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0">
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4 min-w-0">
             <div className="flex items-start gap-3 min-w-0 max-w-full flex-1">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-slate-800 border border-slate-700 text-white">
-                <Database className="w-5 h-5 text-slate-300" />
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 border border-slate-200 text-slate-700">
+                <Database className="w-5 h-5 text-slate-700" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-sm text-white break-all sm:break-normal">
+                  <span className="font-bold text-sm text-slate-900 break-all sm:break-normal">
                     {dbConfig.isConnected
                       ? `Connecté à ${dbConfig.database} (${dbConfig.host}:${dbConfig.port})`
                       : 'Aucune base de données SQL connectée'}
@@ -1151,10 +1151,10 @@ export const DatabaseManagerView: React.FC = () => {
                     <span
                       className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full border shrink-0 ${
                         dbConfig.syncStatus === 'syncing'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
                           : dbConfig.syncStatus === 'error'
-                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                          : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                       }`}
                     >
                       {dbConfig.syncStatus === 'syncing'
@@ -1165,7 +1165,7 @@ export const DatabaseManagerView: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-xs mt-0.5 text-slate-300 break-words">
+                <p className="text-xs mt-0.5 text-slate-600 break-words">
                   {dbConfig.isConnected
                     ? `Moteur : ${dbConfig.version || dbConfig.engine} · Dernière synchro : ${
                         dbConfig.lastSyncAt
@@ -1184,9 +1184,9 @@ export const DatabaseManagerView: React.FC = () => {
                     type="button"
                     disabled={isPulling}
                     onClick={handlePullFromDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <ArrowDownToLine className={`w-3.5 h-3.5 text-sky-400 ${isPulling ? 'animate-pulse' : ''}`} />
+                    <ArrowDownToLine className={`w-3.5 h-3.5 text-sky-700 ${isPulling ? 'animate-pulse' : ''}`} />
                     <span>{isPulling ? 'Chargement...' : 'Charger depuis BDD (Pull)'}</span>
                   </button>
 
@@ -1203,23 +1203,23 @@ export const DatabaseManagerView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDisconnectDb}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Unplug className="w-3.5 h-3.5" />
+                    <Unplug className="w-3.5 h-3.5 text-rose-700" />
                     <span>Déconnecter</span>
                   </button>
                   {!confirmPurge ? (
                     <button
                       type="button"
                       onClick={() => setConfirmPurge(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-amber-400" />
+                      <Trash2 className="w-3.5 h-3.5 text-amber-700" />
                       <span>Réinitialiser la BDD</span>
                     </button>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-1.5 bg-rose-950/80 border border-rose-800 px-2.5 py-1.5 rounded-lg text-xs max-w-full">
-                      <span className="font-semibold text-rose-200">Tout effacer dans Supabase/SQL ?</span>
+                    <div className="flex flex-wrap items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-lg text-xs max-w-full">
+                      <span className="font-semibold text-rose-800">Tout effacer dans Supabase/SQL ?</span>
                       <button
                         type="button"
                         disabled={isSyncing}
@@ -1231,7 +1231,7 @@ export const DatabaseManagerView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmPurge(false)}
-                        className="px-2 py-0.5 bg-slate-800 text-slate-200 rounded border border-slate-700 cursor-pointer"
+                        className="px-2 py-0.5 bg-white text-slate-700 rounded border border-slate-200 cursor-pointer"
                       >
                         Non
                       </button>

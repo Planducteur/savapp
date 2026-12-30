@@ -19,6 +19,7 @@ import {
   validatePrefix,
   writeProtectedFile,
 } from '../config/constants';
+import { readCoreVersionInfo, writeCoreVersionInfo } from '../config/version';
 import {
   currentDbConfig,
   DbAdapter,
@@ -153,12 +154,13 @@ function saveSyncConfig(cfg: StoredSyncRegistryConfig): void {
 }
 
 function readLocalAppManifest(): { version: string; coreModules: string[]; raw: Record<string, any> } {
+  const versionInfo = readCoreVersionInfo();
   const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
   const raw = fs.existsSync(manifestPath)
     ? safeJsonParse<Record<string, any>>(fs.readFileSync(manifestPath, 'utf8'), {})
     : {};
   return {
-    version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '2.7.0',
+    version: versionInfo.version,
     coreModules: Array.isArray(raw.coreModules) ? raw.coreModules.map((m: any) => String(m)) : [],
     raw,
   };
@@ -2165,7 +2167,7 @@ export function registerSyncRegistryRoutes(app: Express) {
               continue;
             }
 
-            if (safeCorePrefixes.some((pref) => rel.startsWith(pref)) || rel === 'index.php' || rel === 'CHANGELOG.md') {
+            if (safeCorePrefixes.some((pref) => rel.startsWith(pref)) || rel === 'index.php' || rel === 'version.json' || rel === 'CHANGELOG.md') {
               const dest = safeResolveUnder(ROOT_DIR, rel);
               fs.mkdirSync(path.dirname(dest), { recursive: true });
               fs.copyFileSync(stagedFile, dest);
@@ -2174,18 +2176,26 @@ export function registerSyncRegistryRoutes(app: Express) {
           }
         }
 
-        // Update install/savapp-manifest.json
-        const manifestDest = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
+        // Update root /version.json (single source of truth, persists even after /install is deleted)
         const currentManifestObj = readLocalAppManifest().raw;
-        const mergedManifest = {
-          ...currentManifestObj,
-          version: release.version || currentManifestObj.version || '2.7.0',
-          updatedAt: new Date().toISOString(),
+        const nextVersion = release.version || readCoreVersionInfo().version;
+        writeCoreVersionInfo({
+          version: nextVersion,
           lastReleaseId: release.id,
-          ...(actualSha256 ? { lastReleaseSha256: actualSha256 } : {}),
-        };
-        fs.mkdirSync(INSTALL_DIR, { recursive: true });
-        fs.writeFileSync(manifestDest, JSON.stringify(mergedManifest, null, 2), 'utf8');
+          lastReleaseSha256: actualSha256 || undefined,
+        });
+        // Update install/savapp-manifest.json only if /install still exists
+        if (fs.existsSync(INSTALL_DIR)) {
+          const manifestDest = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
+          const mergedManifest = {
+            ...currentManifestObj,
+            version: nextVersion,
+            updatedAt: new Date().toISOString(),
+            lastReleaseId: release.id,
+            ...(actualSha256 ? { lastReleaseSha256: actualSha256 } : {}),
+          };
+          fs.writeFileSync(manifestDest, JSON.stringify(mergedManifest, null, 2), 'utf8');
+        }
 
         // Synchronize required & installed modules from savapp-sync
         const updatedModules: any[] = [...bundledModules];

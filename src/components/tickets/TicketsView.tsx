@@ -326,7 +326,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         {/* Status segmented buttons (shown in list mode) */}
         {viewMode === 'list' && (
           <div className="pt-2.5 border-t border-slate-100">
-            <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 max-w-full overflow-x-auto scrollbar-none">
+            <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 dark:bg-slate-800/90 dark:border-slate-700 max-w-full overflow-x-auto scrollbar-none">
               {STATUS_FILTERS.map((f) => {
                 const count =
                   f.id === 'all'
@@ -342,22 +342,22 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     onClick={() => setActiveFilter(f.id)}
                     className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer shrink-0 select-none ${
                       isActive
-                        ? 'text-slate-900 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-slate-900 font-semibold dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="tickets-status-filter-active"
                         transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                        className="absolute inset-0 bg-white rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-slate-200/70 pointer-events-none"
+                        className="absolute inset-0 bg-white rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.08)] border border-slate-200/70 dark:bg-slate-950 dark:border-slate-600 pointer-events-none"
                       />
                     )}
 
                     {dotClass ? (
                       <span
                         className={`relative z-10 w-2 h-2 rounded-full shrink-0 transition-transform ${dotClass} ${
-                          isActive ? 'scale-110 ring-2 ring-slate-900/10' : 'opacity-70'
+                          isActive ? 'scale-110 ring-2 ring-slate-900/10 dark:ring-white/20' : 'opacity-85'
                         }`}
                       />
                     ) : null}
@@ -367,10 +367,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     <span
                       className={`relative z-10 text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md min-w-[20px] text-center transition-colors ${
                         isActive
-                          ? 'bg-slate-100 text-slate-800 border border-slate-200/80 font-semibold'
+                          ? 'bg-slate-100 text-slate-800 border border-slate-200/80 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600 font-semibold'
                           : count > 0
-                          ? 'bg-slate-200/80 text-slate-700 font-medium'
-                          : 'bg-slate-200/50 text-slate-400'
+                          ? 'bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-100 font-medium'
+                          : 'bg-slate-200/50 text-slate-400 dark:bg-slate-700/80 dark:text-slate-300'
                       }`}
                     >
                       {count}

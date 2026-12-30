@@ -230,7 +230,7 @@ export function ForgeSegmentedTabs<T extends string>({
       className={`inline-flex items-center gap-0.5 p-1 rounded-xl text-xs font-medium max-w-full overflow-x-auto scrollbar-none ${
         dark
           ? 'bg-slate-900 border border-slate-800'
-          : 'bg-slate-100/90 border border-slate-200/70'
+          : 'bg-slate-100/90 border border-slate-200/70 dark:bg-slate-800/90 dark:border-slate-700'
       } ${className}`}
       role="tablist"
     >
@@ -249,8 +249,8 @@ export function ForgeSegmentedTabs<T extends string>({
                   ? 'text-white font-semibold'
                   : 'text-slate-400 hover:text-white'
                 : active
-                ? 'text-slate-900 font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'text-slate-900 font-semibold dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             {active && (
@@ -260,7 +260,7 @@ export function ForgeSegmentedTabs<T extends string>({
                 className={
                   dark
                     ? 'absolute inset-0 bg-slate-800 rounded-lg shadow-sm border border-slate-700/70'
-                    : 'absolute inset-0 bg-white rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                    : 'absolute inset-0 bg-white rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:bg-slate-950 dark:border dark:border-slate-600'
                 }
               />
             )}
@@ -304,8 +304,8 @@ export function ForgeUnderlineTabs<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`relative inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
-                ? 'text-[var(--forge-accent,#2563eb)]'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'text-[var(--forge-accent,#2563eb)] dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             {opt.icon && <span className="relative z-10 flex items-center">{opt.icon}</span>}
@@ -314,7 +314,7 @@ export function ForgeUnderlineTabs<T extends string>({
               <motion.span
                 layoutId={layoutId}
                 transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full"
+                className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full dark:bg-white"
                 style={{ backgroundColor: 'var(--forge-accent, #2563eb)' }}
               />
             )}

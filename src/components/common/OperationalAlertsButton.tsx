@@ -362,7 +362,7 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
             ? 'text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200'
             : totalAlerts > 0
             ? 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-            : 'text-slate-600 bg-white hover:bg-slate-50 border-slate-200'
+            : 'text-slate-600 bg-white hover:bg-slate-50 border-slate-200 dark:text-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700'
         }`}
         title="Alertes stock, commandes, attentes longues, RDV et interventions en approche"
       >
@@ -378,7 +378,7 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
               ? 'bg-rose-600 text-white'
               : totalAlerts > 0
               ? 'bg-amber-600 text-white'
-              : 'bg-slate-200 text-slate-700'
+              : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-100'
           }`}
         >
           {totalAlerts}

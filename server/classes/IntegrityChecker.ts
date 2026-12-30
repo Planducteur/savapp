@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { CONFIG_DIR, ROOT_DIR } from '../config/constants';
+import { readCoreVersionInfo } from '../config/version';
 import { cacheManager } from './CacheManager';
 
 export interface IntegrityFileItem {
@@ -105,7 +106,7 @@ export function buildAndSaveIntegrityBaseline(): { generatedAt: string; filesCou
   const generatedAt = new Date().toISOString();
   fs.writeFileSync(
     BASELINE_FILE,
-    JSON.stringify({ version: '2.7.0', generatedAt, checksums }, null, 2),
+    JSON.stringify({ version: readCoreVersionInfo().version, generatedAt, checksums }, null, 2),
     'utf8'
   );
   cacheManager.invalidateNamespace('integrity');

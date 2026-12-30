@@ -24,6 +24,13 @@ import {
   emitForgeNotify,
 } from '@/src/components/ui';
 import { PageHeader } from '@/src/components/common/PageHeader';
+import { useI18n, SUPPORTED_LANGUAGES } from '@/src/i18n';
+import {
+  AppTheme,
+  applyTheme,
+  getSavedTheme,
+  subscribeThemeChange,
+} from '@/src/utils/theme';
 import {
   Building2,
   Users,
@@ -65,6 +72,10 @@ import {
   Loader2,
   CheckCircle2,
   Lightbulb,
+  Sun,
+  Moon,
+  Monitor,
+  Palette,
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -147,7 +158,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const effectiveSection: 'system' | 'users' = !isAdmin || section === 'profile' ? 'users' : section;
 
   // Navigation tab within Settings
-  const [activeTab, setActiveTab] = useState<'profile' | 'company' | 'email' | 'users' | 'payments'>(() => {
+  const [activeTab, setActiveTab] = useState<'profile' | 'company' | 'appearance' | 'email' | 'users' | 'payments'>(() => {
     if (section === 'profile') return 'profile';
     if (effectiveSection === 'system') return 'company';
     return isAdmin ? 'users' : 'profile';
@@ -237,10 +248,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [currentUser]);
 
   // 2. Company / Enterprise State (Admin only)
+  const { language: currentAppLang, setLanguage: setAppLanguage } = useI18n();
+  const [currentTheme, setCurrentTheme] = useState<AppTheme>(() => getSavedTheme());
   const [shopForm, setShopForm] = useState<ShopInfo>(() => api.getShopInfo());
   const [shopSuccessMsg, setShopSuccessMsg] = useState<string | null>(null);
   const [shopErrorMsg, setShopErrorMsg] = useState<string | null>(null);
   const [showCompanyConfirmModal, setShowCompanyConfirmModal] = useState(false);
+
+  useEffect(() => {
+    return subscribeThemeChange((nextTheme) => {
+      setCurrentTheme(nextTheme);
+    });
+  }, []);
 
   // 2a. Email / SMTP Settings State (Admin only)
   const [selectedEmailPreset, setSelectedEmailPreset] = useState<string>('brevo');
@@ -824,6 +843,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               label: 'Messagerie E-mail',
               icon: <Mail className="w-4 h-4" />,
             },
+            {
+              value: 'appearance',
+              label: 'Langue & Thème',
+              icon: <Palette className="w-4 h-4" />,
+            },
           ]}
         />
       )}
@@ -1326,6 +1350,260 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* =========================================================================
+          TAB: LANGUE & THÈME (ADMIN ONLY)
+      ========================================================================= */}
+      {activeTab === 'appearance' && isAdmin && (
+        <div className="space-y-6 w-full">
+          {/* Langue de l'application */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Langue de l&apos;application
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Choisissez la langue de l&apos;interface (instantané et synchronisé).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5" data-no-translate>
+              {SUPPORTED_LANGUAGES.map((opt) => {
+                const isSelected = (shopForm.language || currentAppLang) === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => {
+                      setAppLanguage(opt.code);
+                      setShopForm((prev) => ({ ...prev, language: opt.code }));
+                      api.updateShopInfo({ language: opt.code });
+                      emitForgeNotify({
+                        title: 'Langue mise à jour',
+                        description: opt.nativeName,
+                        type: 'success',
+                      });
+                    }}
+                    className={`px-3 py-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    <span aria-hidden="true">{opt.flag}</span>
+                    <span>{opt.nativeName}</span>
+                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Thème de l'application */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                  <Palette className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Thème de l&apos;application
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Choisissez le mode d&apos;affichage de l&apos;interface (clair, sombre ou automatique selon votre appareil).
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 border border-slate-200 text-slate-600">
+                <span>Apparence actuelle</span>
+                <span>·</span>
+                <span className="text-slate-900">
+                  {currentTheme === 'light'
+                    ? 'Clair'
+                    : currentTheme === 'dark'
+                    ? 'Sombre'
+                    : 'Système'}
+                </span>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {(
+                [
+                  {
+                    id: 'light' as AppTheme,
+                    label: 'Clair',
+                    desc: 'Interface lumineuse classique',
+                    icon: Sun,
+                  },
+                  {
+                    id: 'dark' as AppTheme,
+                    label: 'Sombre',
+                    desc: 'Confort visuel faible luminosité',
+                    icon: Moon,
+                  },
+                  {
+                    id: 'system' as AppTheme,
+                    label: 'Système',
+                    desc: 'Suit les réglages de votre appareil',
+                    icon: Monitor,
+                  },
+                ] as const
+              ).map((option) => {
+                const Icon = option.icon;
+                const isSelected = currentTheme === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => {
+                      applyTheme(option.id, true);
+                      setCurrentTheme(option.id);
+                      setShopForm((prev) => ({ ...prev, theme: option.id }));
+                      api.updateShopInfo({ theme: option.id });
+                      emitForgeNotify({
+                        title: 'Thème mis à jour',
+                        description: option.label,
+                        type: 'success',
+                      });
+                    }}
+                    className={`group text-left p-4 rounded-2xl border transition-all cursor-pointer space-y-3 ${
+                      isSelected
+                        ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-400'
+                    }`}
+                  >
+                    {/* Live visual mini-preview (preserved from dark override via data-theme-preview) */}
+                    <div
+                      data-theme-preview="true"
+                      className={`h-20 rounded-xl border overflow-hidden flex ${
+                        option.id === 'dark'
+                          ? 'bg-[#090d16] border-[#243248]'
+                          : option.id === 'light'
+                          ? 'bg-[#f8fafc] border-slate-200'
+                          : 'border-slate-300'
+                      }`}
+                    >
+                      {option.id === 'system' ? (
+                        <>
+                          <div className="w-1/2 h-full bg-[#f8fafc] p-2 flex flex-col gap-1.5 border-r border-slate-300">
+                            <div className="h-2 w-10 rounded bg-slate-900" />
+                            <div className="flex-1 rounded-md bg-white border border-slate-200 p-1.5 space-y-1">
+                              <div className="h-1.5 w-8 rounded bg-slate-300" />
+                              <div className="h-1.5 w-5 rounded bg-slate-200" />
+                            </div>
+                          </div>
+                          <div className="w-1/2 h-full bg-[#090d16] p-2 flex flex-col gap-1.5">
+                            <div className="h-2 w-10 rounded bg-slate-200" />
+                            <div className="flex-1 rounded-md bg-[#0f172a] border border-[#243248] p-1.5 space-y-1">
+                              <div className="h-1.5 w-8 rounded bg-slate-600" />
+                              <div className="h-1.5 w-5 rounded bg-slate-700" />
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div
+                            className={`w-10 h-full border-r p-1.5 flex flex-col gap-1.5 ${
+                              option.id === 'dark'
+                                ? 'bg-[#0f172a] border-[#243248]'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div
+                              className={`h-2.5 w-full rounded ${
+                                option.id === 'dark' ? 'bg-slate-200' : 'bg-slate-900'
+                              }`}
+                            />
+                            <div
+                              className={`h-1.5 w-full rounded ${
+                                option.id === 'dark' ? 'bg-slate-700' : 'bg-slate-200'
+                              }`}
+                            />
+                            <div
+                              className={`h-1.5 w-4/5 rounded ${
+                                option.id === 'dark' ? 'bg-slate-800' : 'bg-slate-100'
+                              }`}
+                            />
+                          </div>
+                          <div className="flex-1 p-2 flex flex-col gap-1.5">
+                            <div className="flex items-center justify-between">
+                              <div
+                                className={`h-2 w-14 rounded ${
+                                  option.id === 'dark' ? 'bg-slate-200' : 'bg-slate-800'
+                                }`}
+                              />
+                              <div
+                                className={`h-2 w-6 rounded ${
+                                  option.id === 'dark' ? 'bg-slate-700' : 'bg-slate-200'
+                                }`}
+                              />
+                            </div>
+                            <div
+                              className={`flex-1 rounded-lg border p-2 flex flex-col justify-center gap-1 ${
+                                option.id === 'dark'
+                                  ? 'bg-[#0f172a] border-[#243248]'
+                                  : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              <div
+                                className={`h-1.5 w-20 rounded ${
+                                  option.id === 'dark' ? 'bg-slate-600' : 'bg-slate-300'
+                                }`}
+                              />
+                              <div
+                                className={`h-1.5 w-12 rounded ${
+                                  option.id === 'dark' ? 'bg-slate-700' : 'bg-slate-200'
+                                }`}
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900">
+                            {option.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-tight">
+                            {option.desc}
+                          </div>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white shrink-0">
+                          <Check className="w-3 h-3" />
+                          <span>Actif</span>
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
       {activeTab === 'email' && isAdmin && (

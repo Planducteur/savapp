@@ -1208,7 +1208,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
 
       {/* Closed Register Opening Prompt (Automatic Previous Closing Float Carryover) */}
       {zReport.status === 'closed' && (
-        <div className="bg-gradient-to-r from-rose-50/40 via-white to-emerald-50/40 rounded-xl border border-rose-200/70 shadow-2xs p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="pos-closed-banner bg-gradient-to-r from-rose-50/40 via-white to-emerald-50/40 rounded-xl border border-rose-200/70 shadow-2xs p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50/80 text-rose-800 border border-rose-200/70 text-xs font-semibold">
               <Lock className="w-3.5 h-3.5 text-rose-500" />

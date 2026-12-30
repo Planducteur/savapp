@@ -19,6 +19,7 @@ require_once $rootDir . '/classes/savappCore.php';
 savapp_send_security_headers(false);
 
 $installDir = __DIR__;
+$coreVersion = savapp_read_core_version($rootDir);
 $configFile = $rootDir . '/config/settings.inc.php';
 $unpackDir = $rootDir . '/var/unpack/install';
 $modulesDir = $rootDir . '/modules';
@@ -198,11 +199,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>sav.app — Installeur PHP &amp; Décompression</title>
+  <title><?= esc(strtoupper($coreVersion['name'])) ?> — Assistant d'Installation v<?= esc($coreVersion['shortVersion']) ?></title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
     .wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 20px; }
     .card { background: #020617; border: 1px solid #1e293b; border-radius: 16px; padding: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .brand-logo { width: 38px; height: 38px; border-radius: 10px; background: #fff; padding: 4px; object-fit: contain; box-sizing: border-box; }
+    .brand-badge { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: #172554; color: #60a5fa; border: 1px solid #1e40af; font-family: ui-monospace, monospace; }
     h1, h2 { margin-top: 0; }
     label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; margin-top: 10px; }
     input, select { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 13px; }
@@ -214,13 +218,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     .alert-ok { background: #064e3b; border: 1px solid #059669; color: #a7f3d0; }
     .alert-err { background: #7f1d1d; border: 1px solid #dc2626; color: #fecaca; }
     code { background: #1e293b; padding: 2px 6px; border-radius: 6px; font-size: 12px; }
+    .footer { text-align: center; font-size: 12px; color: #64748b; font-family: ui-monospace, monospace; padding: 8px 0 16px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card">
-      <h1>Assistant d'Installation PHP sav.app (Architecture PrestaShop)</h1>
-      <p style="font-size:13px;color:#94a3b8;">Dossier d'installation : <code>/install/</code> · Dossier de décompression : <code>/var/unpack/</code> · Dossier des modules : <code>/modules/</code> · API PHP : <code>/api/index.php</code></p>
+      <div class="brand">
+        <img class="brand-logo" src="../public/favicon.svg" alt="<?= esc(strtoupper($coreVersion['name'])) ?>" />
+        <strong style="font-size:18px;letter-spacing:-0.01em;"><?= esc(strtoupper($coreVersion['name'])) ?></strong>
+        <span class="brand-badge">Assistant d'Installation v<?= esc($coreVersion['shortVersion']) ?></span>
+      </div>
+      <p style="font-size:13px;color:#94a3b8;margin-top:0;">Version Core : <code><?= esc($coreVersion['fullVersion']) ?></code> · Dossier d'installation : <code>/install/</code> · API PHP : <code>/api/index.php</code></p>
       <?php if ($success): ?><div class="alert alert-ok"><?= esc($success) ?></div><?php endif; ?>
       <?php if ($error): ?><div class="alert alert-err"><?= esc($error) ?></div><?php endif; ?>
       <ul style="font-size:13px;line-height:1.8;">
@@ -259,6 +268,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <button class="btn" type="submit">Exécuter /install/sql/schema.sql et Installer</button>
       </form>
     </div>
+
+    <div class="footer"><?= esc($coreVersion['copyright']) ?> · Version Core : <?= esc($coreVersion['fullVersion']) ?></div>
   </div>
 </body>
 </html>

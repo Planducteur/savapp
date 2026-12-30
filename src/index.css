@@ -327,3 +327,487 @@ select[data-forge-select-open="true"] + svg {
     font-family: 'Fira Sans', 'Trebuchet MS', sans-serif !important;
   }
 }
+
+/* ============================================================================
+   Global Monochrome Dark Theme (activated by html.dark via Langue & Thème)
+   Scoped to .forge-canvas-light and modals; leaves LoginScreen,
+   InstallerWizard, print views, and [data-theme-preview] tiles untouched.
+============================================================================ */
+@media screen {
+  html.dark {
+    --forge-accent: #f8fafc !important;
+    --forge-accent-soft: rgba(248, 250, 252, 0.14) !important;
+    --forge-accent-ring: rgba(248, 250, 252, 0.45) !important;
+    color-scheme: dark;
+  }
+
+  html.dark body {
+    background-color: #090d16;
+    color: #f8fafc;
+  }
+
+  html.dark .forge-canvas-light {
+    background-color: #090d16;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(148, 163, 184, 0.1), transparent);
+    color: #f8fafc;
+  }
+
+  /* Level 1: Primary Cards, Header, Sidebar, Modals (bg-white & high-opacity white) */
+  html.dark .forge-canvas-light .card-base,
+  html.dark .forge-canvas-light .bg-white:not([data-theme-preview]):not([data-theme-preview] *):not(.printable-receipt):not(.printable-receipt *):not(.printable-doc):not(.printable-doc *),
+  html.dark .forge-canvas-light .bg-white\/98:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/95:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/90:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/85:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/80:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/70:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .bg-white\/60:not([data-theme-preview] *),
+  html.dark div.fixed.inset-0 > div.bg-white:not(.printable-receipt):not(.printable-doc),
+  html.dark div.fixed.inset-0 .bg-white:not([data-theme-preview]):not([data-theme-preview] *):not(.printable-receipt):not(.printable-receipt *):not(.printable-doc):not(.printable-doc *) {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+
+  /* Level 2: Inset Panels & Subtle Surfaces (all bg-slate-50/* variants) */
+  html.dark .forge-canvas-light [class~="bg-slate-50"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light [class*="bg-slate-50/"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class~="bg-slate-50"]:not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class*="bg-slate-50/"]:not(.printable-receipt *):not(.printable-doc *) {
+    background-color: #151f33;
+  }
+
+  /* Level 3: Tracks, Inactive Icon Wraps, Chips (all bg-slate-100/* variants) */
+  html.dark .forge-canvas-light [class~="bg-slate-100"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light [class*="bg-slate-100/"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class~="bg-slate-100"]:not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class*="bg-slate-100/"]:not(.printable-receipt *):not(.printable-doc *) {
+    background-color: #1e293b;
+  }
+
+  /* Level 4: Counters, Badges, Secondary Chips (all bg-slate-200/* variants) */
+  html.dark .forge-canvas-light [class~="bg-slate-200"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light [class*="bg-slate-200/"]:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class~="bg-slate-200"]:not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 [class*="bg-slate-200/"]:not(.printable-receipt *):not(.printable-doc *) {
+    background-color: #2c3b52;
+    color: #e2e8f0;
+  }
+
+  html.dark .forge-canvas-light [class*="bg-slate-200/"].text-slate-400:not([data-theme-preview] *) {
+    color: #cbd5e1;
+  }
+
+  /* Hover & Active Surfaces */
+  html.dark .forge-canvas-light .hover\:bg-slate-50:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .hover\:bg-slate-100:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class*="hover:bg-slate-100/"]:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .hover\:bg-slate-200:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class*="hover:bg-slate-200/"]:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .group:hover .group-hover\:bg-slate-200\/80,
+  html.dark .forge-canvas-light .group:hover .group-hover\:bg-slate-200,
+  html.dark div.fixed.inset-0 .hover\:bg-slate-50:hover,
+  html.dark div.fixed.inset-0 .hover\:bg-slate-100:hover {
+    background-color: #293548;
+  }
+
+  html.dark .forge-canvas-light .focus\:bg-white:focus,
+  html.dark div.fixed.inset-0 .focus\:bg-white:focus {
+    background-color: #0b1220;
+  }
+
+  /* Subtle tinted panels & light gradients (all 50/100 semantic backgrounds, borders & text) */
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="via-white"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-white"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="to-white"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-slate-50"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-rose-50"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-emerald-50"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-amber-50"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-sky-50"],
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="from-blue-50"],
+  html.dark div.fixed.inset-0 [class*="bg-gradient-to-"][class*="via-white"],
+  html.dark div.fixed.inset-0 [class*="bg-gradient-to-"][class*="from-slate-50"] {
+    background-image: linear-gradient(135deg, #131c31 0%, #0f172a 55%, #111c2d 100%);
+    background-color: #0f172a;
+  }
+
+  /* Keep POS closed-register prompt delicately tinted dark instead of flat */
+  html.dark .forge-canvas-light [class*="bg-gradient-to-"][class*="via-white"].pos-closed-banner {
+    background-image: linear-gradient(to right, rgba(244, 63, 94, 0.14), #0f172a 48%, rgba(16, 185, 129, 0.14));
+    border-color: rgba(244, 63, 94, 0.35);
+  }
+
+  /* Keep disabled toolbar buttons legible in dark mode */
+  html.dark .forge-canvas-light button:disabled {
+    opacity: 0.6;
+  }
+
+  /* Emerald / Teal */
+  html.dark .forge-canvas-light [class~="bg-emerald-50"],
+  html.dark .forge-canvas-light [class*="bg-emerald-50/"],
+  html.dark .forge-canvas-light [class~="bg-emerald-100"],
+  html.dark .forge-canvas-light [class*="bg-emerald-100/"],
+  html.dark .forge-canvas-light [class~="bg-teal-50"],
+  html.dark .forge-canvas-light [class*="bg-teal-50/"],
+  html.dark .forge-canvas-light [class~="bg-teal-100"],
+  html.dark .forge-canvas-light [class*="bg-teal-100/"],
+  html.dark div.fixed.inset-0 [class~="bg-emerald-50"],
+  html.dark div.fixed.inset-0 [class*="bg-emerald-50/"],
+  html.dark div.fixed.inset-0 [class~="bg-emerald-100"],
+  html.dark div.fixed.inset-0 [class*="bg-emerald-100/"] {
+    background-color: rgba(16, 185, 129, 0.14);
+  }
+
+  html.dark .forge-canvas-light [class*="hover:bg-emerald-100"]:hover,
+  html.dark .forge-canvas-light [class*="hover:bg-teal-100"]:hover {
+    background-color: rgba(16, 185, 129, 0.24);
+  }
+
+  html.dark .forge-canvas-light [class*="border-emerald-200"],
+  html.dark .forge-canvas-light [class*="border-emerald-300"],
+  html.dark .forge-canvas-light [class*="border-teal-200"],
+  html.dark div.fixed.inset-0 [class*="border-emerald-200"] {
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+
+  html.dark .forge-canvas-light [class*="text-emerald-950"],
+  html.dark .forge-canvas-light [class*="text-emerald-900"],
+  html.dark .forge-canvas-light [class*="text-emerald-800"],
+  html.dark .forge-canvas-light [class*="text-teal-900"],
+  html.dark .forge-canvas-light [class*="text-teal-800"],
+  html.dark div.fixed.inset-0 [class*="text-emerald-900"],
+  html.dark div.fixed.inset-0 [class*="text-emerald-800"] {
+    color: #a7f3d0;
+  }
+
+  html.dark .forge-canvas-light [class*="text-emerald-700"],
+  html.dark .forge-canvas-light [class*="text-emerald-600"],
+  html.dark .forge-canvas-light [class*="text-teal-700"],
+  html.dark div.fixed.inset-0 [class*="text-emerald-700"] {
+    color: #6ee7b7;
+  }
+
+  /* Amber / Orange / Yellow */
+  html.dark .forge-canvas-light [class~="bg-amber-50"],
+  html.dark .forge-canvas-light [class*="bg-amber-50/"],
+  html.dark .forge-canvas-light [class~="bg-amber-100"],
+  html.dark .forge-canvas-light [class*="bg-amber-100/"],
+  html.dark .forge-canvas-light [class~="bg-orange-50"],
+  html.dark .forge-canvas-light [class*="bg-orange-50/"],
+  html.dark .forge-canvas-light [class~="bg-orange-100"],
+  html.dark .forge-canvas-light [class*="bg-orange-100/"],
+  html.dark div.fixed.inset-0 [class~="bg-amber-50"],
+  html.dark div.fixed.inset-0 [class*="bg-amber-50/"],
+  html.dark div.fixed.inset-0 [class~="bg-amber-100"],
+  html.dark div.fixed.inset-0 [class*="bg-amber-100/"] {
+    background-color: rgba(245, 158, 11, 0.14);
+  }
+
+  html.dark .forge-canvas-light [class*="hover:bg-amber-100"]:hover,
+  html.dark .forge-canvas-light [class*="hover:bg-orange-100"]:hover {
+    background-color: rgba(245, 158, 11, 0.24);
+  }
+
+  html.dark .forge-canvas-light [class*="border-amber-200"],
+  html.dark .forge-canvas-light [class*="border-amber-300"],
+  html.dark .forge-canvas-light [class*="border-orange-200"],
+  html.dark div.fixed.inset-0 [class*="border-amber-200"] {
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+
+  html.dark .forge-canvas-light [class*="text-amber-950"],
+  html.dark .forge-canvas-light [class*="text-amber-900"],
+  html.dark .forge-canvas-light [class*="text-amber-800"],
+  html.dark .forge-canvas-light [class*="text-orange-900"],
+  html.dark .forge-canvas-light [class*="text-orange-800"],
+  html.dark div.fixed.inset-0 [class*="text-amber-900"],
+  html.dark div.fixed.inset-0 [class*="text-amber-800"] {
+    color: #fde68a;
+  }
+
+  html.dark .forge-canvas-light [class*="text-amber-700"],
+  html.dark .forge-canvas-light [class*="text-amber-600"],
+  html.dark .forge-canvas-light [class*="text-orange-700"],
+  html.dark div.fixed.inset-0 [class*="text-amber-700"] {
+    color: #fcd34d;
+  }
+
+  /* Sky / Blue */
+  html.dark .forge-canvas-light [class~="bg-sky-50"],
+  html.dark .forge-canvas-light [class*="bg-sky-50/"],
+  html.dark .forge-canvas-light [class~="bg-sky-100"],
+  html.dark .forge-canvas-light [class*="bg-sky-100/"],
+  html.dark .forge-canvas-light [class~="bg-blue-50"],
+  html.dark .forge-canvas-light [class*="bg-blue-50/"],
+  html.dark .forge-canvas-light [class~="bg-blue-100"],
+  html.dark .forge-canvas-light [class*="bg-blue-100/"],
+  html.dark div.fixed.inset-0 [class~="bg-sky-50"],
+  html.dark div.fixed.inset-0 [class*="bg-sky-50/"],
+  html.dark div.fixed.inset-0 [class~="bg-blue-50"],
+  html.dark div.fixed.inset-0 [class*="bg-blue-50/"] {
+    background-color: rgba(14, 165, 233, 0.14);
+  }
+
+  html.dark .forge-canvas-light [class*="hover:bg-sky-100"]:hover,
+  html.dark .forge-canvas-light [class*="hover:bg-blue-100"]:hover {
+    background-color: rgba(14, 165, 233, 0.24);
+  }
+
+  html.dark .forge-canvas-light [class*="border-sky-200"],
+  html.dark .forge-canvas-light [class*="border-sky-300"],
+  html.dark .forge-canvas-light [class*="border-blue-200"],
+  html.dark div.fixed.inset-0 [class*="border-sky-200"],
+  html.dark div.fixed.inset-0 [class*="border-blue-200"] {
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+
+  html.dark .forge-canvas-light [class*="text-sky-950"],
+  html.dark .forge-canvas-light [class*="text-sky-900"],
+  html.dark .forge-canvas-light [class*="text-sky-800"],
+  html.dark .forge-canvas-light [class*="text-blue-950"],
+  html.dark .forge-canvas-light [class*="text-blue-900"],
+  html.dark .forge-canvas-light [class*="text-blue-800"],
+  html.dark div.fixed.inset-0 [class*="text-sky-900"],
+  html.dark div.fixed.inset-0 [class*="text-blue-900"] {
+    color: #bae6fd;
+  }
+
+  html.dark .forge-canvas-light [class*="text-sky-700"],
+  html.dark .forge-canvas-light [class*="text-sky-600"],
+  html.dark .forge-canvas-light [class*="text-blue-700"],
+  html.dark .forge-canvas-light [class*="text-blue-600"] {
+    color: #7dd3fc;
+  }
+
+  /* Indigo / Violet / Purple */
+  html.dark .forge-canvas-light [class~="bg-indigo-50"],
+  html.dark .forge-canvas-light [class*="bg-indigo-50/"],
+  html.dark .forge-canvas-light [class~="bg-indigo-100"],
+  html.dark .forge-canvas-light [class*="bg-indigo-100/"],
+  html.dark .forge-canvas-light [class~="bg-violet-50"],
+  html.dark .forge-canvas-light [class*="bg-violet-50/"],
+  html.dark .forge-canvas-light [class~="bg-violet-100"],
+  html.dark .forge-canvas-light [class*="bg-violet-100/"],
+  html.dark .forge-canvas-light [class~="bg-purple-50"],
+  html.dark .forge-canvas-light [class*="bg-purple-50/"],
+  html.dark .forge-canvas-light [class~="bg-purple-100"],
+  html.dark .forge-canvas-light [class*="bg-purple-100/"],
+  html.dark div.fixed.inset-0 [class~="bg-indigo-50"],
+  html.dark div.fixed.inset-0 [class*="bg-violet-50/"] {
+    background-color: rgba(139, 92, 246, 0.14);
+  }
+
+  html.dark .forge-canvas-light [class*="border-indigo-200"],
+  html.dark .forge-canvas-light [class*="border-violet-200"],
+  html.dark .forge-canvas-light [class*="border-purple-200"] {
+    border-color: rgba(167, 139, 250, 0.35);
+  }
+
+  html.dark .forge-canvas-light [class*="text-indigo-900"],
+  html.dark .forge-canvas-light [class*="text-indigo-800"],
+  html.dark .forge-canvas-light [class*="text-violet-900"],
+  html.dark .forge-canvas-light [class*="text-violet-800"],
+  html.dark .forge-canvas-light [class*="text-purple-900"],
+  html.dark .forge-canvas-light [class*="text-purple-800"] {
+    color: #ddd6fe;
+  }
+
+  html.dark .forge-canvas-light [class*="text-indigo-700"],
+  html.dark .forge-canvas-light [class*="text-violet-700"],
+  html.dark .forge-canvas-light [class*="text-purple-700"] {
+    color: #c4b5fd;
+  }
+
+  /* Rose / Red */
+  html.dark .forge-canvas-light [class~="bg-rose-50"],
+  html.dark .forge-canvas-light [class*="bg-rose-50/"],
+  html.dark .forge-canvas-light [class~="bg-rose-100"],
+  html.dark .forge-canvas-light [class*="bg-rose-100/"],
+  html.dark .forge-canvas-light [class~="bg-red-50"],
+  html.dark .forge-canvas-light [class*="bg-red-50/"],
+  html.dark div.fixed.inset-0 [class~="bg-rose-50"],
+  html.dark div.fixed.inset-0 [class*="bg-rose-50/"],
+  html.dark div.fixed.inset-0 [class~="bg-rose-100"] {
+    background-color: rgba(244, 63, 94, 0.14);
+  }
+
+  html.dark .forge-canvas-light [class*="hover:bg-rose-100"]:hover {
+    background-color: rgba(244, 63, 94, 0.24);
+  }
+
+  html.dark .forge-canvas-light [class*="border-rose-200"],
+  html.dark .forge-canvas-light [class*="border-rose-300"],
+  html.dark .forge-canvas-light [class*="border-red-200"],
+  html.dark div.fixed.inset-0 [class*="border-rose-200"] {
+    border-color: rgba(244, 63, 94, 0.35);
+  }
+
+  html.dark .forge-canvas-light [class*="text-rose-950"],
+  html.dark .forge-canvas-light [class*="text-rose-900"],
+  html.dark .forge-canvas-light [class*="text-rose-800"],
+  html.dark .forge-canvas-light [class*="text-rose-700"],
+  html.dark .forge-canvas-light [class*="text-red-700"],
+  html.dark div.fixed.inset-0 [class*="text-rose-900"],
+  html.dark div.fixed.inset-0 [class*="text-rose-800"],
+  html.dark div.fixed.inset-0 [class*="text-rose-700"] {
+    color: #fda4af;
+  }
+
+  /* Borders (including opacity variants) */
+  html.dark .forge-canvas-light [class~="border-slate-100"]:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class*="border-slate-100/"]:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class~="border-slate-200"]:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class*="border-slate-200/"]:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class~="border-slate-300"]:not([data-theme-preview] *),
+  html.dark .forge-canvas-light [class*="border-slate-300/"]:not([data-theme-preview] *),
+  html.dark div.fixed.inset-0 [class~="border-slate-100"],
+  html.dark div.fixed.inset-0 [class~="border-slate-200"],
+  html.dark div.fixed.inset-0 [class*="border-slate-200/"],
+  html.dark div.fixed.inset-0 [class~="border-slate-300"] {
+    border-color: #29384f;
+  }
+
+  html.dark .forge-canvas-light .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+  html.dark .forge-canvas-light .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #1e293b;
+  }
+
+  /* Typography — strong contrast on dark surfaces */
+  html.dark .forge-canvas-light .text-slate-900:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light .text-slate-800:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light .heading-section,
+  html.dark div.fixed.inset-0 .text-slate-900:not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .text-slate-800:not(.printable-receipt *):not(.printable-doc *) {
+    color: #f8fafc;
+  }
+
+  html.dark .forge-canvas-light .text-slate-700:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .text-slate-700:not(.printable-receipt *):not(.printable-doc *) {
+    color: #e2e8f0;
+  }
+
+  html.dark .forge-canvas-light .text-slate-600:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .text-slate-600:not(.printable-receipt *):not(.printable-doc *) {
+    color: #cbd5e1;
+  }
+
+  html.dark .forge-canvas-light .text-slate-500:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark .forge-canvas-light .text-slate-400:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .text-slate-500:not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .text-slate-400:not(.printable-receipt *):not(.printable-doc *) {
+    color: #94a3b8;
+  }
+
+  html.dark .forge-canvas-light .hover\:text-slate-900:hover:not([data-theme-preview] *),
+  html.dark .forge-canvas-light .group:hover .group-hover\:text-slate-900 {
+    color: #ffffff;
+  }
+
+  /* Active ForgeUnderlineTabs — guarantee white text & white indicator bar */
+  html.dark .forge-canvas-light [role="tablist"] button[aria-selected="true"] {
+    color: #f8fafc;
+  }
+
+  html.dark .forge-canvas-light [role="tablist"] button[aria-selected="true"] > span.h-0\.5 {
+    background-color: #f8fafc !important;
+  }
+
+  /* Sidebar active indicator pill (motion.span.bg-slate-900) */
+  html.dark .forge-canvas-light aside span.bg-slate-900 {
+    background-color: #263449;
+    border: 1px solid #3f5270;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  /* Active pill inside segmented/filter tracks (clearly elevated vs #1e293b track) */
+  html.dark .forge-canvas-light [role="tablist"] button[aria-selected="true"] > span.bg-white,
+  html.dark .forge-canvas-light [class*="bg-slate-100/"] button > span.bg-white {
+    background-color: #0b1220;
+    border: 1px solid #475569;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+
+  /* High-contrast Primary Buttons & Active Solid Pills */
+  html.dark .forge-canvas-light .btn-primary,
+  html.dark .forge-canvas-light button.bg-slate-900:not([data-theme-preview] *),
+  html.dark .forge-canvas-light div.bg-slate-900.text-white:not([data-theme-preview] *),
+  html.dark div.fixed.inset-0 button.bg-slate-900 {
+    background-color: #f8fafc;
+    color: #0f172a !important;
+    border-color: #f8fafc;
+  }
+
+  html.dark .forge-canvas-light .btn-primary:hover,
+  html.dark .forge-canvas-light button.bg-slate-900:hover:not([data-theme-preview] *),
+  html.dark div.fixed.inset-0 button.bg-slate-900:hover {
+    background-color: #e2e8f0;
+  }
+
+  html.dark .forge-canvas-light .btn-primary .text-white,
+  html.dark .forge-canvas-light button.bg-slate-900 .text-white:not([data-theme-preview] *),
+  html.dark .forge-canvas-light div.bg-slate-900.text-white svg:not([data-theme-preview] *),
+  html.dark .forge-canvas-light button.bg-slate-900 svg:not([data-theme-preview] *) {
+    color: #0f172a !important;
+  }
+
+  /* Preserve white icon/text inside active sidebar pill */
+  html.dark .forge-canvas-light aside button[aria-current="page"],
+  html.dark .forge-canvas-light aside button[aria-current="page"] .text-white,
+  html.dark .forge-canvas-light aside button[aria-current="page"] svg {
+    color: #ffffff !important;
+  }
+
+  html.dark .forge-canvas-light .btn-secondary {
+    background-color: #1e293b;
+    color: #f8fafc;
+    border-color: #334155;
+  }
+
+  html.dark .forge-canvas-light .btn-secondary:hover {
+    background-color: #293548;
+  }
+
+  html.dark .forge-canvas-light .btn-tertiary {
+    color: #cbd5e1;
+  }
+
+  html.dark .forge-canvas-light .btn-tertiary:hover {
+    background-color: #1e293b;
+    color: #f8fafc;
+  }
+
+  /* Inputs, Selects & Textareas */
+  html.dark .forge-canvas-light input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  html.dark .forge-canvas-light select,
+  html.dark .forge-canvas-light textarea,
+  html.dark div.fixed.inset-0 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  html.dark div.fixed.inset-0 select,
+  html.dark div.fixed.inset-0 textarea {
+    background-color: #0b1220;
+    color: #f8fafc;
+    border-color: #334155;
+  }
+
+  html.dark .forge-canvas-light input::placeholder,
+  html.dark .forge-canvas-light textarea::placeholder,
+  html.dark div.fixed.inset-0 input::placeholder,
+  html.dark div.fixed.inset-0 textarea::placeholder {
+    color: #64748b;
+  }
+
+  html.dark select[data-forge-select-open="true"] {
+    background-color: #0b1220 !important;
+  }
+
+  /* Keep printable previews strictly white/black even when dark mode is enabled */
+  html.dark .printable-receipt,
+  html.dark .printable-doc {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  /* Crisp high-contrast heading shimmer in dark mode */
+  html.dark .forge-text-shimmer-light {
+    background-image: linear-gradient(110deg, #e2e8f0 25%, #ffffff 50%, #cbd5e1 75%);
+  }
+}

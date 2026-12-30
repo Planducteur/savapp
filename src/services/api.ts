@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { emitLanguageSync } from '@/src/i18n/I18nContext';
+import { emitThemeSync } from '@/src/utils/theme';
 import {
   SAVTicket,
   Client,
@@ -6073,6 +6075,12 @@ ${taxSummaryXml}
       ...updates,
     };
     this.save(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
+    if (updates.language) {
+      emitLanguageSync(updates.language);
+    }
+    if (updates.theme) {
+      emitThemeSync(updates.theme);
+    }
     this.logAudit(
       'MODIFICATION_ENTREPRISE',
       'rgpd',
@@ -6562,7 +6570,11 @@ ${taxSummaryXml}
         this.ensureDefaultModules();
         this.migrateLegacyTicketInvoices({ persistLocalOnly: true });
         this.syncMissingWarranties();
-        if (d.shopInfo) this.shopInfo = d.shopInfo;
+        if (d.shopInfo) {
+          this.shopInfo = d.shopInfo;
+          if (d.shopInfo.language) emitLanguageSync(d.shopInfo.language);
+          if (d.shopInfo.theme) emitThemeSync(d.shopInfo.theme);
+        }
         if (d.tiimeConfig) this.tiimeConfig = d.tiimeConfig;
         if (Array.isArray(d.zReportsHistory)) this.zReportsHistory = d.zReportsHistory;
         if (Array.isArray(d.heldCarts)) this.heldCarts = d.heldCarts;
@@ -6767,6 +6779,7 @@ ${taxSummaryXml}
       defaultTvaRate: number;
       logoUrl?: string;
       paymentMethods?: ShopPaymentMethod[];
+      language?: 'fr' | 'en' | 'de' | 'es' | 'it';
     };
     adminAccount: {
       firstName: string;
@@ -6789,6 +6802,7 @@ ${taxSummaryXml}
       siret: payload.shopInfo.siret,
       defaultTvaRate: payload.shopInfo.defaultTvaRate,
       logoUrl: payload.shopInfo.logoUrl !== undefined ? payload.shopInfo.logoUrl : this.shopInfo.logoUrl,
+      language: payload.shopInfo.language || this.shopInfo.language || 'fr',
       paymentMethods:
         payload.shopInfo.paymentMethods && payload.shopInfo.paymentMethods.length > 0
           ? payload.shopInfo.paymentMethods
@@ -6982,6 +6996,7 @@ ${taxSummaryXml}
       this.currentUser = bootData.user;
       this.users = [bootData.user];
       this.shopInfo = nextShopInfo;
+      if (nextShopInfo.language) emitLanguageSync(nextShopInfo.language);
       this.dbConfig = {
         ...this.dbConfig,
         password: '',
@@ -8238,6 +8253,8 @@ SET FOREIGN_KEY_CHECKS = 1;
       if (payload) {
         if (payload.shopInfo) {
           this.shopInfo = { ...this.shopInfo, ...payload.shopInfo };
+          if (payload.shopInfo.language) emitLanguageSync(payload.shopInfo.language);
+          if (payload.shopInfo.theme) emitThemeSync(payload.shopInfo.theme);
         }
         if (Array.isArray(payload.users) && payload.users.length > 0) {
           this.users = payload.users;
