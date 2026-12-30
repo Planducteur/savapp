@@ -32,6 +32,11 @@ import {
   type AppLanguage,
 } from '@/src/i18n';
 import {
+  TERMS_OF_USE_BY_LANG,
+  parseTermsMarkdown,
+  tokenizeTermsInline,
+} from '@/src/i18n/termsOfUse';
+import {
   Server,
   Database,
   Globe,
@@ -762,10 +767,70 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                   <span className="font-semibold text-slate-200 block">
                     {i18n.welcome.licenseTitle}
                   </span>
-                  <div className="p-3 bg-slate-950 rounded border border-slate-800/80 max-h-32 overflow-y-auto text-slate-400 text-[11px] font-mono leading-relaxed space-y-1.5">
-                    {i18n.welcome.licenseBody.map((line, idx) => (
-                      <p key={idx}>{line}</p>
-                    ))}
+                  <div
+                    className="p-3.5 bg-slate-950 rounded-lg border border-slate-800/80 max-h-56 overflow-y-auto text-slate-300 text-[11px] leading-relaxed space-y-2"
+                    data-no-translate
+                  >
+                    {parseTermsMarkdown(TERMS_OF_USE_BY_LANG[language] || TERMS_OF_USE_BY_LANG.fr).map((block, idx) => {
+                      const renderInline = (value: string) =>
+                        tokenizeTermsInline(value).map((tok, ti) =>
+                          tok.kind === 'bold' ? (
+                            <strong key={ti} className="font-semibold text-slate-100">
+                              {tok.value}
+                            </strong>
+                          ) : tok.kind === 'code' ? (
+                            <code
+                              key={ti}
+                              className="px-1 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-200"
+                            >
+                              {tok.value}
+                            </code>
+                          ) : (
+                            <React.Fragment key={ti}>{tok.value}</React.Fragment>
+                          )
+                        );
+
+                      if (block.kind === 'h1') {
+                        return (
+                          <h4 key={idx} className="text-xs font-bold text-white tracking-tight">
+                            {renderInline(block.text)}
+                          </h4>
+                        );
+                      }
+                      if (block.kind === 'h2') {
+                        return (
+                          <h5 key={idx} className="text-[11px] font-bold text-slate-100 pt-1">
+                            {renderInline(block.text)}
+                          </h5>
+                        );
+                      }
+                      if (block.kind === 'hr') {
+                        return <hr key={idx} className="border-slate-800 my-2" />;
+                      }
+                      if (block.kind === 'ul') {
+                        return (
+                          <ul key={idx} className="list-disc pl-4 space-y-1 text-slate-300">
+                            {block.items.map((item, li) => (
+                              <li key={li}>{renderInline(item)}</li>
+                            ))}
+                          </ul>
+                        );
+                      }
+                      if (block.kind === 'ol') {
+                        return (
+                          <ol key={idx} className="list-decimal pl-4 space-y-1 text-slate-300">
+                            {block.items.map((item, li) => (
+                              <li key={li}>{renderInline(item)}</li>
+                            ))}
+                          </ol>
+                        );
+                      }
+                      return (
+                        <p key={idx} className="text-slate-400">
+                          {renderInline(block.text)}
+                        </p>
+                      );
+                    })}
                   </div>
                   {!languageChosen && (
                     <p className="text-[11px] text-amber-400 pt-1">
