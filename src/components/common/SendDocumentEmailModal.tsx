@@ -427,7 +427,7 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
                 <div>
                   <p className="font-bold">Envoi automatique serveur non configuré</p>
                   <p className="text-[11px] text-slate-900 mt-0.5 leading-relaxed">
-                    Sur Hostinger/OVH avec <span className="font-mono">sendmail</span>, l'envoi fonctionne automatiquement comme PrestaShop. Sur un serveur cloud sans messagerie locale, utilisez{' '}
+                    Sur Hostinger/OVH avec <span className="font-mono">sendmail</span>, l'envoi fonctionne automatiquement. Sur un serveur cloud sans messagerie locale, utilisez{' '}
                     <strong>Ouvrir ma messagerie</strong> (immédiat avec Outlook, Yahoo, Gmail, Mail + PDF téléchargé) ou activez un relais (Brevo API, Hostinger, OVH...).
                   </p>
                 </div>

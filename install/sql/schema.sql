@@ -1,6 +1,6 @@
 -- ============================================================================
 -- sav.app Enterprise - Schéma SQL d'Installation (MySQL 8.0+ / MariaDB 10.5+)
--- Architecture type PrestaShop · Conformité NF525 / BOFIP / RGPD
+-- Architecture modulaire sav.app · Conformité NF525 / BOFIP / RGPD
 -- Le marqueur {{PREFIX}} est remplacé automatiquement par le préfixe choisi (ex: sav_)
 -- Aligné sur server/classes/DatabaseManager.ts (ensureAllTables)
 -- ============================================================================

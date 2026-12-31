@@ -625,7 +625,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
 
   return (
     <div className="min-h-screen bg-slate-900 flex flex-col justify-between text-slate-100 font-sans">
-      {/* Top PrestaShop-like Installer Header */}
+      {/* Top Installer Header */}
       <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md px-6 py-4">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -1998,7 +1998,7 @@ export const InstallerWizard: React.FC<InstallerWizardProps> = ({ onInstallation
                     <span>Sécurisation Obligatoire du Serveur</span>
                   </div>
                   <p className="text-[11px] leading-relaxed text-amber-300/80">
-                    Par mesure de sécurité stricte (recommandation officielle PrestaShop / NF525), l'accès au dossier <code className="font-mono bg-amber-950 px-1 py-0.5 rounded">/install</code> est désormais verrouillé. Vous devez vous authentifier pour accéder à l'interface d'administration.
+                    Par mesure de sécurité stricte (conformité NF525), l'accès au dossier <code className="font-mono bg-amber-950 px-1 py-0.5 rounded">/install</code> est désormais verrouillé. Vous devez vous authentifier pour accéder à l'interface d'administration.
                   </p>
                 </div>
 

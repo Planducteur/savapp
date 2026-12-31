@@ -8,20 +8,11 @@ import { SsoStatusInfo, User } from '@/src/types';
 import { api } from '@/src/services/api';
 import { httpClient } from '@/src/services/httpClient';
 import { systemService } from '@/src/services/systemService';
-import { useI18n, SUPPORTED_LANGUAGES } from '@/src/i18n';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  FORGE_EASE,
-  ForgeSpotlightCard,
-  ForgeTextShimmer,
-  ForgeAnimatedOtp,
-} from '@/src/components/ui';
 import {
   Lock,
   Mail,
   Fingerprint,
   ArrowRight,
-  ShieldCheck,
   AlertCircle,
   CheckCircle2,
   KeyRound,
@@ -65,7 +56,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   initialAuthTokens,
   onClearAuthTokens,
 }) => {
-  const { language, setLanguage } = useI18n();
   const [mode, setMode] = useState<AuthScreenMode>(() =>
     initialAuthTokens?.resetToken ? 'reset_confirm' : 'login'
   );
@@ -90,20 +80,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const hasPasskeyUser = api.getUsers().some((u) => u.hasPasskey);
 
   useEffect(() => {
-    httpClient.ensureCsrfToken(false, true).catch(() => {});
-    api
-      .refreshServerDatabaseStatus()
-      .then((status) => {
-        if (!status.connected || !status.hasUsers) {
-          onRequireInstall?.();
-        }
-      })
-      .catch(() => {});
-    systemService
-      .getSsoStatus()
-      .then((st) => setSsoStatus(st))
-      .catch(() => {});
-  }, [onRequireInstall]);
+    // CSRF is already hydrated by App.tsx's single /api/v1/auth/session check; only fetch if missing
+    if (!httpClient.getCsrfToken()) {
+      httpClient.ensureCsrfToken(false, true).catch(() => {});
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      systemService
+        .getSsoStatus()
+        .then((st) => {
+          if (!cancelled) setSsoStatus(st);
+        })
+        .catch(() => {});
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (sessionNotice) setInfoMsg(sessionNotice);
@@ -293,28 +287,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="relative min-h-screen bg-[#070b14] forge-dot-grid flex flex-col justify-center items-center p-4 overflow-hidden">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[720px] h-[420px] rounded-full bg-white/10 blur-[120px]"
-      />
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: FORGE_EASE }}
-        className="relative z-10 w-full max-w-md space-y-6"
-      >
+    <div className="relative min-h-screen bg-slate-50 dark:bg-[#070b14] forge-dot-grid flex flex-col justify-center items-center p-4">
+      <div className="relative z-10 w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-white text-slate-900 font-bold text-xl flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+          <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xl flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
             S
           </div>
-          <h1 className="text-xl font-bold tracking-tight [text-wrap:balance]">
-            <ForgeTextShimmer variant="dark">
-              Connexion à {api.getShopInfo().name || "l'espace professionnel"}
-            </ForgeTextShimmer>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
+            Connexion à {api.getShopInfo().name || "l'espace professionnel"}
           </h1>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {mode === '2fa_challenge'
               ? 'Vérification double authentification (TOTP / Code de secours)'
               : mode === 'magic_link'
@@ -328,31 +311,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
 
         {/* Card */}
-        <ForgeSpotlightCard variant="dark" className="p-6 sm:p-8 space-y-5 backdrop-blur-xl">
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_20px_44px_-16px_rgba(15,23,42,0.12)] dark:border-slate-800 dark:bg-[#0d1424] dark:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.65)] p-6 sm:p-8 space-y-5">
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-950/60 dark:border-rose-800 dark:text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {infoMsg && (
-            <div className="p-3 rounded-lg bg-white/10 border border-slate-600 text-slate-100 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-slate-300 shrink-0" />
+            <div className="p-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 dark:bg-white/10 dark:border-slate-600 dark:text-slate-100 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
               <span>{infoMsg}</span>
             </div>
           )}
 
-          <AnimatePresence mode="wait" initial={false}>
           {mode === 'login' && (
-            <motion.div
-              key="login-form"
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 10 }}
-              transition={{ duration: 0.18, ease: FORGE_EASE }}
-              className="space-y-5"
-            >
+            <div className="space-y-5">
               {(hasPasskeyUser || ssoStatus?.enabled) && (
                 <div className="space-y-2.5">
                   {hasPasskeyUser && (
@@ -360,9 +335,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       disabled={passkeyLoading}
                       onClick={handlePasskeyLogin}
-                      className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                      className="w-full py-2.5 px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-900 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700/80 dark:text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
                     >
-                      <Fingerprint className="w-4 h-4 text-slate-300" />
+                      <Fingerprint className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                       <span>
                         {passkeyLoading ? 'Authentification Passkey...' : 'Connexion par Passkey (FIDO2)'}
                       </span>
@@ -375,9 +350,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onClick={() => {
                         window.location.href = '/api/v1/auth/sso/authorize';
                       }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/20 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                      className="w-full py-2.5 px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-900 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-white/20 dark:text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
                     >
-                      <Globe className="w-4 h-4 text-slate-300" />
+                      <Globe className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                       <span>
                         Continuer avec {ssoStatus.providerName}
                         {ssoStatus.issuerHost ? ` (${ssoStatus.issuerHost})` : ''}
@@ -386,33 +361,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   )}
 
                   <div className="relative flex items-center justify-center pt-1">
-                    <div className="border-t border-slate-800 w-full" />
-                    <span className="bg-slate-950 px-3 text-[11px] text-slate-500 uppercase tracking-wider font-mono">
+                    <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+                    <span className="bg-white dark:bg-[#0d1424] px-3 text-[11px] text-slate-400 dark:text-slate-500 uppercase tracking-wider font-mono whitespace-nowrap">
                       ou par mot de passe
                     </span>
+                    <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
                   </div>
                 </div>
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
                 <div>
-                  <label className="block text-slate-400 font-medium mb-1">Adresse E-mail</label>
+                  <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Adresse E-mail</label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                    <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
                     <input
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="nom@votre-atelier.fr"
-                      className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                     />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="block text-slate-400 font-medium">Mot de passe</label>
+                    <label className="block text-slate-600 dark:text-slate-400 font-medium">Mot de passe</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -420,13 +396,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         setInfoMsg(null);
                         setMode('forgot_password');
                       }}
-                      className="text-[11px] text-slate-300 hover:text-slate-200"
+                      className="text-[11px] text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-200"
                     >
                       Mot de passe oublié ?
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                    <Lock className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
@@ -447,12 +423,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         }
                       }}
                       placeholder="••••••••"
-                      className="w-full pl-9 pr-10 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                      className="w-full pl-9 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200"
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                       title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                       aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                     >
@@ -460,7 +436,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </button>
                   </div>
                   {isCapsLockOn && (
-                    <p className="text-[11px] text-slate-300 mt-1 flex items-center gap-1.5">
+                    <p className="text-[11px] text-amber-700 dark:text-slate-300 mt-1 flex items-center gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>Attention : la touche VERR MAJ (Caps Lock) est activée.</span>
                     </p>
@@ -470,14 +446,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-colors disabled:opacity-50"
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-colors disabled:opacity-50"
                 >
                   <span>{isSubmitting ? 'Vérification...' : 'Se connecter au système'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
 
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-center">
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -485,31 +461,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setInfoMsg(null);
                     setMode('magic_link');
                   }}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors"
+                  className="text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 flex items-center gap-1.5 transition-colors"
                 >
-                  <Mail className="w-3.5 h-3.5 text-slate-300" />
+                  <Mail className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
                   <span>Recevoir un lien de connexion par e-mail (Magic Link)</span>
                 </button>
               </div>
-            </motion.div>
+            </div>
           )}
 
           {mode === '2fa_challenge' && (
-            <motion.form
-              key="2fa-form"
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: FORGE_EASE }}
-              onSubmit={handleSubmit2FA}
-              className="space-y-4 text-xs"
-            >
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 space-y-1">
-                <div className="font-semibold flex items-center gap-1.5 text-slate-300">
+            <form onSubmit={handleSubmit2FA} className="space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-300 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5 text-slate-900 dark:text-slate-300">
                   <KeyRound className="w-4 h-4" />
                   <span>Double Authentification Requise</span>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {useBackupCode
                     ? 'Saisissez un code de secours à 8 caractères.'
                     : `Saisissez le code TOTP à 6 chiffres de votre application d’authentification${maskedEmail ? ` pour ${maskedEmail}` : ''}.`}
@@ -517,7 +485,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <label className="block text-slate-400 font-medium text-center">
+                <label className="block text-slate-600 dark:text-slate-400 font-medium text-center">
                   {useBackupCode ? 'Code de secours (8 caractères)' : 'Code OTP à 6 chiffres'}
                 </label>
                 {useBackupCode ? (
@@ -528,16 +496,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
                     placeholder="XXXX-XXXX"
-                    className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-center tracking-widest text-sm placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-center tracking-widest text-sm placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white dark:placeholder-slate-600 dark:focus:ring-white/40"
                   />
                 ) : (
-                  <ForgeAnimatedOtp
-                    value={totpCode}
-                    onChange={(val) => setTotpCode(val)}
-                    length={6}
-                    variant="dark"
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
                     autoFocus
                     disabled={isSubmitting}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="w-full px-3 py-3 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-center tracking-[0.5em] text-lg placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 dark:bg-slate-900 dark:border-slate-700 dark:text-white dark:placeholder-slate-600 dark:focus:ring-white/40"
                   />
                 )}
                 <div className="text-center">
@@ -547,7 +520,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setUseBackupCode((v) => !v);
                       setTotpCode('');
                     }}
-                    className="text-[11px] text-slate-400 hover:text-slate-200 underline-offset-2 hover:underline cursor-pointer"
+                    className="text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 underline-offset-2 hover:underline cursor-pointer"
                   >
                     {useBackupCode ? 'Utiliser un code OTP à 6 chiffres' : 'Utiliser un code de secours'}
                   </button>
@@ -557,7 +530,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting || (!useBackupCode && totpCode.length < 6)}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <span>{isSubmitting ? 'Validation...' : 'Valider le code 2FA'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -572,35 +545,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setUseBackupCode(false);
                   setErrorMsg(null);
                 }}
-                className="w-full text-[11px] text-slate-400 hover:text-white flex items-center justify-center gap-1"
+                className="w-full text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion</span>
               </button>
-            </motion.form>
+            </form>
           )}
 
           {mode === 'magic_link' && (
-            <motion.form
-              key="magic-form"
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: FORGE_EASE }}
-              onSubmit={handleRequestMagicLink}
-              className="space-y-4 text-xs"
-            >
+            <form onSubmit={handleRequestMagicLink} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Adresse E-mail du compte</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Adresse E-mail du compte</label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nom@votre-atelier.fr"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                   />
                 </div>
               </div>
@@ -608,7 +573,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <Mail className="w-4 h-4" />
                 <span>{isSubmitting ? 'Envoi en cours...' : 'Envoyer un lien de connexion'}</span>
@@ -621,35 +586,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setInfoMsg(null);
                   setMode('login');
                 }}
-                className="w-full text-[11px] text-slate-400 hover:text-white flex items-center justify-center gap-1"
+                className="w-full text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion par mot de passe</span>
               </button>
-            </motion.form>
+            </form>
           )}
 
           {mode === 'forgot_password' && (
-            <motion.form
-              key="forgot-form"
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: FORGE_EASE }}
-              onSubmit={handleRequestPasswordReset}
-              className="space-y-4 text-xs"
-            >
+            <form onSubmit={handleRequestPasswordReset} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Adresse E-mail à réinitialiser</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Adresse E-mail à réinitialiser</label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                  <Mail className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nom@votre-atelier.fr"
-                    className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                   />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1.5">
@@ -660,7 +617,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <span>{isSubmitting ? 'Envoi...' : 'Envoyer le lien de réinitialisation'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -673,26 +630,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setInfoMsg(null);
                   setMode('login');
                 }}
-                className="w-full text-[11px] text-slate-400 hover:text-white flex items-center justify-center gap-1"
+                className="w-full text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion</span>
               </button>
-            </motion.form>
+            </form>
           )}
 
           {mode === 'reset_confirm' && (
-            <motion.form
-              key="reset-form"
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: FORGE_EASE }}
-              onSubmit={handleConfirmReset}
-              className="space-y-4 text-xs"
-            >
+            <form onSubmit={handleConfirmReset} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-400 font-medium mb-1">
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">
                   Nouveau mot de passe (min. 13 car., maj, min, chiffre, spécial)
                 </label>
                 <input
@@ -701,26 +650,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={newResetPassword}
                   onChange={(e) => setNewResetPassword(e.target.value)}
                   placeholder="•••••••••••••"
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Confirmer le nouveau mot de passe</label>
+                <label className="block text-slate-600 dark:text-slate-400 font-medium mb-1">Confirmer le nouveau mot de passe</label>
                 <input
                   type="password"
                   required
                   value={confirmResetPassword}
                   onChange={(e) => setConfirmResetPassword(e.target.value)}
                   placeholder="•••••••••••••"
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-900 focus:border-slate-900 dark:bg-slate-900 dark:border-slate-800 dark:text-white dark:placeholder-slate-600 dark:focus:ring-slate-500 dark:focus:border-slate-500"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 font-bold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <span>{isSubmitting ? 'Mise à jour...' : 'Enregistrer le nouveau mot de passe'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -734,41 +683,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setMode('login');
                   setErrorMsg(null);
                 }}
-                className="w-full text-[11px] text-slate-400 hover:text-white flex items-center justify-center gap-1"
+                className="w-full text-[11px] text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Annuler</span>
               </button>
-            </motion.form>
+            </form>
           )}
-          </AnimatePresence>
-        </ForgeSpotlightCard>
-
-        <div className="flex flex-col items-center gap-3">
-          <div className="flex items-center justify-center gap-1.5" data-no-translate>
-            {SUPPORTED_LANGUAGES.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => setLanguage(opt.code)}
-                title={opt.nativeName}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                  language === opt.code
-                    ? 'bg-slate-800 text-white border border-slate-600'
-                    : 'text-slate-500 border border-transparent hover:text-slate-200 hover:bg-slate-900'
-                }`}
-              >
-                <span aria-hidden="true">{opt.flag}</span>
-                <span>{opt.shortCode}</span>
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-            <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
-            <span>Session Ed25519 · Cookies HttpOnly · Audit NF525 actif</span>
-          </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 };

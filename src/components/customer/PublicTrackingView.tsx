@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { formatPhoneDisplay } from '@/src/utils/phone';
 import {
   ArrowLeft,
   Check,
@@ -423,7 +424,7 @@ export const PublicTrackingView: React.FC<PublicTrackingViewProps> = ({
                 {shop?.phone && (
                   <span className="inline-flex items-center gap-1 font-mono">
                     <Phone className="w-3 h-3" />
-                    {shop.phone}
+                    {formatPhoneDisplay(shop.phone)}
                   </span>
                 )}
                 {(shop?.address || shop?.city) && (

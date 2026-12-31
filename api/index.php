@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================================
- * sav.app Enterprise - API Webservice PHP (Architecture type PrestaShop)
+ * sav.app Enterprise - API Webservice PHP (Architecture modulaire sav.app)
  * ============================================================================
  * S'appuie sur le noyau partagé /classes/savappCore.php (zéro duplication) :
  * - En-têtes sécurité HTTP + compression Gzip + anti brute-force
@@ -473,6 +473,19 @@ function savapp_php_collect_module_files(string $targetDir): array {
     return $out;
 }
 
+function savapp_php_sendmail_available(): bool {
+    if (!function_exists('mail')) return false;
+    $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
+    if (in_array('mail', $disabled, true)) return false;
+    $sp = trim((string)ini_get('sendmail_path'));
+    if ($sp !== '') return true;
+    if (PHP_OS_FAMILY === 'Windows') {
+        $smtpIni = trim((string)ini_get('SMTP'));
+        return $smtpIni !== '';
+    }
+    return is_file('/usr/sbin/sendmail') || is_file('/usr/lib/sendmail');
+}
+
 function savapp_php_read_email_config(string $rootDir, array $cfg): array {
     $path = $rootDir . '/config/email-config.json';
     $raw = null;
@@ -503,6 +516,46 @@ function savapp_php_read_email_config(string $rootDir, array $cfg): array {
         } catch (Throwable $ignored) {}
     }
     if (!is_array($raw)) {
+        // Auto-detect PHP mail() / Sendmail / LocalWP Mailpit (same mechanism as WordPress)
+        if (savapp_php_sendmail_available()) {
+            $defaultFrom = trim((string)ini_get('sendmail_from'));
+            if (!filter_var($defaultFrom, FILTER_VALIDATE_EMAIL)) {
+                $defaultFrom = '';
+            }
+            if ($defaultFrom === '' && ($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+                try {
+                    $pdo = savapp_get_pdo($cfg);
+                    $eng = (string)($cfg['engine'] ?? 'mysql');
+                    $pfx = (string)($cfg['prefix'] ?? 'sav_');
+                    $q = static fn(string $id): string => savapp_qid($eng, $id);
+                    $st = $pdo->prepare("SELECT {$q('value')} FROM {$q($pfx . 'configuration')} WHERE {$q('name')} = ? LIMIT 1");
+                    $st->execute(['SAV_SHOP_INFO_JSON']);
+                    $sv = $st->fetchColumn();
+                    if (is_string($sv) && $sv !== '') {
+                        $sj = json_decode($sv, true);
+                        if (is_array($sj) && !empty($sj['email']) && filter_var($sj['email'], FILTER_VALIDATE_EMAIL)) {
+                            $defaultFrom = (string)$sj['email'];
+                        }
+                    }
+                } catch (Throwable $ignored) {}
+            }
+            if ($defaultFrom === '') {
+                $defaultFrom = 'no-reply@atelier-sav.local';
+            }
+            return [
+                'configured' => true,
+                'source' => 'sendmail_auto',
+                'mode' => 'sendmail',
+                'host' => 'localhost (sendmail)',
+                'port' => 25,
+                'secure' => false,
+                'user' => '',
+                'pass' => '',
+                'apiKey' => '',
+                'fromEmail' => $defaultFrom,
+                'fromName' => 'Atelier SAV',
+            ];
+        }
         return [
             'configured' => false,
             'source' => 'none',
@@ -671,29 +724,49 @@ function savapp_php_send_email(array $ec, string $to, string $subject, string $t
     if ($mode === 'smtp') {
         return savapp_php_send_smtp($ec, $to, $subject, $textBody, $htmlBody, $attachments);
     }
-    // sendmail / PHP mail()
-    if (!function_exists('mail')) {
-        return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'La fonction PHP mail() est désactivée sur ce serveur.'];
+    // sendmail / PHP mail() — compatible with LocalWP Mailpit and hosting sendmail
+    if (!savapp_php_sendmail_available()) {
+        return ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'La fonction PHP mail() / sendmail n\'est pas disponible sur ce serveur.'];
     }
+    $eol = PHP_OS_FAMILY === 'Windows' ? "\r\n" : "\n";
     $boundary = 'savapp_' . bin2hex(random_bytes(8));
-    $headers = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$fromEmail}>\r\n"
-        . "MIME-Version: 1.0\r\n"
-        . "Content-Type: multipart/mixed; boundary=\"{$boundary}\"\r\n";
-    $bodyStr = "--{$boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-        . chunk_split(base64_encode($textBody)) . "\r\n";
+    $altBoundary = 'savapp_alt_' . bin2hex(random_bytes(8));
+    $headers = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$fromEmail}>{$eol}"
+        . "Reply-To: {$fromEmail}{$eol}"
+        . "MIME-Version: 1.0{$eol}"
+        . "Content-Type: multipart/mixed; boundary=\"{$boundary}\"{$eol}";
+    $htmlContent = $htmlBody !== '' ? $htmlBody : nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8'));
+    $bodyStr = "--{$boundary}{$eol}"
+        . "Content-Type: multipart/alternative; boundary=\"{$altBoundary}\"{$eol}{$eol}"
+        . "--{$altBoundary}{$eol}Content-Type: text/plain; charset=UTF-8{$eol}Content-Transfer-Encoding: base64{$eol}{$eol}"
+        . chunk_split(base64_encode($textBody), 76, $eol) . $eol
+        . "--{$altBoundary}{$eol}Content-Type: text/html; charset=UTF-8{$eol}Content-Transfer-Encoding: base64{$eol}{$eol}"
+        . chunk_split(base64_encode($htmlContent), 76, $eol) . $eol
+        . "--{$altBoundary}--{$eol}";
     foreach ($attachments as $att) {
         $fn = savapp_php_strip_hdr((string)($att['filename'] ?? 'document.pdf'), 120);
         $ct = savapp_php_strip_hdr((string)($att['contentType'] ?? 'application/octet-stream'), 80);
-        $bodyStr .= "--{$boundary}\r\nContent-Type: {$ct}; name=\"{$fn}\"\r\n"
-            . "Content-Disposition: attachment; filename=\"{$fn}\"\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . chunk_split((string)$att['contentBase64']) . "\r\n";
+        $bodyStr .= "--{$boundary}{$eol}Content-Type: {$ct}; name=\"{$fn}\"{$eol}"
+            . "Content-Disposition: attachment; filename=\"{$fn}\"{$eol}"
+            . "Content-Transfer-Encoding: base64{$eol}{$eol}"
+            . chunk_split((string)$att['contentBase64'], 76, $eol) . $eol;
     }
-    $bodyStr .= "--{$boundary}--\r\n";
-    $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $bodyStr, $headers);
+    $bodyStr .= "--{$boundary}--{$eol}";
+    $encodedSubj = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+    $sendmailPath = strtolower((string)ini_get('sendmail_path'));
+    $extraParams = (PHP_OS_FAMILY !== 'Windows' && !str_contains($sendmailPath, 'mailpit') && filter_var($fromEmail, FILTER_VALIDATE_EMAIL))
+        ? '-f' . escapeshellarg($fromEmail)
+        : '';
+    $ok = $extraParams !== ''
+        ? @mail($to, $encodedSubj, $bodyStr, $headers, $extraParams)
+        : @mail($to, $encodedSubj, $bodyStr, $headers);
+    if (!$ok && $extraParams !== '') {
+        // Retry without -f flag in case hosting sendmail wrapper rejects it
+        $ok = @mail($to, $encodedSubj, $bodyStr, $headers);
+    }
     return $ok
-        ? ['success' => true, 'message' => 'E-mail remis au service sendmail/PHP.']
-        : ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Échec de remise sendmail/PHP.'];
+        ? ['success' => true, 'message' => 'E-mail remis au service sendmail/local.']
+        : ['success' => false, 'code' => 'MAIL_PROVIDER_ERROR', 'message' => 'Échec de remise sendmail/local.'];
 }
 
 function savapp_php_export_sql_dump(PDO $pdo, string $engine, string $prefix): string {
@@ -2668,7 +2741,7 @@ try {
                 savapp_php_require_mutation_auth($rootDir, $cfg, true);
                 header('Cache-Control: no-store');
                 echo json_encode([
-                    'architecture' => 'prestashop-php-compiled',
+                    'architecture' => 'savapp-php-compiled',
                     'runtime' => 'PHP ' . PHP_VERSION,
                     'compiledFrontend' => file_exists($rootDir . '/dist/index.html') || file_exists($rootDir . '/index.html'),
                     'directories' => [
@@ -3542,7 +3615,7 @@ try {
                     'configured' => (bool)$ec['configured'],
                     'mode' => $ec['mode'],
                     'source' => $ec['source'],
-                    'sendmailAvailable' => function_exists('mail'),
+                    'sendmailAvailable' => savapp_php_sendmail_available(),
                     'host' => $ec['host'],
                     'port' => $ec['port'],
                     'secure' => (bool)$ec['secure'],
@@ -3569,6 +3642,14 @@ try {
                     'fromEmail' => savapp_php_strip_hdr((string)($body['fromEmail'] ?? $curEc['fromEmail']), 200),
                     'fromName' => savapp_php_strip_hdr((string)($body['fromName'] ?? $curEc['fromName'] ?: 'Atelier SAV'), 120),
                 ];
+                if ($mode === 'smtp' && $saveObj['fromEmail'] === '') {
+                    $saveObj['fromEmail'] = $saveObj['user'] !== '' && filter_var($saveObj['user'], FILTER_VALIDATE_EMAIL)
+                        ? $saveObj['user']
+                        : 'no-reply@atelier-sav.local';
+                }
+                if ($mode === 'sendmail' && $saveObj['fromEmail'] === '') {
+                    $saveObj['fromEmail'] = 'no-reply@atelier-sav.local';
+                }
                 $rawPass = (string)($body['pass'] ?? $body['password'] ?? '');
                 $rawKey = (string)($body['apiKey'] ?? '');
                 $effPass = $rawPass !== '' ? $rawPass : $curEc['pass'];
@@ -3579,7 +3660,40 @@ try {
                 if (!is_dir(dirname($ecPath))) @mkdir(dirname($ecPath), 0775, true);
                 @file_put_contents($ecPath, json_encode($saveObj, JSON_PRETTY_PRINT), LOCK_EX);
                 @chmod($ecPath, 0600);
-                echo json_encode(['success' => true, 'message' => 'Configuration e-mail enregistrée.']);
+                // Persist in database configuration table as well when connected
+                if (($cfg['host'] ?? '') !== '' && ($cfg['database'] ?? '') !== '' && ($cfg['username'] ?? '') !== '') {
+                    try {
+                        $pdo = savapp_get_pdo($cfg);
+                        $eng = (string)($cfg['engine'] ?? 'mysql');
+                        $pfx = (string)($cfg['prefix'] ?? 'sav_');
+                        $q = static fn(string $id): string => savapp_qid($eng, $id);
+                        $encPayload = savapp_encrypt_db_field($rootDir, (string)json_encode($saveObj));
+                        $stDel = $pdo->prepare("DELETE FROM {$q($pfx . 'configuration')} WHERE {$q('name')} = ?");
+                        $stDel->execute(['SAV_EMAIL_CONFIG_JSON']);
+                        $stIns = $pdo->prepare("INSERT INTO {$q($pfx . 'configuration')} ({$q('name')}, {$q('value')}, {$q('date_upd')}) VALUES (?, ?, ?)");
+                        $stIns->execute(['SAV_EMAIL_CONFIG_JSON', $encPayload, date('Y-m-d H:i:s')]);
+                    } catch (Throwable $ignored) {}
+                }
+                $smAvail = savapp_php_sendmail_available();
+                $isConfigured = ($mode === 'sendmail' && $smAvail)
+                    || (($mode === 'brevo' || $mode === 'resend') && $effKey !== '')
+                    || ($mode === 'smtp' && $saveObj['host'] !== '' && $saveObj['fromEmail'] !== '');
+                echo json_encode([
+                    'success' => true,
+                    'configured' => $isConfigured,
+                    'mode' => $mode,
+                    'source' => 'file',
+                    'sendmailAvailable' => $smAvail,
+                    'host' => $saveObj['host'],
+                    'port' => $saveObj['port'],
+                    'secure' => $saveObj['secure'],
+                    'user' => $saveObj['user'],
+                    'fromEmail' => $saveObj['fromEmail'],
+                    'fromName' => $saveObj['fromName'],
+                    'hasPassword' => $effPass !== '',
+                    'hasApiKey' => $effKey !== '',
+                    'message' => 'Configuration e-mail enregistrée.',
+                ]);
                 exit;
 
             case 'email/test':
@@ -3611,7 +3725,7 @@ try {
                 $ec = savapp_php_read_email_config($rootDir, $cfg);
                 if (!$ec['configured']) {
                     http_response_code(400);
-                    echo json_encode(['success' => false, 'code' => 'MAIL_NOT_CONFIGURED', 'message' => 'Configurez d\'abord un serveur e-mail (SMTP, Brevo, Resend ou sendmail).']);
+                    echo json_encode(['success' => false, 'code' => 'MAIL_NOT_CONFIGURED', 'message' => 'Configurez d\'abord un serveur e-mail (Sendmail ou SMTP personnalisé).']);
                     exit;
                 }
                 $to = trim((string)($body['to'] ?? ''));
@@ -3660,7 +3774,7 @@ try {
                 $manifest = [
                     'id' => 'mod_loyalty_booster', 'technicalName' => $techName,
                     'name' => 'Fidélité Client & Relance Garantie (.zip)', 'version' => '1.0.0',
-                    'description' => 'Module exemple style PrestaShop.', 'author' => 'sav.app Extensions Lab',
+                    'description' => 'Module exemple sav.app.', 'author' => 'sav.app Extensions Lab',
                     'category' => 'notification', 'enabled' => true,
                     'hooks' => ['actionTicketCreated', 'actionInvoiceIssued', 'actionPosSaleCompleted'],
                     'config' => ['pointsPerEuro' => 1, 'bonusOnFirstRepair' => 25],
@@ -3762,7 +3876,7 @@ try {
                 $mfPath = $installDir . '/savapp-manifest.json';
                 $manifest = is_file($mfPath)
                     ? (json_decode((string)@file_get_contents($mfPath), true) ?: [])
-                    : ['name' => $coreVer['name'], 'architecture' => 'prestashop-php-compiled'];
+                    : ['name' => $coreVer['name'], 'architecture' => 'savapp-php-compiled'];
                 $manifest['version'] = $coreVer['version'];
                 $manifest['channel'] = $coreVer['channel'];
                 $mods = savapp_read_modules_from_disk($modulesDir);

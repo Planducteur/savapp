@@ -1,8 +1,8 @@
 {
   "name": "sav.app Enterprise",
-  "slug": "savapp-prestashop-edition",
+  "slug": "savapp-enterprise-edition",
   "version": "2.7.0",
-  "architecture": "prestashop-modular",
+  "architecture": "savapp-modular",
   "description": "Plateforme modulaire de gestion SAV, atelier électronique, caisse NF525, facturation Factur-X et connecteurs comptables.",
   "minNodeVersion": ">=20.0.0",
   "entryPoint": "server.ts",

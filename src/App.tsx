@@ -6,15 +6,13 @@
 import React, { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
-import { Header } from './components/layout/Header';
-import { Sidebar, DashboardTab } from './components/layout/Sidebar';
+import type { DashboardTab } from './components/layout/Sidebar';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { Shield } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import {
   FORGE_EASE,
   ForgeNotifyProvider,
-  ForgeTextShimmer,
   ForgeGlobalSelectMenu,
   applyForgeSpectrum,
   getSavedForgeSpectrum,
@@ -166,17 +164,19 @@ const InstallerWizard: React.LazyExoticComponent<
   return { default: mod.InstallerWizard as React.ComponentType<{ onInstallationFinished: () => void }> };
 });
 
+const Header = lazyNamed(() => import('./components/layout/Header'), 'Header');
+const Sidebar = lazyNamed(() => import('./components/layout/Sidebar'), 'Sidebar');
 const MemoHeader = React.memo(Header);
 const MemoSidebar = React.memo(Sidebar);
 
 const PageLoadingSkeleton: React.FC = () => (
-  <div className="space-y-4 p-4 sm:p-6">
-    <div className="text-sm font-semibold">
-      <ForgeTextShimmer>Chargement de l&apos;espace sav.app...</ForgeTextShimmer>
+  <div className="min-h-screen bg-slate-50 dark:bg-[#070b14] flex flex-col items-center justify-center p-4 gap-3">
+    <div className="w-10 h-10 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-lg flex items-center justify-center shadow-lg">
+      S
     </div>
-    <div className="h-8 w-56 rounded-xl bg-slate-200/80 animate-pulse" />
-    <div className="h-36 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
-    <div className="h-64 rounded-2xl border border-slate-200/80 bg-white animate-pulse" />
+    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      Chargement de sav.app...
+    </div>
   </div>
 );
 
@@ -461,23 +461,16 @@ export default function App() {
     window.addEventListener('passkeyRegistered', handlePasskeyRegistered);
 
     api
-      .refreshServerDatabaseStatus()
-      .then(async (status) => {
+      .verifyServerSession()
+      .then(async (session) => {
         setInstallationChecked(true);
-        if (!status.connected || !status.hasUsers) {
-          setIsInstalled(false);
-          setIsAuthenticated(false);
-          reloadData();
-          return;
-        }
-        setIsInstalled(true);
-        const session = await api.verifyServerSession();
         if (!session.dbConnected || !session.hasUsers) {
           setIsInstalled(false);
           setIsAuthenticated(false);
           reloadData();
           return;
         }
+        setIsInstalled(true);
         if (!session.authenticated) {
           api.setAuthenticated(false);
           setIsAuthenticated(false);
@@ -541,12 +534,13 @@ export default function App() {
     );
   }
 
-  // The server/database is the installation source of truth across browsers and private windows.
-  if (!installationChecked) {
+  // Show a lightweight brand splash only while checking an unknown install state or active session;
+  // returning logged-out users see LoginScreen immediately while verifyServerSession completes in background.
+  if (!installationChecked && (!isInstalled || isAuthenticated)) {
     return <PageLoadingSkeleton />;
   }
 
-  // 1. If not yet installed, display the PrestaShop-style Installation Wizard
+  // 1. If not yet installed, display the Installation Wizard
   if (!isInstalled) {
     return (
       <MotionConfig reducedMotion="user">
@@ -621,31 +615,35 @@ export default function App() {
     <ForgeNotifyProvider>
     <div className="min-h-screen forge-canvas-light flex flex-col text-slate-900">
       {/* Top Bar Navigation */}
-      <MemoHeader
-        isMenuOpen={isMenuOpen !== 'hidden'}
-        onToggleMenu={handleToggleMenu}
-        currentUser={currentUser}
-        onSwitchUser={handleSwitchUser}
-        onOpenWebAuthn={handleOpenWebAuthnModal}
-        onLogout={handleLogout}
-        onOpenCustomerDisplay={handleOpenCustomerDisplay}
-        onNavigateTab={handleTabChange}
-        onOpenTicket={handleOpenTicketFromHeader}
-      />
+      <Suspense fallback={null}>
+        <MemoHeader
+          isMenuOpen={isMenuOpen !== 'hidden'}
+          onToggleMenu={handleToggleMenu}
+          currentUser={currentUser}
+          onSwitchUser={handleSwitchUser}
+          onOpenWebAuthn={handleOpenWebAuthnModal}
+          onLogout={handleLogout}
+          onOpenCustomerDisplay={handleOpenCustomerDisplay}
+          onNavigateTab={handleTabChange}
+          onOpenTicket={handleOpenTicketFromHeader}
+        />
+      </Suspense>
 
       {/* Main Workspace Layout with Collapsible Left Menu */}
       <div className="flex-1 flex w-full relative min-w-0">
         {/* Left Navigation Menu (Collapsible / Rail) */}
-        <MemoSidebar
-          isOpen={isMenuOpen !== 'hidden'}
-          isRail={isMenuOpen === 'rail'}
-          onClose={handleCloseSidebar}
-          currentTab={currentTab}
-          onTabChange={handleSidebarTabChange}
-          currentUser={currentUser}
-          onNewTicket={handleOpenNewTicket}
-          modulesRevision={modulesRevision}
-        />
+        <Suspense fallback={null}>
+          <MemoSidebar
+            isOpen={isMenuOpen !== 'hidden'}
+            isRail={isMenuOpen === 'rail'}
+            onClose={handleCloseSidebar}
+            currentTab={currentTab}
+            onTabChange={handleSidebarTabChange}
+            currentUser={currentUser}
+            onNewTicket={handleOpenNewTicket}
+            modulesRevision={modulesRevision}
+          />
+        </Suspense>
 
         {/* Main Viewport Container */}
         <main className="flex-1 min-w-0 w-full max-w-[1640px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overflow-x-hidden">

@@ -15,7 +15,7 @@ By accessing the Application or using its code, you accept these Terms and the L
 
 ## 2. Purpose
 
-sav.app is an "enterprise-grade, modular" platform for SAV management, invoicing and POS/ESC-POS cash registers. It relies on a PrestaShop-style architecture and integrates modules (`<technicalName>/manifest.json` format), PHP and Node.js/Express components, a React interface and open source dependencies.
+sav.app is an "enterprise-grade, modular" platform for SAV management, invoicing and POS/ESC-POS cash registers. It relies on a modular sav.app architecture and integrates modules (`<technicalName>/manifest.json` format), PHP and Node.js/Express components, a React interface and open source dependencies.
 
 ## 3. Access to the Application
 
@@ -62,7 +62,7 @@ For any questions about these Terms: open an issue on https://github.com/Planduc
 **Annex — correspondence with the actual project**
 
 - Project: sav.app — Repair & After-Sales Service Platform (metadata.json)
-- Stack detected: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controllers `AuthController`, `WalletController`, etc.), React, Vite; PrestaShop-style architecture (`.htaccess`, modules with `manifest.json`, event hooks)
+- Stack detected: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controllers `AuthController`, `WalletController`, etc.), React, Vite; modular sav.app architecture (`.htaccess`, modules with `manifest.json`, event hooks)
 - Public entry points noted: POST forms, REST API (`/api/v1/...`), QR code for wallets
 - Secrets referenced: `config/app-secret.key`, `config/ed25519-*.pem`, `config/webhook-secret.key`, `config/secrets-keyring.json`
 

@@ -59,7 +59,7 @@ export function registerSystemRoutes(app: Express) {
       const fsModules = readFilesystemModules();
       const payload = {
         success: true,
-        architecture: 'prestashop-modular',
+        architecture: 'savapp-modular',
         directories: {
           install: {
             path: '/install',

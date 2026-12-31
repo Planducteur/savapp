@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { InventoryItem, SAVTicket, TicketStatus } from '@/src/types';
 import { api } from '@/src/services/api';
+import { formatPhoneDisplay } from '@/src/utils/phone';
 import {
   X,
   Printer,
@@ -686,7 +687,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     )}
                   </div>
                   <div className="text-slate-700">
-                    {ticket.client.civility} {ticket.client.firstName} {ticket.client.lastName} · {ticket.client.phone}
+                    {ticket.client.civility} {ticket.client.firstName} {ticket.client.lastName} · {formatPhoneDisplay(ticket.client.phone)}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono">
                     Déposé le {new Date(ticket.createdAt).toLocaleDateString('fr-FR')}

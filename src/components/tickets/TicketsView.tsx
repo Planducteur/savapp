@@ -14,6 +14,7 @@ import {
   ForgeSegmentedTabs,
   ForgeReveal,
 } from '@/src/components/ui';
+import { formatPhoneDisplay } from '@/src/utils/phone';
 import {
   Search,
   Plus,
@@ -458,7 +459,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.client.civility} {t.client.firstName} {t.client.lastName}
                           </div>
                           <div className="text-slate-500 font-mono text-[11px]">
-                            {t.client.phone}
+                            {formatPhoneDisplay(t.client.phone)}
                           </div>
                           {t.client.company && (
                             <div className="text-slate-400 text-[11px] truncate max-w-[140px]">
@@ -592,7 +593,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
                   <div className="space-y-1">
                     <div className="font-semibold text-slate-900 text-xs">
-                      {t.client.civility} {t.client.firstName} {t.client.lastName} ({t.client.phone})
+                      {t.client.civility} {t.client.firstName} {t.client.lastName} ({formatPhoneDisplay(t.client.phone)})
                     </div>
                     <div className="text-xs font-medium text-slate-700">
                       {t.device.brand} {t.device.model}

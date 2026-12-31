@@ -15,7 +15,7 @@ Al acceder a la Aplicación o utilizar su código, acepta estas Condiciones y la
 
 ## 2. Objeto
 
-sav.app es una plataforma "enterprise-grade, modular" para la gestión de SAV, facturación y cajas POS/ESC-POS. Se basa en una arquitectura al estilo PrestaShop e integra módulos (formato `<technicalName>/manifest.json`), componentes PHP y Node.js/Express, una interfaz React y dependencias de código abierto.
+sav.app es una plataforma "enterprise-grade, modular" para la gestión de SAV, facturación y cajas POS/ESC-POS. Se basa en una arquitectura modular sav.app e integra módulos (formato `<technicalName>/manifest.json`), componentes PHP y Node.js/Express, una interfaz React y dependencias de código abierto.
 
 ## 3. Acceso a la Aplicación
 
@@ -61,7 +61,7 @@ Para cualquier pregunta sobre estas Condiciones: abra un issue en https://github
 **Anexo — correspondencia con el proyecto real**
 
 - Proyecto: sav.app — Repair & After-Sales Service Platform (metadata.json)
-- Stack detectado: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controladores `AuthController`, `WalletController`, etc.), React, Vite; arquitectura tipo PrestaShop (`.htaccess`, módulos con `manifest.json`, hooks de eventos)
+- Stack detectado: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controladores `AuthController`, `WalletController`, etc.), React, Vite; arquitectura modular sav.app (`.htaccess`, módulos con `manifest.json`, hooks de eventos)
 - Puntos de entrada públicos: formularios POST, API REST (`/api/v1/...`), código QR para wallets
 - Secretos referenciados: `config/app-secret.key`, `config/ed25519-*.pem`, `config/webhook-secret.key`, `config/secrets-keyring.json`
 

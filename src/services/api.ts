@@ -4710,7 +4710,7 @@ ${taxSummaryXml}
     return this.zReport;
   }
 
-  // --- Modules & PrestaShop-style Hooks / ZIP Management ---
+  // --- Modules & Hooks / ZIP Management ---
   getModules() {
     return this.modules;
   }
@@ -5054,7 +5054,7 @@ ${taxSummaryXml}
       const fnMatch = disp.match(/filename="?([^";]+)"?/i);
       const downloadName =
         fnMatch?.[1] ||
-        `savapp-${target === 'shared' ? 'mutualise-compile' : 'prestashop-core'}-${new Date().toISOString().slice(0, 10)}.zip`;
+        `savapp-${target === 'shared' ? 'mutualise-compile' : 'savapp-core'}-${new Date().toISOString().slice(0, 10)}.zip`;
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

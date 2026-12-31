@@ -15,6 +15,7 @@ import {
   getClientLoyaltyCode,
   renderLoyaltyCardPngDataUrl,
 } from '@/src/utils/loyaltyCard';
+import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
 import {
   ForgeSegmentedTabs,
   ForgeReveal,
@@ -1099,7 +1100,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             )}
                           </td>
                           <td className="py-3.5 px-4 font-mono text-slate-600 whitespace-nowrap">
-                            {client.phone || '-'}
+                            {client.phone ? formatPhoneDisplay(client.phone) : '-'}
                           </td>
                           <td className="py-3.5 px-4 text-slate-600">
                             {client.email || '-'}
@@ -1446,7 +1447,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       <div>
                         <div className="text-[11px] text-slate-400 font-medium">Téléphone(s)</div>
                         <div className="text-xs font-mono font-semibold text-slate-600 mt-0.5">
-                          {selectedClient.phone || 'Non renseigné'}
+                          {selectedClient.phone ? formatPhoneDisplay(selectedClient.phone) : 'Non renseigné'}
                         </div>
                         {selectedClient.secondaryPhone && (
                           <div className="text-xs font-mono text-slate-500 mt-0.5">
@@ -2357,8 +2358,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     type="tel"
                     required
                     placeholder="ex: +33 6 12 34 56 78"
-                    value={newClient.phone}
-                    onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })}
+                    value={formatPhoneDisplay(newClient.phone)}
+                    onChange={(e) => setNewClient({ ...newClient, phone: normalizePhoneValue(e.target.value) })}
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>
@@ -2369,8 +2370,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   <input
                     type="tel"
                     placeholder="ex: 01 23 45 67 89"
-                    value={newClient.secondaryPhone}
-                    onChange={(e) => setNewClient({ ...newClient, secondaryPhone: e.target.value })}
+                    value={formatPhoneDisplay(newClient.secondaryPhone)}
+                    onChange={(e) => setNewClient({ ...newClient, secondaryPhone: normalizePhoneValue(e.target.value) })}
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>
@@ -2703,8 +2704,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   <input
                     type="tel"
                     required
-                    value={editClientForm.phone}
-                    onChange={(e) => setEditClientForm({ ...editClientForm, phone: e.target.value })}
+                    value={formatPhoneDisplay(editClientForm.phone)}
+                    onChange={(e) => setEditClientForm({ ...editClientForm, phone: normalizePhoneValue(e.target.value) })}
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>
@@ -2714,8 +2715,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </label>
                   <input
                     type="tel"
-                    value={editClientForm.secondaryPhone}
-                    onChange={(e) => setEditClientForm({ ...editClientForm, secondaryPhone: e.target.value })}
+                    value={formatPhoneDisplay(editClientForm.secondaryPhone)}
+                    onChange={(e) => setEditClientForm({ ...editClientForm, secondaryPhone: normalizePhoneValue(e.target.value) })}
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>

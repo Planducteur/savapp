@@ -42,17 +42,17 @@ export function emitForgeNotify(item: Omit<ForgeNotifyItem, 'id'>) {
 }
 
 const ICONS: Record<ForgeNotifyType, React.ReactNode> = {
-  success: <CheckCircle2 className="w-4 h-4 text-slate-600 shrink-0" />,
-  error: <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />,
-  warning: <AlertTriangle className="w-4 h-4 text-slate-600 shrink-0" />,
-  info: <Info className="w-4 h-4 text-slate-600 shrink-0" />,
+  success: <CheckCircle2 className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />,
+  error: <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />,
+  warning: <AlertTriangle className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />,
+  info: <Info className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />,
 };
 
 const BAR_COLORS: Record<ForgeNotifyType, string> = {
-  success: 'bg-slate-500',
+  success: 'bg-slate-500 dark:bg-slate-300',
   error: 'bg-rose-500',
-  warning: 'bg-slate-500',
-  info: 'bg-slate-500',
+  warning: 'bg-slate-500 dark:bg-slate-300',
+  info: 'bg-slate-500 dark:bg-slate-300',
 };
 
 export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -99,14 +99,14 @@ export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ c
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 32, scale: 0.96 }}
               transition={{ duration: 0.2, ease: FORGE_EASE }}
-              className="pointer-events-auto relative overflow-hidden rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_14px_34px_rgba(15,23,42,0.14)] px-4 py-3 text-xs"
+              className="pointer-events-auto relative overflow-hidden rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.55)] px-4 py-3 text-xs"
             >
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5">{ICONS[item.type]}</div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-slate-900 leading-snug">{item.title}</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">{item.title}</div>
                   {item.description && (
-                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                       {item.description}
                     </div>
                   )}
@@ -115,7 +115,7 @@ export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ c
                   type="button"
                   onClick={() => dismiss(item.id)}
                   aria-label="Fermer la notification"
-                  className="p-0.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                  className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-md cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

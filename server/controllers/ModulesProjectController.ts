@@ -203,7 +203,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         name: 'Fidélité Client & Relance Garantie (.zip)',
         version: '1.0.0',
         description:
-          'Module exemple style PrestaShop : attribue des points fidélité lors des clôtures SAV et journalise les événements via Hooks.',
+          'Module exemple sav.app : attribue des points fidélité lors des clôtures SAV et journalise les événements via Hooks.',
         author: 'sav.app Extensions Lab',
         category: 'notification',
         enabled: true,
@@ -222,8 +222,8 @@ export function registerModulesAndProjectRoutes(app: Express) {
           message: "Points fidélité calculés automatiquement suite à l'émission de la facture.",
         },
       };
-      const jsCode = `/**\n * Module PrestaShop-style : Fidélité Client & Relance Garantie (${techName})\n * @license Apache-2.0\n */\n\nexport class savappLoyaltyBoosterModule {\n  constructor() {\n    this.name = '${techName}';\n    this.tab = 'notification';\n    this.version = '1.0.0';\n  }\n\n  install(registerHook) {\n    return (\n      registerHook('actionTicketCreated') &&\n      registerHook('actionTicketStatusChanged') &&\n      registerHook('actionInvoiceIssued') &&\n      registerHook('actionPosSaleCompleted')\n    );\n  }\n\n  uninstall() {\n    return true;\n  }\n\n  hookActionTicketCreated({ ticket }) {\n    return { ticketCode: ticket?.code || null, loyaltyReady: true };\n  }\n\n  hookActionInvoiceIssued({ invoice, config }) {\n    const rate = Number(config?.pointsPerEuro ?? 1);\n    const points = Math.floor(Number(invoice?.totalTTC ?? 0) * rate);\n    return { invoiceNumber: invoice?.invoiceNumber, pointsAwarded: points };\n  }\n}\n\nexport default savappLoyaltyBoosterModule;\n`;
-      const readme = `# Module sav.app : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de sav.app (architecture type PrestaShop).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/${techName}.js\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
+      const jsCode = `/**\n * Module sav.app : Fidélité Client & Relance Garantie (${techName})\n * @license Apache-2.0\n */\n\nexport class savappLoyaltyBoosterModule {\n  constructor() {\n    this.name = '${techName}';\n    this.tab = 'notification';\n    this.version = '1.0.0';\n  }\n\n  install(registerHook) {\n    return (\n      registerHook('actionTicketCreated') &&\n      registerHook('actionTicketStatusChanged') &&\n      registerHook('actionInvoiceIssued') &&\n      registerHook('actionPosSaleCompleted')\n    );\n  }\n\n  uninstall() {\n    return true;\n  }\n\n  hookActionTicketCreated({ ticket }) {\n    return { ticketCode: ticket?.code || null, loyaltyReady: true };\n  }\n\n  hookActionInvoiceIssued({ invoice, config }) {\n    const rate = Number(config?.pointsPerEuro ?? 1);\n    const points = Math.floor(Number(invoice?.totalTTC ?? 0) * rate);\n    return { invoiceNumber: invoice?.invoiceNumber, pointsAwarded: points };\n  }\n}\n\nexport default savappLoyaltyBoosterModule;\n`;
+      const readme = `# Module sav.app : ${manifest.name}\n\nArchive compatible avec l'installateur ZIP de sav.app (architecture modulaire sav.app).\nStructure :\n- ${techName}/manifest.json\n- ${techName}/${techName}.js\n- ${techName}/hooks.json\n- ${techName}/README.md\n`;
 
       zip.addFile(`${techName}/manifest.json`, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
       zip.addFile(`${techName}/${techName}.js`, Buffer.from(jsCode, 'utf8'));
@@ -734,7 +734,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
       const manifestPath = safeResolveUnder(INSTALL_DIR, 'savapp-manifest.json');
       const manifest = fs.existsSync(manifestPath)
         ? { ...safeJsonParse(fs.readFileSync(manifestPath, 'utf8'), {}), version: versionInfo.version, channel: versionInfo.channel }
-        : { name: 'SAV.APP', version: versionInfo.version, channel: versionInfo.channel, architecture: 'prestashop-modular' };
+        : { name: 'SAV.APP', version: versionInfo.version, channel: versionInfo.channel, architecture: 'savapp-modular' };
       const fsModules = readFilesystemModules();
       res.json({
         success: true,
@@ -808,7 +808,7 @@ export function registerModulesAndProjectRoutes(app: Express) {
         name: baseManifest.name || versionInfo.name || 'SAV.APP',
         version: versionInfo.version,
         channel: versionInfo.channel,
-        architecture: 'prestashop-modular',
+        architecture: 'savapp-modular',
         buildTarget: target,
         compiledFrontend: true,
         exportedAt: new Date().toISOString(),
@@ -848,7 +848,7 @@ Exporté : ${projectMeta.exportedAt}
       const filename =
         target === 'shared'
           ? `savapp-mutualise-compile-v${safeVer}.zip`
-          : `savapp-prestashop-core-v${safeVer}.zip`;
+          : `savapp-core-v${safeVer}.zip`;
       logger.info('PROJECT_ZIP_EXPORTED', `Archive projet exportée (${filename}, mode=${target})`, {
         ip: extractClientIp(req),
       });
@@ -943,7 +943,7 @@ Exporté : ${projectMeta.exportedAt}
         inspection: {
           name: projectMeta?.name || installManifest?.name || pkgJson?.name || 'Package sav.app',
           version: projectMeta?.version || installManifest?.version || pkgJson?.version || '2.7.0',
-          architecture: projectMeta?.architecture || installManifest?.architecture || 'prestashop-modular',
+          architecture: projectMeta?.architecture || installManifest?.architecture || 'savapp-modular',
           totalFiles: fileEntries.length,
           totalBytes,
           hasPackageJson,

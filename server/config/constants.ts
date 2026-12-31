@@ -24,7 +24,7 @@ export const API_DIR = path.resolve(ROOT_DIR, 'api');
 export const CONFIG_DIR = path.resolve(ROOT_DIR, 'config');
 export const CLASSES_DIR = path.resolve(ROOT_DIR, 'classes');
 export const ENV_FILE_PATH = path.resolve(ROOT_DIR, '.env');
-// Verrou d'installation hors du dossier /install : le dossier doit rester nettoyable (comme PrestaShop).
+// Verrou d'installation hors du dossier /install : le dossier doit rester nettoyable (bonne pratique de sécurité).
 export const INSTALL_LOCK_PATH = path.resolve(VAR_DIR, 'install.lock');
 export const SECRETS_KEYRING_PATH = path.resolve(CONFIG_DIR, 'secrets-keyring.json');
 export const OIDC_SSO_CONFIG_PATH = path.resolve(CONFIG_DIR, 'oidc-sso.json');

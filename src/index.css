@@ -108,8 +108,12 @@
   }
 
   .forge-dot-grid {
-    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
     background-size: 24px 24px;
+  }
+
+  html.dark .forge-dot-grid {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
   }
 
   .forge-canvas-light {
@@ -375,7 +379,12 @@ select[data-forge-select-open="true"] + svg {
   html.dark .forge-canvas-light .bg-white\/70:not([data-theme-preview] *),
   html.dark .forge-canvas-light .bg-white\/60:not([data-theme-preview] *),
   html.dark div.fixed.inset-0 > div.bg-white:not(.printable-receipt):not(.printable-doc),
-  html.dark div.fixed.inset-0 .bg-white:not([data-theme-preview]):not([data-theme-preview] *):not(.printable-receipt):not(.printable-receipt *):not(.printable-doc):not(.printable-doc *) {
+  html.dark div.fixed.inset-0 .bg-white:not([data-theme-preview]):not([data-theme-preview] *):not(.printable-receipt):not(.printable-receipt *):not(.printable-doc):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .bg-white\/98:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .bg-white\/95:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .bg-white\/90:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .bg-white\/85:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *),
+  html.dark div.fixed.inset-0 .bg-white\/80:not([data-theme-preview] *):not(.printable-receipt *):not(.printable-doc *) {
     background-color: #0f172a;
     color: #f8fafc;
   }
@@ -818,6 +827,33 @@ select[data-forge-select-open="true"] + svg {
     background-color: #0b1220 !important;
   }
 
+  /* Portaled ForgeSelect dropdown menus rendered directly under <body> */
+  html.dark [data-forge-select-menu="true"] {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  html.dark [data-forge-select-menu="true"] [role="option"] {
+    color: #e2e8f0;
+  }
+
+  html.dark [data-forge-select-menu="true"] [role="option"]:hover,
+  html.dark [data-forge-select-menu="true"] [role="option"].bg-slate-100 {
+    background-color: #1e293b;
+    color: #ffffff;
+  }
+
+  html.dark [data-forge-select-menu="true"] [role="option"][aria-selected="true"] {
+    background-color: rgba(248, 250, 252, 0.14);
+    color: #ffffff;
+  }
+
+  html.dark select option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+
   /* Keep printable previews strictly white/black even when dark mode is enabled */
   html.dark .printable-receipt,
   html.dark .printable-doc {
@@ -828,5 +864,120 @@ select[data-forge-select-open="true"] + svg {
   /* Crisp high-contrast heading shimmer in dark mode */
   html.dark .forge-text-shimmer-light {
     background-image: linear-gradient(110deg, #e2e8f0 25%, #ffffff 50%, #cbd5e1 75%);
+  }
+
+  /* ============================================================================
+     Customer Display / Écran Client Comptoir — Light Theme Adaptation
+     (Dark theme uses the component's native slate-900 / slate-950 styling)
+  ============================================================================ */
+  html:not(.dark) .customer-display-theme {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+  }
+
+  html:not(.dark) .customer-display-theme header,
+  html:not(.dark) .customer-display-theme footer {
+    background-color: rgba(255, 255, 255, 0.94) !important;
+    border-color: #e2e8f0 !important;
+    color: #334155 !important;
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-slate-900"],
+  html:not(.dark) .customer-display-theme [class*="bg-slate-900/"] {
+    background-color: #ffffff;
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-slate-950"],
+  html:not(.dark) .customer-display-theme [class*="bg-slate-950/"] {
+    background-color: #f1f5f9;
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-slate-800"],
+  html:not(.dark) .customer-display-theme [class*="bg-slate-800/"] {
+    background-color: #e2e8f0;
+    color: #0f172a;
+  }
+
+  html:not(.dark) .customer-display-theme [class*="bg-gradient-to-"] {
+    background-image: none !important;
+    background-color: #ffffff !important;
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-white/10"],
+  html:not(.dark) .customer-display-theme [class~="bg-white/5"] {
+    background-color: #f1f5f9;
+  }
+
+  html:not(.dark) .customer-display-theme [class*="border-slate-800"],
+  html:not(.dark) .customer-display-theme [class*="border-slate-700"],
+  html:not(.dark) .customer-display-theme [class*="border-slate-600"] {
+    border-color: #cbd5e1;
+  }
+
+  html:not(.dark) .customer-display-theme .text-white,
+  html:not(.dark) .customer-display-theme .text-slate-100,
+  html:not(.dark) .customer-display-theme .text-slate-200 {
+    color: #0f172a;
+  }
+
+  html:not(.dark) .customer-display-theme .text-slate-300 {
+    color: #334155;
+  }
+
+  html:not(.dark) .customer-display-theme .text-slate-400,
+  html:not(.dark) .customer-display-theme .text-slate-500 {
+    color: #64748b;
+  }
+
+  html:not(.dark) .customer-display-theme input,
+  html:not(.dark) .customer-display-theme select,
+  html:not(.dark) .customer-display-theme textarea {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  html:not(.dark) .customer-display-theme input::placeholder,
+  html:not(.dark) .customer-display-theme textarea::placeholder {
+    color: #94a3b8 !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.bg-white,
+  html:not(.dark) .customer-display-theme a.bg-white {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    border-color: #0f172a !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.bg-white:hover,
+  html:not(.dark) .customer-display-theme a.bg-white:hover {
+    background-color: #1e293b !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.bg-white svg,
+  html:not(.dark) .customer-display-theme button.bg-white span {
+    color: #ffffff !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.bg-slate-800.text-white {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    border-color: #0f172a !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.bg-slate-800.text-white svg,
+  html:not(.dark) .customer-display-theme button.bg-slate-800.text-white span {
+    color: #ffffff !important;
+  }
+
+  html:not(.dark) .customer-display-theme button.hover\:bg-slate-700:hover,
+  html:not(.dark) .customer-display-theme button.hover\:bg-slate-800:hover {
+    background-color: #e2e8f0;
+  }
+
+  /* Keep signature canvas crisp white with dark border in light mode */
+  html:not(.dark) .customer-display-theme canvas {
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
   }
 }

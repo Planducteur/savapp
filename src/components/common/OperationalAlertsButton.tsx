@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/src/services/api';
 import { AgendaEvent, InventoryItem, OnSiteIntervention, SAVTicket } from '@/src/types';
+import { formatPhoneDisplay } from '@/src/utils/phone';
 import {
   Bell,
   PackageX,
@@ -168,7 +169,7 @@ export const OperationalAlertsButton: React.FC<OperationalAlertsButtonProps> = (
               ? 'Attente pièce longue'
               : 'Attente pièce',
           title: `${ticket.code} · ${ticket.device.brand} ${ticket.device.model}`,
-          subtitle: `Client : ${clientName} (${ticket.client.phone})`,
+          subtitle: `Client : ${clientName} (${formatPhoneDisplay(ticket.client.phone)})`,
           metric: formatElapsedDays(ageMs),
           sortWeight: (ticket.status === 'to_order' ? 300 : 200) + Math.floor(ageMs / DAY_MS),
           ticket,

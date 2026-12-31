@@ -7,6 +7,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { SAVTicket, Client, User } from '@/src/types';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
+import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
+import {
+  getSavedTheme,
+  resolveEffectiveTheme,
+  subscribeThemeChange,
+} from '@/src/utils/theme';
 import {
   UserPlus,
   FileSignature,
@@ -60,6 +66,15 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
   const [exit2FAToken, setExit2FAToken] = useState<string | null>(null);
   const [exit2FACode, setExit2FACode] = useState('');
   const availableStaffUsers = api.getUsers();
+
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(
+    () => resolveEffectiveTheme(getSavedTheme()) === 'dark'
+  );
+  useEffect(() => {
+    return subscribeThemeChange((nextTheme) => {
+      setIsDarkTheme(resolveEffectiveTheme(nextTheme) === 'dark');
+    });
+  }, []);
 
   // Registration form states
   const [regClientType, setRegClientType] = useState<'particulier' | 'professionnel'>('particulier');
@@ -410,7 +425,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none">
+    <div className="customer-display-theme min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none">
       {/* Top Tablet Navigation Bar */}
       <header className="bg-slate-950/80 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30 px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
@@ -813,7 +828,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   {regClientType === 'professionnel' ? (
                     <div className="space-y-4">
                       <CompanySearchBox
-                        variant="dark"
+                        variant={isDarkTheme ? 'dark' : 'light'}
                         label="Rechercher votre entreprise (Nom, SIREN ou SIRET)"
                         placeholder="Nom de l'entreprise ou n° SIRET..."
                         onSelect={(company) => {
@@ -969,8 +984,8 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       <input
                         type="tel"
                         required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
+                        value={formatPhoneDisplay(regPhone)}
+                        onChange={(e) => setRegPhone(normalizePhoneValue(e.target.value))}
                         placeholder="ex: 06 12 34 56 78"
                         className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                       />
@@ -981,8 +996,8 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                       </label>
                       <input
                         type="tel"
-                        value={regSecondaryPhone}
-                        onChange={(e) => setRegSecondaryPhone(e.target.value)}
+                        value={formatPhoneDisplay(regSecondaryPhone)}
+                        onChange={(e) => setRegSecondaryPhone(normalizePhoneValue(e.target.value))}
                         placeholder="ex: 01 23 45 67 89"
                         className="w-full text-sm p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                       />
@@ -1138,7 +1153,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                   )}
                   <div className="flex justify-between text-slate-400">
                     <span>Téléphone :</span>
-                    <strong className="text-white">{registeredClient.phone}</strong>
+                    <strong className="text-white font-mono">{formatPhoneDisplay(registeredClient.phone)}</strong>
                   </div>
                   {registeredClient.email && (
                     <div className="flex justify-between text-slate-400">
@@ -1279,8 +1294,8 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                           <input
                             type="tel"
                             required
-                            value={searchPhone}
-                            onChange={(e) => setSearchPhone(e.target.value)}
+                            value={formatPhoneDisplay(searchPhone)}
+                            onChange={(e) => setSearchPhone(normalizePhoneValue(e.target.value))}
                             placeholder="ex: 06 12 34 56 78"
                             className="w-full text-xs p-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono focus:border-slate-900 focus:outline-none"
                           />

@@ -84,7 +84,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
   const [configModule, setConfigModule] = useState<SAVModule | null>(null);
   const [draftConfig, setDraftConfig] = useState<Record<string, any>>({});
 
-  // ZIP Upload Modal state (PrestaShop-style "Upload a module")
+  // ZIP Upload Modal state ("Upload a module")
   const [showZipModal, setShowZipModal] = useState(false);
   const [selectedZipFile, setSelectedZipFile] = useState<File | null>(null);
   const [zipInspection, setZipInspection] = useState<ModuleZipInspection | null>(null);
@@ -585,7 +585,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
         </div>
       )}
 
-      {/* PrestaShop-style ZIP Module Upload Modal */}
+      {/* ZIP Module Upload Modal */}
       {showZipModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
@@ -599,7 +599,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({ onModulesUpdated, onOp
                     Installer un module au format .zip
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Importez une archive contenant un fichier manifest.json (style PrestaShop)
+                    Importez une archive contenant un fichier manifest.json
                   </p>
                 </div>
               </div>

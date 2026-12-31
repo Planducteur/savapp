@@ -13,6 +13,7 @@ import {
   getClientLoyaltyCode,
   isLoyaltyBarcodeFormat,
 } from '@/src/utils/loyaltyCard';
+import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
 
 export interface ClientSearchAndQuickCreateHandle {
   /** Validates and returns the selected client (or creates one if in quick-create mode). Returns null if validation fails. */
@@ -461,8 +462,8 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 <input
                   type="tel"
                   placeholder="06 12 34 56 78"
-                  value={draft.phone}
-                  onChange={(e) => setDraft((p) => ({ ...p, phone: e.target.value }))}
+                  value={formatPhoneDisplay(draft.phone)}
+                  onChange={(e) => setDraft((p) => ({ ...p, phone: normalizePhoneValue(e.target.value) }))}
                   className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                 />
               </div>
@@ -473,8 +474,8 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 <input
                   type="tel"
                   placeholder="01 23 45 67 89"
-                  value={draft.secondaryPhone}
-                  onChange={(e) => setDraft((p) => ({ ...p, secondaryPhone: e.target.value }))}
+                  value={formatPhoneDisplay(draft.secondaryPhone)}
+                  onChange={(e) => setDraft((p) => ({ ...p, secondaryPhone: normalizePhoneValue(e.target.value) }))}
                   className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                 />
               </div>
@@ -611,7 +612,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 text-xs mt-1 font-mono">
                   <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
                     <Phone className="w-3 h-3 text-slate-500 shrink-0" />
-                    {selectedClient.phone}
+                    {formatPhoneDisplay(selectedClient.phone)}
                   </span>
                   {selectedClient.secondaryPhone && (
                     <span className="font-semibold text-slate-700 inline-flex items-center gap-1">
@@ -735,7 +736,7 @@ export const ClientSearchAndQuickCreate = forwardRef<
                           {c.company && <span className="text-slate-500 font-normal">({c.company})</span>}
                         </div>
                         <div className="text-[11px] text-slate-500 font-mono flex items-center gap-2 mt-0.5 truncate">
-                          <span className="font-semibold text-slate-700">{c.phone}</span>
+                          <span className="font-semibold text-slate-700">{formatPhoneDisplay(c.phone)}</span>
                           {c.city && (
                             <span className="truncate">
                               · {c.postalCode} {c.city}

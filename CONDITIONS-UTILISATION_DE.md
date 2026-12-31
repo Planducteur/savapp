@@ -15,7 +15,7 @@ Durch den Zugriff auf die Application oder die Nutzung ihres Codes akzeptieren S
 
 ## 2. Zweck
 
-sav.app ist eine „enterprise-grade, modulaire“ Plattform zur SAV-, Rechnungs- und ESC/POS-Kasse-Management. Sie basiert auf einer PrestaShop-Architektur und integriert Module (Format `<technicalName>/manifest.json`), PHP- und Node.js/Express-Componenten, React-Interface und Open Source-Abhängigkeiten.
+sav.app ist eine „enterprise-grade, modulaire“ Plattform zur SAV-, Rechnungs- und ESC/POS-Kasse-Management. Sie basiert auf einer modularen sav.app-Architektur und integriert Module (Format `<technicalName>/manifest.json`), PHP- und Node.js/Express-Componenten, React-Interface und Open Source-Abhängigkeiten.
 
 ## 3. Zugriff auf die Application
 
@@ -61,7 +61,7 @@ Für Fragen zu den Bedingungen wenden Sie sich an das GitHub-Issue-Ticket auf ht
 **Anhang – Übereinstimmung mit dem realen Projekt**
 
 - Projekt: sav.app – Repair & After-Sales Service Platform (metadata.json)
-- Stack erkannt: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, Controller `AuthController`, `WalletController`, etc.), React, Vite ; Architektur Typ PrestaShop (`.htaccess`, Module mit `manifest.json`, Event-Hooks)
+- Stack erkannt: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, Controller `AuthController`, `WalletController`, etc.), React, Vite ; modulare sav.app-Architektur (`.htaccess`, Module mit `manifest.json`, Event-Hooks)
 - Öffentliche Eintrittspunkte: POST-Formulare, REST-API (`/api/v1/...`), QR-Code für Wallets
 - Referenzierte Geheimnisse: `config/app-secret.key`, `config/ed25519-*.pem`, `config/webhook-secret.key`, `config/secrets-keyring.json`
 

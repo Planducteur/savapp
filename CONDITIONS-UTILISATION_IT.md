@@ -15,7 +15,7 @@ Accedendo all'Applicazione o utilizzandone il codice, l'Utente accetta le presen
 
 ## 2. Oggetto
 
-sav.app è una piattaforma "enterprise-grade, modulare" per la gestione SAV, la fatturazione e i registratori di cassa POS/ESC-POS. Si basa su un'architettura in stile PrestaShop e integra moduli (formato `<technicalName>/manifest.json`), componenti PHP e Node.js/Express, un'interfaccia React e dipendenze open source.
+sav.app è una piattaforma "enterprise-grade, modulare" per la gestione SAV, la fatturazione e i registratori di cassa POS/ESC-POS. Si basa su un'architettura modulare sav.app e integra moduli (formato `<technicalName>/manifest.json`), componenti PHP e Node.js/Express, un'interfaccia React e dipendenze open source.
 
 ## 3. Accesso all'Applicazione
 
@@ -61,7 +61,7 @@ Per qualsiasi domanda sulle Condizioni: aprire un'issue su https://github.com/Pl
 **Annex — corrispondenza con il progetto reale**
 
 - Progetto: sav.app — Repair & After-Sales Service Platform (metadata.json)
-- Stack rilevato: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controller `AuthController`, `WalletController`, ecc.), React, Vite; architettura stile PrestaShop (`.htaccess`, moduli con `manifest.json`, hook di eventi)
+- Stack rilevato: PHP (`index.php`, `classes/savappCore.php`, `api/index.php`, `.htaccess`), Node.js/Express (`server.ts`, `server/server-entry.ts`, controller `AuthController`, `WalletController`, ecc.), React, Vite; architettura modulare sav.app (`.htaccess`, moduli con `manifest.json`, hook di eventi)
 - Punti di ingresso pubblici: form POST, API REST (`/api/v1/...`), QR code per wallets
 - Segreti riferiti: `config/app-secret.key`, `config/ed25519-*.pem`, `config/webhook-secret.key`, `config/secrets-keyring.json`
 

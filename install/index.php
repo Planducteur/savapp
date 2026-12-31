@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================================
- * sav.app Enterprise - Installeur Web PHP (Dossier /install/ type PrestaShop)
+ * sav.app Enterprise - Installeur Web PHP (Dossier /install/)
  * ============================================================================
  * Étapes :
  * 1. Vérification environnement PHP (PHP 8+, ext-zip, pdo_mysql, écriture /var/unpack, /modules, /config)

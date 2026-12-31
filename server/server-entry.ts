@@ -126,7 +126,7 @@ export async function startServer() {
   });
   app.use('/api', apiCompressionMiddleware);
 
-  // Register modular PrestaShop-style controllers
+  // Register modular sav.app controllers
   registerPublicRoutes(app);
   registerDatabaseRoutes(app);
   registerAuthRoutes(app);

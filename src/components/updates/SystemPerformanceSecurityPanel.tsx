@@ -399,7 +399,7 @@ export const SystemPerformanceSecurityPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Section 1 : Cache PrestaShop /var/cache/ */}
+      {/* Section 1 : Cache serveur /var/cache/ */}
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">

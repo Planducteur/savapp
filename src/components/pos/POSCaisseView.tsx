@@ -24,6 +24,7 @@ import {
   getClientLoyaltyCode,
   isLoyaltyBarcodeFormat,
 } from '@/src/utils/loyaltyCard';
+import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
 import {
   ShoppingCart,
   Search,
@@ -2243,7 +2244,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <UserCheck className="w-3.5 h-3.5 text-slate-900 shrink-0" />
                   <span className="truncate">{getClientDisplayName(selectedClient)}</span>
                   <span className="text-slate-900 font-mono text-[11px] shrink-0">
-                    {selectedClient.phone}
+                    {formatPhoneDisplay(selectedClient.phone)}
                   </span>
                 </div>
                 <button
@@ -2318,7 +2319,7 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                           {getClientDisplayName(client)}
                         </span>
                         <span className="text-[11px] text-slate-500 font-mono ml-2">
-                          {client.phone}
+                          {formatPhoneDisplay(client.phone)}
                         </span>
                       </button>
                     ))}
@@ -3863,8 +3864,13 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                     type="tel"
                     required
                     placeholder="06 12 34 56 78"
-                    value={newClientForm.phone}
-                    onChange={(e) => setNewClientForm({ ...newClientForm, phone: e.target.value })}
+                    value={formatPhoneDisplay(newClientForm.phone)}
+                    onChange={(e) =>
+                      setNewClientForm({
+                        ...newClientForm,
+                        phone: normalizePhoneValue(e.target.value),
+                      })
+                    }
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />
                 </div>
@@ -3877,9 +3883,12 @@ export const POSCaisseView: React.FC<POSCaisseViewProps> = ({ onSaleCompleted })
                   <input
                     type="tel"
                     placeholder="01 23 45 67 89"
-                    value={newClientForm.secondaryPhone}
+                    value={formatPhoneDisplay(newClientForm.secondaryPhone)}
                     onChange={(e) =>
-                      setNewClientForm({ ...newClientForm, secondaryPhone: e.target.value })
+                      setNewClientForm({
+                        ...newClientForm,
+                        secondaryPhone: normalizePhoneValue(e.target.value),
+                      })
                     }
                     className="w-full p-2 rounded-md border border-slate-300 bg-white font-mono"
                   />

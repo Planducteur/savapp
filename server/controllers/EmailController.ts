@@ -294,7 +294,7 @@ const getEffectiveEmailConfig = (): {
     };
   }
 
-  // Auto-detect hosting Sendmail (like PrestaShop PHP mail() on Hostinger/OVH/VPS)
+  // Auto-detect hosting Sendmail (PHP mail() on Hostinger/OVH/VPS)
   if (sendmailAvailable) {
     const defaultFrom = EMAIL_RE.test(envFromEmail) ? envFromEmail : 'no-reply@atelier-sav.local';
     return {
@@ -775,7 +775,7 @@ export function registerEmailRoutes(app: Express) {
           res.status(400).json({
             success: false,
             message:
-              "Le service sendmail local n'est pas présent sur ce serveur cloud. Sur Hostinger/OVH il s'active automatiquement ; ici, utilisez Brevo/Resend (API), votre SMTP, ou le bouton « Ouvrir ma messagerie ».",
+              "Le service sendmail local n'est pas présent sur ce serveur. Sur un hébergement équipé de sendmail il s'active automatiquement ; sinon, utilisez SMTP Personnalisé ou le bouton « Ouvrir ma messagerie ».",
           });
           return;
         }

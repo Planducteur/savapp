@@ -18,6 +18,7 @@ import {
   getPasswordRules,
   validateStrongPassword,
 } from '@/src/utils/passwordPolicy';
+import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
 import {
   ForgeUnderlineTabs,
   ForgeAnimatedOtp,
@@ -261,9 +262,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, []);
 
   // 2a. Email / SMTP Settings State (Admin only)
-  const [selectedEmailPreset, setSelectedEmailPreset] = useState<string>('brevo');
+  const [selectedEmailPreset, setSelectedEmailPreset] = useState<string>('sendmail');
   const [smtpForm, setSmtpForm] = useState({
-    mode: 'brevo' as EmailTransportMode,
+    mode: 'sendmail' as EmailTransportMode,
     host: '',
     port: '587',
     secure: false,
@@ -307,33 +308,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           sendmailAvailable: Boolean(res?.sendmailAvailable),
           source: res?.source || 'none',
         });
-        const hostStr = String(res?.host || '');
         const matchedPreset =
-          mode === 'brevo'
-            ? 'brevo'
-            : mode === 'resend'
-            ? 'resend'
-            : mode === 'sendmail'
+          mode === 'sendmail'
             ? 'sendmail'
-            : hostStr.includes('hostinger')
-            ? 'hostinger'
-            : hostStr.includes('ovh')
-            ? 'ovh'
-            : hostStr.includes('outlook')
-            ? 'outlook'
-            : hostStr.includes('yahoo')
-            ? 'yahoo'
-            : hostStr.includes('gmail')
-            ? 'gmail'
             : res?.configured
             ? 'custom'
             : res?.sendmailAvailable
             ? 'sendmail'
-            : 'brevo';
+            : 'custom';
         setSelectedEmailPreset(matchedPreset);
         setSmtpForm((prev) => ({
           ...prev,
-          mode: res?.configured ? mode : res?.sendmailAvailable ? 'sendmail' : 'brevo',
+          mode: matchedPreset === 'sendmail' ? 'sendmail' : 'smtp',
           host: res?.host || prev.host,
           port: String(res?.port || 587),
           secure: Boolean(res?.secure),
@@ -1074,8 +1060,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   type="text"
                   required
-                  value={shopForm.phone}
-                  onChange={(e) => setShopForm({ ...shopForm, phone: e.target.value })}
+                  value={formatPhoneDisplay(shopForm.phone)}
+                  onChange={(e) => setShopForm({ ...shopForm, phone: normalizePhoneValue(e.target.value) })}
                   placeholder="01 42 68 00 12"
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
                 />
@@ -1617,7 +1603,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Messagerie E-mail (Envoi Devis & Factures)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Choisissez un fournisseur (Hostinger, OVH, Outlook, Yahoo, Gmail, Brevo/Resend API ou Sendmail hébergeur).
+                  Choisissez entre l'envoi via le serveur hébergeur (Sendmail) ou un serveur SMTP personnalisé.
                 </p>
               </div>
             </div>
@@ -1680,27 +1666,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             })()}
           </div>
 
-          {smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs">
-              <strong>Sendmail non détecté sur ce serveur cloud.</strong> Lorsque vous déployez l'application sur Hostinger, OVH ou un VPS Linux équipé de sendmail, il s'active automatiquement comme PrestaShop. Ici, utilisez{' '}
-              <strong>Brevo API</strong>, <strong>Resend API</strong>, <strong>Hostinger/OVH SMTP</strong>, ou le bouton « Ouvrir ma messagerie » dans les devis et factures.
+          {smtpForm.mode === 'sendmail' && smtpStatusInfo.sendmailAvailable && smtpStatusInfo.source === 'sendmail_auto' && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+              <strong>Messagerie locale / Sendmail détectée automatiquement.</strong> Aucun mot de passe requis — les e-mails passent directement par le serveur mail local (ex. Mailpit) ou le service sendmail de l'hébergeur.
             </div>
           )}
 
-          {(smtpForm.mode === 'brevo' || smtpForm.mode === 'resend') && (
-            <div className="text-xs">
-              <label className="block font-semibold text-slate-700 mb-1">
-                Clé API {smtpForm.mode === 'brevo' ? 'Brevo' : 'Resend'}{' '}
-                {smtpStatusInfo.hasApiKey && smtpStatusInfo.mode === smtpForm.mode ? '(laisser vide pour conserver)' : '*'}
-              </label>
-              <input
-                type="password"
-                required={!(smtpStatusInfo.hasApiKey && smtpStatusInfo.mode === smtpForm.mode)}
-                value={smtpForm.apiKey}
-                onChange={(e) => setSmtpForm({ ...smtpForm, apiKey: e.target.value })}
-                placeholder={smtpForm.mode === 'brevo' ? 'xkeysib-...' : 're_...'}
-                className="w-full p-2.5 rounded-lg border border-slate-300 font-mono"
-              />
+          {smtpForm.mode === 'sendmail' && !smtpStatusInfo.sendmailAvailable && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs">
+              <strong>Sendmail non détecté sur ce serveur.</strong> Lorsque l'application est hébergée sur un serveur équipé de sendmail, il s'active automatiquement. Sinon, utilisez{' '}
+              <strong>SMTP Personnalisé</strong> ou le bouton « Ouvrir ma messagerie » dans les devis et factures.
             </div>
           )}
 
@@ -1714,7 +1689,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     required
                     value={smtpForm.host}
                     onChange={(e) => setSmtpForm({ ...smtpForm, host: e.target.value })}
-                    placeholder="smtp.hostinger.com, ssl0.ovh.net, smtp-mail.outlook.com"
+                    placeholder="smtp.votre-domaine.fr"
                     className="w-full p-2.5 rounded-lg border border-slate-300 font-mono"
                   />
                 </div>
@@ -1752,32 +1727,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Identifiant / E-mail SMTP *</label>
-                  <input
-                    type="text"
-                    required
-                    value={smtpForm.user}
-                    onChange={(e) => setSmtpForm({ ...smtpForm, user: e.target.value })}
-                    placeholder="contact@monatelier.fr"
-                    className="w-full p-2.5 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Mot de passe / Clé d'application {smtpStatusInfo.hasPassword ? '(laisser vide pour conserver)' : '*'}
-                  </label>
-                  <input
-                    type="password"
-                    required={!smtpStatusInfo.hasPassword}
-                    value={smtpForm.pass}
-                    onChange={(e) => setSmtpForm({ ...smtpForm, pass: e.target.value })}
-                    placeholder="••••••••••••"
-                    className="w-full p-2.5 rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
+              {(() => {
+                const hostTrim = smtpForm.host.trim().toLowerCase();
+                const isLocalSmtp =
+                  hostTrim === 'localhost' ||
+                  hostTrim === '127.0.0.1' ||
+                  hostTrim === '::1' ||
+                  hostTrim.endsWith('.local');
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Identifiant / E-mail SMTP {isLocalSmtp ? '(optionnel en local)' : '*'}
+                      </label>
+                      <input
+                        type="text"
+                        required={!isLocalSmtp}
+                        value={smtpForm.user}
+                        onChange={(e) => setSmtpForm({ ...smtpForm, user: e.target.value })}
+                        placeholder="contact@monatelier.fr"
+                        className="w-full p-2.5 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Mot de passe / Clé d'application{' '}
+                        {smtpStatusInfo.hasPassword
+                          ? '(laisser vide pour conserver)'
+                          : isLocalSmtp
+                          ? '(optionnel en local)'
+                          : '*'}
+                      </label>
+                      <input
+                        type="password"
+                        required={!smtpStatusInfo.hasPassword && !isLocalSmtp}
+                        value={smtpForm.pass}
+                        onChange={(e) => setSmtpForm({ ...smtpForm, pass: e.target.value })}
+                        placeholder="••••••••••••"
+                        className="w-full p-2.5 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 
@@ -2125,7 +2117,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                         <td className="py-3 px-4">
                           <div className="font-mono text-slate-700">{user.email}</div>
-                          {user.phone && <div className="text-[11px] text-slate-400">{user.phone}</div>}
+                          {user.phone && <div className="text-[11px] text-slate-400 font-mono">{formatPhoneDisplay(user.phone)}</div>}
                         </td>
 
                         <td className="py-3 px-4">
@@ -2355,8 +2347,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </label>
                       <input
                         type="text"
-                        value={newUserForm.phone}
-                        onChange={(e) => setNewUserForm({ ...newUserForm, phone: e.target.value })}
+                        value={formatPhoneDisplay(newUserForm.phone)}
+                        onChange={(e) => setNewUserForm({ ...newUserForm, phone: normalizePhoneValue(e.target.value) })}
                         placeholder="06 12 34 56 78"
                         className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
                       />
@@ -2638,8 +2630,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={profileForm.phone}
-                  onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                  value={formatPhoneDisplay(profileForm.phone)}
+                  onChange={(e) => setProfileForm({ ...profileForm, phone: normalizePhoneValue(e.target.value) })}
                   placeholder="06 12 34 56 78"
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 focus:border-slate-900"
                 />
