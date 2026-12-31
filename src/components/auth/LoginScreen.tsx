@@ -21,8 +21,8 @@ import {
   Eye,
   EyeOff,
   AlertTriangle,
-  Store,
 } from 'lucide-react';
+import { BrandMark } from '@/src/components/common/BrandMark';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: User) => void;
@@ -180,12 +180,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setInfoMsg(null);
 
     try {
-      const status = await api.refreshServerDatabaseStatus();
-      if (!status.connected || !status.hasUsers) {
+      const res = await api.loginAsync(email.trim(), password);
+      if (res.needsInstall) {
         onRequireInstall?.();
         return;
       }
-      const res = await api.loginAsync(email.trim(), password);
       if (res.requires2FA && res.challengeToken) {
         setChallengeToken(res.challengeToken);
         setMaskedEmail(res.emailMasked || null);
@@ -310,8 +309,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               className="w-12 h-12 rounded-2xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-1.5 mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.12)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             />
           ) : (
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
-              <Store className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center p-2.5 mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+              <BrandMark className="w-full h-full" />
             </div>
           )}
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">

@@ -5525,14 +5525,8 @@ ${taxSummaryXml}
     }
     this.currentUser = data.user;
     this.authenticated = true;
+    this.dbConfig = { ...this.dbConfig, isConnected: true };
     this.hasLoadedFromDb = false;
-    let pulled = await this.pullFromDatabase({ mergePending: false });
-    if (!pulled.success) {
-      pulled = await this.pullFromDatabase({ mergePending: false });
-    }
-    if (!pulled.success) {
-      this.notifySyncError(pulled.message || 'Impossible de charger les données existantes depuis la base SQL.');
-    }
     this.logAudit(auditAction, 'rgpd', data.user.id, auditDetails);
     return data.user;
   }
@@ -5632,6 +5626,7 @@ ${taxSummaryXml}
     password: string
   ): Promise<{
     success: boolean;
+    needsInstall?: boolean;
     requires2FA?: boolean;
     challengeToken?: string;
     emailMasked?: string;
@@ -5641,16 +5636,6 @@ ${taxSummaryXml}
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
       return { success: false, message: 'Veuillez saisir votre email et votre mot de passe.' };
-    }
-
-    if (!this.dbConfig.isConnected) {
-      const status = await this.refreshServerDatabaseStatus();
-      if (!status.connected || !status.hasUsers) {
-        return {
-          success: false,
-          message: 'Aucune base de données SQL connectée ou aucun utilisateur présent. Impossible de se connecter.',
-        };
-      }
     }
 
     try {
@@ -5667,8 +5652,13 @@ ${taxSummaryXml}
         };
       }
       if (!resp.ok || !data.success) {
-        if (resp.status !== 423) {
+        if (resp.status === 503 || data.code === 'NO_DB') {
           await this.refreshServerDatabaseStatus();
+          return {
+            success: false,
+            needsInstall: true,
+            message: data.message || 'Aucune base de données SQL connectée.',
+          };
         }
         return { success: false, message: data.message || 'Email ou mot de passe incorrect.' };
       }
@@ -6622,6 +6612,15 @@ ${taxSummaryXml}
         this.syncMissingWarranties();
         if (d.shopInfo) {
           this.shopInfo = d.shopInfo;
+          try {
+            localStorage.setItem(
+              'savapp_shop_brand_hint',
+              JSON.stringify({ name: d.shopInfo.name || '', logoUrl: d.shopInfo.logoUrl || '' })
+            );
+          } catch {}
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('savapp-brand-updated'));
+          }
           if (d.shopInfo.language) emitLanguageSync(d.shopInfo.language);
           if (d.shopInfo.theme) emitThemeSync(d.shopInfo.theme);
         }

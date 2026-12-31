@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api, computeFrTvaIntracom } from '@/src/services/api';
 import { SAVTicket, Client, User } from '@/src/types';
 import { CompanySearchBox } from '@/src/components/clients/CompanySearchBox';
+import { BrandMark } from '@/src/components/common/BrandMark';
 import { formatPhoneDisplay, normalizePhoneValue } from '@/src/utils/phone';
 import {
   getSavedTheme,
@@ -427,7 +428,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
   return (
     <div className="customer-display-theme min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none">
       {/* Top Tablet Navigation Bar */}
-      <header className="bg-slate-950/80 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30 px-6 py-4">
+      <header className="bg-slate-950 border-b border-slate-800 sticky top-0 z-30 px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             {shopInfo.logoUrl ? (
@@ -437,19 +438,16 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-700 shadow-md p-0.5 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center font-bold text-white text-lg shadow-md shrink-0">
-                {shopInfo.name ? shopInfo.name.charAt(0).toUpperCase() : 'S'}
+              <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center p-2 text-white shadow-md shrink-0">
+                <BrandMark className="w-full h-full" />
               </div>
             )}
             <div>
-              <div className="font-bold text-base tracking-tight text-white flex items-center gap-2">
-                <span>{shopInfo.name || 'Atelier SAV'}</span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800/20 text-slate-200 border border-slate-900/30">
-                  Borne Accueil & Signature
-                </span>
+              <div className="font-bold text-base tracking-tight text-white">
+                {shopInfo.name || 'Atelier SAV'}
               </div>
               <p className="text-xs text-slate-400">
-                {shopInfo.city ? `${shopInfo.city} • Atelier & Réparation` : (shopInfo.address || 'Service Réparation & SAV')}
+                {shopInfo.city ? `${shopInfo.city} • Borne Accueil & Signature` : 'Borne Accueil & Signature'}
               </p>
             </div>
           </div>
@@ -489,8 +487,8 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
 
       {/* Confirmation & Password Modal to Exit Kiosk */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-left space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 animate-fade-in">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-left space-y-4 shadow-xl">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-slate-800/20 text-slate-300 border border-slate-900/30 flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" />
@@ -647,7 +645,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
             {activeTicket && !signatureSuccess && (
               <div className="bg-gradient-to-r from-white/10 via-white/10 to-slate-900 border-2 border-slate-900 rounded-2xl p-5 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0 animate-pulse">
+                  <div className="w-12 h-12 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0">
                     <FileSignature className="w-6 h-6" />
                   </div>
                   <div>
@@ -762,7 +760,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
         {currentStep === 'register' && (
           <div className="animate-fadeIn max-w-3xl mx-auto w-full">
             {!registeredClient ? (
-              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-2xl space-y-5">
+              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-xl space-y-5">
                 <div className="flex items-center justify-between border-b border-slate-700/80 pb-4">
                   <div className="flex items-center gap-3">
                     <button
@@ -1117,7 +1115,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </div>
             ) : (
               /* Success confirmation card */
-              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
+              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-xl text-center space-y-5 animate-scaleUp">
                 <div className="w-16 h-16 rounded-full bg-slate-800/20 text-slate-300 border-2 border-slate-900 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-10 h-10" />
                 </div>
@@ -1199,7 +1197,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
           <div className="animate-fadeIn max-w-3xl mx-auto w-full">
             {/* If no active ticket is selected yet, reception must validate and push it */}
             {!activeTicket ? (
-              <div className="bg-slate-800/95 border border-slate-700 rounded-3xl p-6 md:p-10 shadow-2xl space-y-8">
+              <div className="bg-slate-800/95 border border-slate-700 rounded-3xl p-6 md:p-10 shadow-xl space-y-8">
                 <div className="flex items-center gap-3 border-b border-slate-700/80 pb-5">
                   <button
                     type="button"
@@ -1221,7 +1219,6 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
                 {/* Main Waiting Card (Reception Desk Validation) */}
                 <div className="bg-gradient-to-b from-slate-900/90 to-slate-900/60 rounded-2xl p-6 md:p-8 border border-slate-700/80 text-center space-y-4">
                   <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-                    <div className="absolute inset-0 rounded-full bg-slate-800/20 animate-ping" />
                     <div className="relative w-14 h-14 rounded-2xl bg-slate-800 text-white flex items-center justify-center shadow-lg">
                       <Tablet className="w-7 h-7" />
                     </div>
@@ -1322,7 +1319,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </div>
             ) : !signatureSuccess ? (
               /* Display Quote Details + Interactive Touch Signature Pad */
-              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6">
+              <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-xl space-y-6">
                 <div className="flex items-center justify-between border-b border-slate-700 pb-4">
                   <div className="flex items-center gap-3">
                     <button
@@ -1511,7 +1508,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
               </div>
             ) : (
               /* Signature Success Screen */
-              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-2xl text-center space-y-5 animate-scaleUp">
+              <div className="bg-slate-800 border-2 border-slate-900 rounded-3xl p-8 shadow-xl text-center space-y-5 animate-scaleUp">
                 <div className="w-16 h-16 rounded-full bg-slate-800/20 text-slate-300 border-2 border-slate-900 flex items-center justify-center mx-auto">
                   <CheckCircle className="w-10 h-10" />
                 </div>
@@ -1560,7 +1557,7 @@ export const CustomerDisplayView: React.FC<CustomerDisplayViewProps> = ({
         {/* --- STEP 4: SUIVI DE REPARATION --- */}
         {currentStep === 'track' && (
           <div className="animate-fadeIn max-w-2xl mx-auto w-full">
-            <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6">
+            <div className="bg-slate-800/95 border border-slate-700 rounded-2xl p-6 md:p-8 shadow-xl space-y-6">
               <div className="flex items-center gap-3 border-b border-slate-700 pb-4">
                 <button
                   type="button"

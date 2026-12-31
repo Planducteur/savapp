@@ -2226,8 +2226,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVELLE FACTURE DIRECTE */}
       {/* ========================================================================= */}
       {showNewInvoiceModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Créer une Facture Normale</h3>
@@ -2861,8 +2861,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : TRANSFORMER FACTURE EN AVOIR OU REMBOURSEMENT (NF525) */}
       {/* ========================================================================= */}
       {invoiceForCreditOrRefund && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">
@@ -3040,8 +3040,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEAU DEVIS */}
       {/* ========================================================================= */}
       {showNewDevisModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Créer un Devis Réparation</h3>
@@ -3431,8 +3431,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEL AVOIR SUR PRESTATION PAYÉE */}
       {/* ========================================================================= */}
       {showNewCreditNoteModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-slate-50 text-slate-700 rounded-xl">
@@ -3617,8 +3617,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEAU BON D'ACHAT */}
       {/* ========================================================================= */}
       {showNewVoucherModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Créer un Bon d'Achat / Cadeau</h3>
               <button
@@ -3727,8 +3727,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEAU RENDEZ-VOUS AGENDA */}
       {/* ========================================================================= */}
       {showNewAgendaModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Planifier un Rendez-vous</h3>
               <button
@@ -3877,8 +3877,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : NOUVEAU RACHAT D'APPAREIL (LIVRE DE POLICE) */}
       {/* ========================================================================= */}
       {showNewPoliceEntryModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Scale className="w-5 h-5 text-slate-700" />
@@ -4250,8 +4250,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : RETOUR SAV SOUS GARANTIE */}
       {/* ========================================================================= */}
       {showNewWarrantyClaimModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Déclarer un Retour SAV (RMA)</h3>
               <button
@@ -4376,8 +4376,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
         const facturXXmlPreview = showInvoiceXmlPreview ? api.generateFacturXXml(inv) : '';
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto">
               <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wide truncate">
                   Aperçu Facture · Factur-X
@@ -4725,8 +4725,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
         const vatRows = Array.from(vatMap.entries()).sort((a, b) => b[0] - a[0]);
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto">
               <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wide truncate">
                   Aperçu Devis Prise en Charge
@@ -4959,8 +4959,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL PRINT : LIVRE DE POLICE OFFICIEL */}
       {/* ========================================================================= */}
       {showPoliceRegisterPrintModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
               <span className="text-xs font-bold text-slate-500 uppercase">
                 Registre des Brocantes & Objets Mobiliers (Livre de Police Officiel)
@@ -5061,8 +5061,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL PRINT : CERTIFICAT DE CESSION & RACHAT INDIVIDUEL */}
       {/* ========================================================================= */}
       {selectedPoliceCessionForPrint && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
               <span className="text-xs font-bold text-slate-500 uppercase">
                 Certificat de Cession & Rachat d'Occasion
@@ -5145,8 +5145,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       {/* MODAL : METTRE EN VENTE EN CAISSE BOUTIQUE DEPUIS LE LIVRE DE POLICE */}
       {/* ========================================================================= */}
       {policeEntryToSell && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
@@ -5313,8 +5313,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
       )}
       {/* MODAL : IMPRIMER AVOIR */}
       {selectedCreditNoteForPrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden shadow-xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 print:hidden shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold">
@@ -5413,8 +5413,8 @@ export const OperationsHubView: React.FC<OperationsHubViewProps> = ({
 
       {/* MODAL : IMPRIMER BON D'ACHAT */}
       {selectedVoucherForPrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden shadow-xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 print:hidden shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold">

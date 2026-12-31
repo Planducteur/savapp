@@ -99,7 +99,7 @@ export const ForgeNotifyProvider: React.FC<{ children: React.ReactNode }> = ({ c
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 32, scale: 0.96 }}
               transition={{ duration: 0.2, ease: FORGE_EASE }}
-              className="pointer-events-auto relative overflow-hidden rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.55)] px-4 py-3 text-xs"
+              className="pointer-events-auto relative overflow-hidden rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-700 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.55)] px-4 py-3 text-xs"
             >
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5">{ICONS[item.type]}</div>

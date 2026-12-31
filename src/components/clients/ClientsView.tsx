@@ -2135,8 +2135,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 1. Modal: Nouveau Client */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Créer un Nouveau Client</h2>
               <button
@@ -2475,8 +2475,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 2. Modal: Modifier Client */}
       {showEditModal && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Modifier la Fiche Client</h2>
               <button
@@ -2810,8 +2810,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 3. Modal: Importer des Clients */}
       {showImportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Importer des clients</h2>
               <button
@@ -2862,11 +2862,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         const shopInfo = api.getShopInfo();
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 overflow-y-auto"
             onClick={() => setShowCardModal(false)}
           >
             <div
-              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md my-auto overflow-hidden text-center p-5 sm:p-6 space-y-4"
+              className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md my-auto overflow-hidden text-center p-5 sm:p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-12 h-12 rounded-full bg-rose-50/80 border border-rose-200/70 text-rose-600 flex items-center justify-center mx-auto">
@@ -3004,8 +3004,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 5. Modal: + Facture Rapide */}
       {showInvoiceModal && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Émettre une Facture</h2>
               <button
@@ -3090,8 +3090,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 6. Modal: + Devis Rapide */}
       {showDevisModal && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Établir un Devis</h2>
               <button
@@ -3160,8 +3160,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* 7. Modal: + Ticket / SAV Rapide */}
       {showTicketModal && selectedClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-md my-8 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
               <h2 className="text-base font-semibold text-slate-900">Prise en charge</h2>
               <button

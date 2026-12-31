@@ -577,8 +577,8 @@ export const DatabaseManagerView: React.FC = () => {
 
       {/* Restore Modal / Direct Paste */}
       {showRestoreModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Upload className="w-5 h-5 text-slate-700" />
@@ -644,8 +644,8 @@ export const DatabaseManagerView: React.FC = () => {
       )}
 
       {showDbUnlockConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-900 flex items-center justify-center shrink-0">
@@ -1264,7 +1264,7 @@ export const DatabaseManagerView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowDbUnlockConfirm(true)}
-                className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-slate-900/15 backdrop-blur-xs hover:bg-slate-900/20 transition-colors cursor-pointer text-center group"
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-slate-900/15 hover:bg-slate-900/20 transition-colors cursor-pointer text-center group"
               >
                 <div className="bg-white/95 border border-slate-200 rounded-2xl px-6 py-5 shadow-xl max-w-md space-y-2.5 group-hover:scale-[1.01] transition-transform">
                   <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto shadow-sm">

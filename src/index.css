@@ -91,16 +91,14 @@
   }
 
   .forge-card-interactive {
-    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 200ms ease,
-      background-color 200ms ease;
+    transition: border-color 140ms ease,
+      box-shadow 140ms ease,
+      background-color 140ms ease;
   }
 
   .forge-card-interactive:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 24px -12px rgba(15, 23, 42, 0.16),
-      0 0 0 1px var(--forge-accent-ring, rgba(15, 23, 42, 0.2));
+    border-color: rgba(100, 116, 139, 0.38);
+    box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.1);
   }
 
   .heading-section {
@@ -149,36 +147,16 @@
   }
 }
 
-/* Global smooth entrance for every modal overlay, dialog card & form section */
+/* Global crisp entrance for every modal overlay & dialog card (zero form-field stagger lag) */
+div.fixed.inset-0[class*="bg-slate-9"]:not([data-forge-modal="true"]),
 div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) {
-  animation: forge-modal-backdrop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: forge-modal-backdrop-in 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+div.fixed.inset-0[class*="bg-slate-9"]:not([data-forge-modal="true"]) > div,
 div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div {
-  animation: forge-modal-panel-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: forge-modal-panel-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *,
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > * {
-  animation: forge-form-section-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(1),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(1) { animation-delay: 40ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(2),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(2) { animation-delay: 80ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(3),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(3) { animation-delay: 120ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(4),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(4) { animation-delay: 160ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(5),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(5) { animation-delay: 200ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(6),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(6) { animation-delay: 240ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(7),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(7) { animation-delay: 280ms; }
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > *:nth-child(n+8),
-div.fixed.inset-0[class*="backdrop-blur"]:not([data-forge-modal="true"]) > div > form > div:first-child > *:nth-child(n+8) { animation-delay: 310ms; }
 
 /* Smooth interactive transitions on all form fields & modal action buttons */
 form input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -212,10 +190,10 @@ form button:active:not(:disabled) {
     -webkit-text-fill-color: currentColor;
     background: none;
   }
+  div.fixed.inset-0[class*="bg-slate-9"],
+  div.fixed.inset-0[class*="bg-slate-9"] > div,
   div.fixed.inset-0[class*="backdrop-blur"],
-  div.fixed.inset-0[class*="backdrop-blur"] > div,
-  div.fixed.inset-0[class*="backdrop-blur"] > div > form > *,
-  div.fixed.inset-0[class*="backdrop-blur"] > div > form > div:first-child > * {
+  div.fixed.inset-0[class*="backdrop-blur"] > div {
     animation: none;
   }
   .forge-card-interactive:hover {
@@ -894,6 +872,26 @@ select[data-forge-select-open="true"] + svg {
 
   html:not(.dark) .customer-display-theme [class~="bg-slate-800"],
   html:not(.dark) .customer-display-theme [class*="bg-slate-800/"] {
+    background-color: #e2e8f0;
+    color: #0f172a;
+  }
+
+  html:not(.dark) .customer-display-theme [class*="bg-slate-800/95"] {
+    background-color: #ffffff;
+    border-color: #e2e8f0;
+    box-shadow: 0 20px 44px -16px rgba(15, 23, 42, 0.12);
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-slate-700"],
+  html:not(.dark) .customer-display-theme [class*="bg-slate-700/"] {
+    background-color: #f1f5f9;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+  }
+
+  html:not(.dark) .customer-display-theme [class~="bg-slate-700"]:hover,
+  html:not(.dark) .customer-display-theme [class*="bg-slate-700/"]:hover,
+  html:not(.dark) .customer-display-theme button.hover\:bg-slate-600:hover {
     background-color: #e2e8f0;
     color: #0f172a;
   }

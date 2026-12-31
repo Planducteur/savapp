@@ -20,7 +20,6 @@ import {
   Plus,
   PanelLeftClose,
   Shield,
-  Store,
   FileText,
   FileSignature,
   CreditCard,
@@ -35,6 +34,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { BrandMark } from '@/src/components/common/BrandMark';
 
 export type DashboardTab =
   | 'dashboard'
@@ -433,7 +433,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {/* Mobile Drawer Backdrop on < lg */}
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+        className="fixed inset-0 bg-slate-900/45 z-40 lg:hidden transition-opacity"
         onClick={_onClose}
         aria-hidden="true"
       />
@@ -441,7 +441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside
         className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-30 ${
           isRail ? 'w-16' : 'w-72 max-w-[85vw]'
-        } shrink-0 bg-white/98 lg:bg-white/90 backdrop-blur-md border-r border-slate-200/80 flex flex-col transition-all duration-200 select-none shadow-2xl lg:shadow-none`}
+        } shrink-0 bg-white border-r border-slate-200/70 flex flex-col transition-all duration-150 select-none shadow-xl lg:shadow-none`}
       >
         {/* Mobile Header in Drawer with Close button */}
         <div className="flex lg:hidden items-center justify-between p-3.5 border-b border-slate-200 bg-slate-50">
@@ -453,8 +453,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="w-7 h-7 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
               />
             ) : (
-              <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
-                <Store className="w-4 h-4" />
+              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center p-1.5 shrink-0">
+                <BrandMark className="w-full h-full" />
               </div>
             )}
             <span className="font-bold text-xs text-slate-800 truncate max-w-[170px]">
@@ -486,7 +486,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Section 2 : Documents & Suivi Opérations */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
           {!isRail ? (
-            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white/95 backdrop-blur-sm flex items-center justify-between gap-1 group/sec">
+            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white flex items-center justify-between gap-1 group/sec">
               <button
                 type="button"
                 onClick={toggleOperations}
@@ -531,7 +531,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Section 3 : Administration & Réglages */}
         <div className="space-y-1 pt-2 border-t border-slate-100">
           {!isRail ? (
-            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white/95 backdrop-blur-sm flex items-center justify-between gap-1 group/sec">
+            <div className="sticky top-0 z-20 -mx-2.5 px-2.5 py-1 bg-white flex items-center justify-between gap-1 group/sec">
               <button
                 type="button"
                 onClick={toggleAdmin}

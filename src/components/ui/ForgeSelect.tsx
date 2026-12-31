@@ -387,7 +387,7 @@ export const ForgeGlobalSelectMenu: React.FC = () => {
             zIndex: 99999,
           }}
           data-forge-select-menu="true"
-          className="overflow-y-auto overscroll-contain rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/98 dark:bg-slate-900/98 backdrop-blur-md p-1.5 shadow-[0_20px_44px_-12px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_48px_-12px_rgba(0,0,0,0.7),0_0_0_1px_rgba(148,163,184,0.12)]"
+          className="overflow-y-auto overscroll-contain rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/98 dark:bg-slate-900/98 p-1.5 shadow-[0_20px_44px_-12px_rgba(15,23,42,0.22),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_48px_-12px_rgba(0,0,0,0.7),0_0_0_1px_rgba(148,163,184,0.12)]"
         >
           {menu.entries.map((entry, idx) => {
             if (entry.kind === 'group') {

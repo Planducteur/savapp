@@ -2223,8 +2223,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Modal: Add New User */}
           {showNewUserModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
+              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <div className="flex items-center gap-2">
                     <Users className="w-5 h-5 text-slate-700" />
@@ -2383,8 +2383,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Modal: Edit Existing User */}
           {editingUser && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
+              <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <div className="flex items-center gap-2">
                     <UserCheck className="w-5 h-5 text-slate-700" />
@@ -2951,14 +2951,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Confirmation Modal: Modification des informations de l'atelier */}
       {showCompanyConfirmModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => setShowCompanyConfirmModal(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-company-title"
         >
           <div
-            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            className="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 space-y-4">
@@ -3007,7 +3007,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Payment Toast Notification */}
       {paymentToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900/95 text-slate-200 border border-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold backdrop-blur-md animate-in fade-in slide-in-from-bottom-2">
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900/95 text-slate-200 border border-slate-900 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2">
           <Check className="w-4 h-4 text-slate-500 shrink-0" />
           <span>{paymentToast}</span>
         </div>

@@ -389,8 +389,8 @@ export const SendDocumentEmailModal: React.FC<SendDocumentEmailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div

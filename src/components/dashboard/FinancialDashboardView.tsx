@@ -374,9 +374,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 pt-2">
           {/* Pôle 1: Atelier SAV */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.04, ease: FORGE_EASE }}
+            transition={{ duration: 0.16, delay: 0.02, ease: FORGE_EASE }}
             className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
@@ -423,9 +423,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
           {/* Pôle 2: Caisse Boutique */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.08, ease: FORGE_EASE }}
+            transition={{ duration: 0.16, delay: 0.03, ease: FORGE_EASE }}
             className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
@@ -466,9 +466,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
           {/* Pôle 3: Factures Émises (Particuliers & Pro) */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.12, ease: FORGE_EASE }}
+            transition={{ duration: 0.16, delay: 0.05, ease: FORGE_EASE }}
             className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
@@ -521,9 +521,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
           {/* Pôle 4: Interventions Extérieures */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.16, ease: FORGE_EASE }}
+            transition={{ duration: 0.16, delay: 0.06, ease: FORGE_EASE }}
             className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">
@@ -564,9 +564,9 @@ export const FinancialDashboardView: React.FC<FinancialDashboardViewProps> = ({
 
           {/* Pôle 5: Rachat & Revente Occasion */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.2, ease: FORGE_EASE }}
+            transition={{ duration: 0.16, delay: 0.08, ease: FORGE_EASE }}
             className="forge-card-interactive rounded-xl p-4 border space-y-3 bg-slate-50 border-slate-200/80"
           >
             <div className="flex items-center gap-2">

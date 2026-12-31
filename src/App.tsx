@@ -8,7 +8,8 @@ import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
 import type { DashboardTab } from './components/layout/Sidebar';
 import { LoginScreen } from './components/auth/LoginScreen';
-import { Shield, Store } from 'lucide-react';
+import { BrandMark } from './components/common/BrandMark';
+import { Shield } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import {
   FORGE_EASE,
@@ -170,18 +171,29 @@ const MemoHeader = React.memo(Header);
 const MemoSidebar = React.memo(Sidebar);
 
 const PageLoadingSkeleton: React.FC = () => {
-  const shop = api.getShopInfo();
+  const [shop, setShop] = useState(() => api.getShopInfo());
+
+  useEffect(() => {
+    const syncBrand = () => setShop(api.getShopInfo());
+    window.addEventListener('savapp-brand-updated', syncBrand);
+    window.addEventListener('savapp-db-synced', syncBrand);
+    return () => {
+      window.removeEventListener('savapp-brand-updated', syncBrand);
+      window.removeEventListener('savapp-db-synced', syncBrand);
+    };
+  }, []);
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#070b14] flex flex-col items-center justify-center p-4 gap-3">
       {shop.logoUrl ? (
         <img
           src={shop.logoUrl}
           alt={shop.name || 'Logo entreprise'}
-          className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-1 shadow-sm"
+          className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-1 shadow-sm"
         />
       ) : (
-        <div className="w-10 h-10 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center shadow-lg">
-          <Store className="w-5 h-5" />
+        <div className="w-11 h-11 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center p-2 shadow-lg">
+          <BrandMark className="w-full h-full" />
         </div>
       )}
       <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -610,10 +622,25 @@ export default function App() {
               setPendingAuthTokens({});
               setCurrentUser(user);
               setIsAuthenticated(true);
-              if (user.role === 'admin') {
-                api.syncModulesWithServer().then(() => setModulesRevision((v) => v + 1));
-              }
               reloadData();
+              void api
+                .pullFromDatabase({ mergePending: false })
+                .then((pulled) => {
+                  if (!pulled.success) {
+                    return api.pullFromDatabase({ mergePending: false });
+                  }
+                  return pulled;
+                })
+                .then((pulled) => {
+                  if (pulled && !pulled.success) {
+                    setAuthNotice(pulled.message || 'Impossible de charger les données existantes depuis la base SQL.');
+                  }
+                  reloadData();
+                  if (user.role === 'admin') {
+                    return api.syncModulesWithServer().then(() => setModulesRevision((v) => v + 1));
+                  }
+                })
+                .catch(() => {});
             }}
           />
         </ForgeNotifyProvider>

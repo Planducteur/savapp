@@ -28,96 +28,33 @@ export const ForgeSpotlightCard: React.FC<ForgeSpotlightCardProps> = ({
   children,
   className = '',
   variant = 'light',
-  spotlightColor,
+  spotlightColor: _spotlightColor,
   delay = 0,
   disableLift = false,
-  onMouseMove,
-  onMouseEnter,
-  onMouseLeave,
   ...rest
 }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState({ x: 0, y: 0 });
-  const [hovering, setHovering] = useState(false);
-
-  const glow =
-    spotlightColor ||
-    (variant === 'dark'
-      ? 'var(--forge-glow-dark, rgba(59, 130, 246, 0.24))'
-      : 'var(--forge-glow-light, rgba(15, 23, 42, 0.06))');
-
-  const borderGlow =
-    variant === 'dark'
-      ? 'var(--forge-accent, rgba(96, 165, 250, 0.85))'
-      : 'var(--forge-accent, #2563eb)';
-
-  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = ref.current?.getBoundingClientRect();
-    if (rect) {
-      setCoords({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    }
-    onMouseMove?.(e);
-  };
+  const isInteractive = Boolean(rest.onClick) && !disableLift;
 
   const baseClass =
     variant === 'dark'
-      ? 'bg-slate-950/95 border border-slate-800/90 text-slate-100 rounded-2xl shadow-2xl'
-      : 'bg-white border border-slate-200/80 text-slate-900 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.16)]';
+      ? 'bg-[#0d1424] border border-slate-800/90 text-slate-100 rounded-2xl shadow-[0_12px_32px_-16px_rgba(0,0,0,0.6)]'
+      : 'bg-white border border-slate-200/80 text-slate-900 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]';
+
+  const hoverClass = isInteractive
+    ? variant === 'dark'
+      ? 'hover:border-slate-700 hover:shadow-[0_16px_36px_-16px_rgba(0,0,0,0.7)] cursor-pointer'
+      : 'hover:border-slate-300/90 hover:shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] cursor-pointer'
+    : '';
 
   return (
     <motion.div
-      ref={ref}
-      initial={{ opacity: 0, y: 12, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.34, delay, ease: FORGE_EASE }}
-      whileHover={
-        disableLift
-          ? undefined
-          : { y: -3, transition: { duration: 0.18, ease: FORGE_EASE } }
-      }
-      whileTap={rest.onClick ? { scale: 0.992 } : undefined}
-      onMouseMove={handleMove}
-      onMouseEnter={(e) => {
-        setHovering(true);
-        onMouseEnter?.(e);
-      }}
-      onMouseLeave={(e) => {
-        setHovering(false);
-        onMouseLeave?.(e);
-      }}
-      className={`group relative overflow-hidden transition-shadow duration-200 ${baseClass} ${className}`}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, delay, ease: FORGE_EASE }}
+      whileTap={isInteractive ? { scale: 0.995 } : undefined}
+      className={`relative overflow-hidden transition-[border-color,box-shadow] duration-150 ${baseClass} ${hoverClass} ${className}`}
       {...rest}
     >
-      {/* Ambient cursor-tracking spotlight fill */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-px transition-opacity duration-200"
-        style={{
-          opacity: hovering ? 1 : 0,
-          background: `radial-gradient(280px circle at ${coords.x}px ${coords.y}px, ${glow}, transparent 68%)`,
-        }}
-      />
-      {/* Cursor-tracking illuminated border ring */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[inherit] p-[1.5px] transition-opacity duration-200"
-        style={{
-          opacity: hovering ? 0.75 : 0,
-          background: `radial-gradient(220px circle at ${coords.x}px ${coords.y}px, ${borderGlow}, transparent 62%)`,
-          WebkitMask:
-            'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-          WebkitMaskComposite: 'xor',
-          maskComposite: 'exclude',
-        }}
-      />
-      {/* Subtle top sheen accent line on hover */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-        style={{
-          background: `linear-gradient(90deg, transparent, ${borderGlow}, transparent)`,
-        }}
-      />
       <div className="relative z-10">{children}</div>
     </motion.div>
   );
@@ -139,9 +76,9 @@ export const ForgeReveal: React.FC<ForgeRevealProps> = ({
   className = '',
 }) => (
   <motion.div
-    initial={{ opacity: 0, y: 12 }}
+    initial={{ opacity: 0, y: 6 }}
     animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.32, delay, ease: FORGE_EASE }}
+    transition={{ duration: 0.22, delay, ease: FORGE_EASE }}
     className={className}
   >
     {children}
@@ -406,12 +343,12 @@ export const ForgeAnimatedOtp: React.FC<ForgeAnimatedOtpProps> = ({
               {isFocused && (
                 <motion.span
                   layoutId={isDark ? 'forge-otp-glow-dark' : 'forge-otp-glow-light'}
-                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                  className="pointer-events-none absolute -inset-1 rounded-xl"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="pointer-events-none absolute -inset-0.5 rounded-[13px]"
                   style={{
                     boxShadow: isDark
-                      ? '0 0 0 2px rgba(15, 23, 42, 0.45), 0 0 18px rgba(15, 23, 42, 0.18)'
-                      : '0 0 0 2px var(--forge-accent-ring, rgba(15, 23, 42, 0.25)), 0 0 14px var(--forge-glow-light, rgba(15, 23, 42, 0.08))',
+                      ? '0 0 0 2px rgba(255, 255, 255, 0.25)'
+                      : '0 0 0 2px var(--forge-accent-ring, rgba(15, 23, 42, 0.2))',
                   }}
                 />
               )}
@@ -697,7 +634,7 @@ export const ForgeModalShell: React.FC<ForgeModalShellProps> = ({
     onClick={(e) => {
       if (e.target === e.currentTarget) onClose?.();
     }}
-    className={`fixed inset-0 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4 overflow-y-auto ${className}`}
+    className={`fixed inset-0 flex items-center justify-center bg-slate-900/55 p-4 overflow-y-auto ${className}`}
   >
     <motion.div
       initial={{ opacity: 0, scale: 0.96, y: 10 }}

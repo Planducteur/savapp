@@ -9,9 +9,9 @@ import { api } from '@/src/services/api';
 import {
   Menu,
   LogOut,
-  Store,
   Tablet,
 } from 'lucide-react';
+import { BrandMark } from '@/src/components/common/BrandMark';
 import { DashboardTab } from '../Sidebar';
 import { OperationalAlertsButton } from '@/src/components/common/OperationalAlertsButton';
 import { AnimatePresence, motion } from 'motion/react';
@@ -55,7 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   return (
-    <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
+    <header className="sticky top-0 z-40 bg-white border-b border-slate-200/70">
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-4 h-16">
           {/* GAUCHE : Bouton Menu + Logo + Nom de l'entreprise */}
@@ -89,8 +89,8 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 shadow-2xs p-0.5 shrink-0"
                 />
               ) : (
-                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
-                  <Store className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center p-1.5 shrink-0">
+                  <BrandMark className="w-full h-full" />
                 </div>
               )}
               <div className="flex flex-col min-w-0">
@@ -132,11 +132,11 @@ export const Header: React.FC<HeaderProps> = ({
                 className="flex items-center gap-2 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-left shadow-2xs text-xs font-semibold text-slate-700"
                 title="Mon Compte & Options"
               >
-                <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-[11px] shadow-xs shrink-0">
+                <div className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-[11px] shrink-0">
                   {currentUser.name.slice(0, 2).toUpperCase()}
                 </div>
-                <span className="hidden md:inline">{currentUser.name.split(' ')[0]}</span>
-                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold capitalize hidden sm:inline">
+                <span className="hidden md:inline text-slate-900">{currentUser.name.split(' ')[0]}</span>
+                <span className="text-[11px] text-slate-500 font-medium capitalize hidden sm:inline">
                   {currentUser.role}
                 </span>
               </button>
@@ -144,11 +144,11 @@ export const Header: React.FC<HeaderProps> = ({
               <AnimatePresence>
               {isProfileMenuOpen && (
                 <motion.div
-                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.97 }}
-                  transition={{ duration: 0.16, ease: FORGE_EASE }}
-                  className="absolute right-0 mt-2 w-64 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-[0_12px_32px_rgba(15,23,42,0.12)] py-2 z-50 origin-top-right"
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.14, ease: FORGE_EASE }}
+                  className="absolute right-0 mt-2 w-64 bg-white border border-slate-200/90 rounded-2xl shadow-[0_10px_28px_-6px_rgba(15,23,42,0.12)] py-2 z-50 origin-top-right"
                 >
                   <div className="px-4 py-3 border-b border-slate-100">
                     <p className="text-xs font-bold text-slate-900 truncate">{currentUser.name}</p>
