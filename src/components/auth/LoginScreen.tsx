@@ -21,6 +21,7 @@ import {
   Eye,
   EyeOff,
   AlertTriangle,
+  Store,
 } from 'lucide-react';
 
 interface LoginScreenProps {
@@ -76,6 +77,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isCapsLockOn, setIsCapsLockOn] = useState(false);
+  const [shopInfo, setShopInfo] = useState(() => api.getShopInfo());
+
+  useEffect(() => {
+    const syncBrand = () => setShopInfo(api.getShopInfo());
+    window.addEventListener('savapp-db-synced', syncBrand);
+    window.addEventListener('savapp-brand-updated', syncBrand);
+    return () => {
+      window.removeEventListener('savapp-db-synced', syncBrand);
+      window.removeEventListener('savapp-brand-updated', syncBrand);
+    };
+  }, []);
 
   const hasPasskeyUser = api.getUsers().some((u) => u.hasPasskey);
 
@@ -291,11 +303,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <div className="relative z-10 w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xl flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
-            S
-          </div>
+          {shopInfo.logoUrl ? (
+            <img
+              src={shopInfo.logoUrl}
+              alt={shopInfo.name || 'Logo entreprise'}
+              className="w-12 h-12 rounded-2xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-1.5 mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.12)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center mx-auto shadow-[0_8px_24px_rgba(15,23,42,0.18)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+              <Store className="w-6 h-6" />
+            </div>
+          )}
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white [text-wrap:balance]">
-            Connexion à {api.getShopInfo().name || "l'espace professionnel"}
+            Connexion à {shopInfo.name || "l'espace professionnel"}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {mode === '2fa_challenge'

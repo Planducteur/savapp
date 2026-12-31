@@ -8,7 +8,7 @@ import { api } from './services/api';
 import { SAVTicket, User, Client, InventoryItem } from './types';
 import type { DashboardTab } from './components/layout/Sidebar';
 import { LoginScreen } from './components/auth/LoginScreen';
-import { Shield } from 'lucide-react';
+import { Shield, Store } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import {
   FORGE_EASE,
@@ -169,16 +169,27 @@ const Sidebar = lazyNamed(() => import('./components/layout/Sidebar'), 'Sidebar'
 const MemoHeader = React.memo(Header);
 const MemoSidebar = React.memo(Sidebar);
 
-const PageLoadingSkeleton: React.FC = () => (
-  <div className="min-h-screen bg-slate-50 dark:bg-[#070b14] flex flex-col items-center justify-center p-4 gap-3">
-    <div className="w-10 h-10 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-lg flex items-center justify-center shadow-lg">
-      S
+const PageLoadingSkeleton: React.FC = () => {
+  const shop = api.getShopInfo();
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-[#070b14] flex flex-col items-center justify-center p-4 gap-3">
+      {shop.logoUrl ? (
+        <img
+          src={shop.logoUrl}
+          alt={shop.name || 'Logo entreprise'}
+          className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-1 shadow-sm"
+        />
+      ) : (
+        <div className="w-10 h-10 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center shadow-lg">
+          <Store className="w-5 h-5" />
+        </div>
+      )}
+      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        Chargement de {shop.name || 'sav.app'}...
+      </div>
     </div>
-    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-      Chargement de sav.app...
-    </div>
-  </div>
-);
+  );
+};
 
 export default function App() {
   useEffect(() => {
@@ -463,6 +474,7 @@ export default function App() {
     api
       .verifyServerSession()
       .then(async (session) => {
+        window.dispatchEvent(new Event('savapp-brand-updated'));
         setInstallationChecked(true);
         if (!session.dbConnected || !session.hasUsers) {
           setIsInstalled(false);

@@ -1794,6 +1794,21 @@ try {
                     } catch (Throwable $ignored) {
                     }
                 }
+                $shopBrand = null;
+                if ($dbConnected && isset($pdo)) {
+                    try {
+                        $infoRaw = savapp_php_read_config_entry($pdo, $DB_ENGINE, $DB_PREFIX, 'SAV_SHOP_INFO_JSON');
+                        if (is_string($infoRaw) && $infoRaw !== '') {
+                            $infoObj = json_decode($infoRaw, true);
+                            if (is_array($infoObj)) {
+                                $shopBrand = [
+                                    'name' => isset($infoObj['name']) && is_string($infoObj['name']) ? $infoObj['name'] : '',
+                                    'logoUrl' => isset($infoObj['logoUrl']) && is_string($infoObj['logoUrl']) ? $infoObj['logoUrl'] : '',
+                                ];
+                            }
+                        }
+                    } catch (Throwable $ignored) {}
+                }
                 $subj = ($session && !empty($session['sub'])) ? ('usr:' . $session['sub']) : 'same-origin';
                 echo json_encode([
                     'authenticated' => is_array($session),
@@ -1801,6 +1816,7 @@ try {
                     'dbConnected' => $dbConnected,
                     'hasUsers' => $hasUsers,
                     'user' => $sessionUser,
+                    'shopBrand' => $shopBrand,
                     'csrfToken' => savapp_issue_csrf_token($rootDir, $subj),
                 ]);
                 exit;

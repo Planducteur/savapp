@@ -886,12 +886,33 @@ export function registerAuthRoutes(app: Express) {
         }
       }
 
+      let shopBrand: { name: string; logoUrl: string } | null = null;
+      try {
+        const bRows = await db.query(
+          `SELECT ${qId(db.engine, 'value')} FROM ${qId(db.engine, `${p}configuration`)} WHERE ${qId(db.engine, 'name')} = ${ph(db.engine, 1)} LIMIT 1`,
+          ['SAV_SHOP_INFO_JSON']
+        );
+        const rawBrand = bRows[0]?.value;
+        if (rawBrand) {
+          const parsed = typeof rawBrand === 'string' ? JSON.parse(rawBrand) : rawBrand;
+          if (parsed && typeof parsed === 'object') {
+            shopBrand = {
+              name: typeof parsed.name === 'string' ? parsed.name : '',
+              logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl : '',
+            };
+          }
+        }
+      } catch {
+        // branding optional
+      }
+
       res.json({
         authenticated: Boolean(dbUser),
         authRequired: true,
         dbConnected: true,
         hasUsers: true,
         user: dbUser,
+        shopBrand,
         csrfToken,
       });
     } catch {

@@ -240,7 +240,25 @@ class Store {
     this.shopInfo = { ...DEFAULT_SHOP_INFO, paymentMethods: [...DEFAULT_PAYMENT_METHODS] };
     this.currentUser = { ...EMPTY_GUEST_USER };
     this.dbConfig = { ...DEFAULT_DB_CONFIG };
-    this.installed = false;
+    let cachedInstalled = false;
+    try {
+      cachedInstalled = localStorage.getItem('savapp_installed_hint') === '1';
+      const rawBrand = localStorage.getItem('savapp_shop_brand_hint');
+      if (rawBrand) {
+        const parsed = JSON.parse(rawBrand);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.name === 'string' && parsed.name.trim()) {
+            this.shopInfo.name = parsed.name;
+          }
+          if (typeof parsed.logoUrl === 'string' && parsed.logoUrl) {
+            this.shopInfo.logoUrl = parsed.logoUrl;
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    this.installed = cachedInstalled;
     this.authenticated = false;
     this.authToken = httpClient.getAuthToken();
 
@@ -5541,13 +5559,30 @@ ${taxSummaryXml}
       }
       const dbConnected = Boolean(data.dbConnected);
       const hasUsers = Boolean(data.hasUsers);
+      if (data?.shopBrand && typeof data.shopBrand === 'object') {
+        const brandName = typeof data.shopBrand.name === 'string' ? data.shopBrand.name : '';
+        const brandLogo = typeof data.shopBrand.logoUrl === 'string' ? data.shopBrand.logoUrl : '';
+        if (brandName) this.shopInfo.name = brandName;
+        if (brandLogo) this.shopInfo.logoUrl = brandLogo;
+        else if (brandLogo === '') this.shopInfo.logoUrl = '';
+        try {
+          localStorage.setItem('savapp_shop_brand_hint', JSON.stringify({ name: brandName, logoUrl: brandLogo }));
+        } catch {}
+      }
       if (!dbConnected || !hasUsers) {
         this.installed = false;
+        try {
+          localStorage.removeItem('savapp_installed_hint');
+        } catch {}
         this.dbConfig = { ...this.dbConfig, isConnected: dbConnected, syncStatus: dbConnected ? 'synced' : 'offline' };
         this.setAuthenticated(false);
         this.clearInMemoryBusinessState();
         return { authenticated: false, authRequired: false, dbConnected, hasUsers };
       }
+      this.installed = true;
+      try {
+        localStorage.setItem('savapp_installed_hint', '1');
+      } catch {}
       if (!data.authenticated || !data.user) {
         // Attempt silent HttpOnly refresh token rotation before falling back to LoginScreen
         const refreshed = await httpClient.refreshAccessToken();
@@ -6075,6 +6110,17 @@ ${taxSummaryXml}
       ...updates,
     };
     this.save(STORAGE_KEYS.SHOP_INFO, this.shopInfo);
+    if (updates.name !== undefined || updates.logoUrl !== undefined) {
+      try {
+        localStorage.setItem(
+          'savapp_shop_brand_hint',
+          JSON.stringify({ name: this.shopInfo.name || '', logoUrl: this.shopInfo.logoUrl || '' })
+        );
+      } catch {}
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('savapp-brand-updated'));
+      }
+    }
     if (updates.language) {
       emitLanguageSync(updates.language);
     }
@@ -6116,6 +6162,10 @@ ${taxSummaryXml}
 
   setInstalled(val: boolean) {
     this.installed = val;
+    try {
+      if (val) localStorage.setItem('savapp_installed_hint', '1');
+      else localStorage.removeItem('savapp_installed_hint');
+    } catch {}
     this.save(STORAGE_KEYS.INSTALLED, val);
   }
 
@@ -7022,6 +7072,10 @@ ${taxSummaryXml}
 
   resetInstallation() {
     this.installed = false;
+    try {
+      localStorage.removeItem('savapp_installed_hint');
+      localStorage.removeItem('savapp_shop_brand_hint');
+    } catch {}
     this.authenticated = false;
     this.saveRaw(STORAGE_KEYS.INSTALLED, false);
     this.saveRaw(STORAGE_KEYS.IS_AUTHENTICATED, false);
